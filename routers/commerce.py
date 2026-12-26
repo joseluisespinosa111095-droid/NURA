@@ -1,7 +1,10 @@
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from routers.catalog_files import router as files_router
+from services.commerce import CATALOG_DETAILS
 
 from core.config import logger
 from core.security import get_client_ip
@@ -32,6 +35,7 @@ from services.commerce import (
 )
 
 router = APIRouter()
+router.include_router(files_router)
 require_commerce_module = require_module("COMMERCE")
 
 
@@ -117,6 +121,7 @@ def api_create_commerce_item(
             item_type=payload.item_type,
             unit_price=payload.unit_price,
             description=payload.description,
+            details=payload.model_dump(include=set(CATALOG_DETAILS), exclude_unset=True),
             photo_base64=payload.photo_base64,
             ip_address=get_client_ip(request),
         )
@@ -126,6 +131,9 @@ def api_create_commerce_item(
     except HTTPException:
         db.rollback()
         raise
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Revisa si el SKU o el código de barras ya existe.")
     except Exception:
         db.rollback()
         logger.exception("Failed to create commerce catalog item")
@@ -153,6 +161,7 @@ def api_update_commerce_item(
             item_type=payload.item_type,
             unit_price=payload.unit_price,
             description=payload.description,
+            details=payload.model_dump(include=set(CATALOG_DETAILS), exclude_unset=True),
             photo_base64=payload.photo_base64,
             is_active=payload.is_active,
             fields_set=payload.model_fields_set,
@@ -164,6 +173,9 @@ def api_update_commerce_item(
     except HTTPException:
         db.rollback()
         raise
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Revisa si el SKU o el código de barras ya existe.")
     except Exception:
         db.rollback()
         logger.exception("Failed to update commerce catalog item")

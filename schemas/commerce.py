@@ -5,7 +5,15 @@ from typing import Optional
 from pydantic import BaseModel, Field
 
 
-class CommerceItemCreateRequest(BaseModel):
+class CatalogDetails(BaseModel):
+    sku: Optional[str] = Field(default=None, max_length=80)
+    barcode: Optional[str] = Field(default=None, max_length=80)
+    brand: Optional[str] = Field(default=None, max_length=100)
+    category: Optional[str] = Field(default=None, max_length=100)
+    attributes: Optional[str] = Field(default=None, max_length=500)
+
+
+class CommerceItemCreateRequest(CatalogDetails):
     name: str = Field(..., min_length=1, max_length=180)
     item_type: str = Field(default="service", max_length=20)
     unit_price: Decimal = Field(..., ge=Decimal("0"))
@@ -13,7 +21,7 @@ class CommerceItemCreateRequest(BaseModel):
     photo_base64: Optional[str] = Field(default=None, max_length=2_000_000)
 
 
-class CommerceItemUpdateRequest(BaseModel):
+class CommerceItemUpdateRequest(CatalogDetails):
     name: Optional[str] = Field(default=None, min_length=1, max_length=180)
     item_type: Optional[str] = Field(default=None, max_length=20)
     unit_price: Optional[Decimal] = Field(default=None, ge=Decimal("0"))

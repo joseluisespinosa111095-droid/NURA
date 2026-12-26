@@ -1381,7 +1381,21 @@ class FollowUpLogModel(Base):
 # =========================================================================
 # NURA COMMERCE MODULE (ENTREGA 1: CATALOGO LIGERO + COTIZADOR WHATSAPP)
 # =========================================================================
+class CatalogConnection(Base):
+    __tablename__ = "catalog_connections"
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), primary_key=True)
+    mode = Column(String(20), nullable=False)
+
+
 class CommerceItemModel(Base):
+    origin = Column(String(20), nullable=False, server_default="manual", default="manual")
+    stock_snapshot = Column(JSON)
+    external_id = Column(String(120))
+    sku = Column(String(80))
+    barcode = Column(String(80))
+    brand = Column(String(100))
+    category = Column(String(100))
+    attributes = Column(String(500))
     __tablename__ = "commerce_items"
     photo = deferred(Column(LargeBinary, nullable=True))
     has_photo = column_property(photo.expression.is_not(None))
@@ -1408,6 +1422,9 @@ class CommerceItemModel(Base):
 
     __table_args__ = (
         UniqueConstraint("tenant_id", "id", name="uq_commerce_items_tenant_id_id"),
+        Index("uq_catalog_sku", "tenant_id", "sku", unique=True),
+        Index("uq_catalog_barcode", "tenant_id", "barcode", unique=True),
+        Index("uq_catalog_external_id", "tenant_id", "external_id", unique=True),
         CheckConstraint("length(trim(name)) >= 1", name="ck_commerce_items_name_non_empty"),
         CheckConstraint("item_type IN ('service', 'product')", name="ck_commerce_items_type_valid"),
         CheckConstraint("unit_price >= 0", name="ck_commerce_items_unit_price_non_negative"),
