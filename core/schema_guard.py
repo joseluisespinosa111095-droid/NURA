@@ -43,6 +43,7 @@ def verify_database_schema_compatibility(db_engine):
             "re_followups",
             "re_units", "re_developments",
             "broker_lenders", "broker_cases", "broker_submissions", "broker_commissions",
+            "catalog_connections", "commerce_cash_closes", "commercial_reminders",
             "commerce_items", "commerce_quotes", "commerce_quote_items", "commerce_sales", "commerce_payments",
             "users", "sessions", "conversations", "chat_messages", "audit_logs",
             "customers", "customer_documents", "leads", "lead_stage_history",
@@ -53,6 +54,11 @@ def verify_database_schema_compatibility(db_engine):
         if not base_required_tables.issubset(tables):
             missing = base_required_tables - tables
             raise RuntimeError(f"Database schema is missing required tables: {missing}")
+
+        catalog_cols = {c["name"] for c in inspector.get_columns("commerce_items")}
+        required = {"sku", "barcode", "brand", "category", "attributes", "external_id", "origin", "stock_snapshot"}
+        if required - catalog_cols:
+            raise RuntimeError(f"Missing catalog columns: {required - catalog_cols}")
 
         tenant_cols = {c["name"] for c in inspector.get_columns("tenants")}
         required_branding_cols = {"logo_data_url", "business_phone", "business_address"}

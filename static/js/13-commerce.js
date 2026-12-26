@@ -1746,6 +1746,10 @@
         const columns=Array.from(cc('map').querySelectorAll('select'),el=>el.value);
         if(columns.length) form.set('columns',JSON.stringify(columns));
         cc('status').textContent=apply?'Guardando…':'Revisando…';
+        if(apply) {
+            for (const key of ['review','discard','upload-sheet']) cc(key).disabled=true;
+            cc('map').inert=true;
+        }
         try {
             const data=await catalogRequest(apply?'apply':'preview',form);
             if(epoch!==bulkEpoch) return;
@@ -1772,8 +1776,17 @@
             cc('import').hidden=!reviewToken;
         } catch(err) {
             if(epoch===bulkEpoch) cc('status').textContent=err.message;
+        } finally {
+            if(apply) {
+                for (const key of ['review','discard','upload-sheet']) cc(key).disabled=false;
+                cc('map').inert=false;
+            }
         }
     }
+    cc('discard').onclick=()=>{
+        clearReview(true);
+        cc('upload-sheet').value='';
+    };
     cc('upload-sheet').onchange=()=>clearReview(true);
     cc('map').onchange=()=>clearReview();
     cc('review').onclick=()=>reviewFile(false);
@@ -1801,7 +1814,7 @@
         const lines=Object.entries(item.stock||{}).map(([branch,entry])=>{
             const date=new Date(entry.at);
             const stale=Date.now()-date.getTime()>86400000;
-            return '<div>'+_esc(branch)+' · '+Number(entry.qty)+' · '+_esc(date.toLocaleString('es-MX'))+
+            return '<div>'+_esc(branch)+' · '+Number(entry.qty)+' · '+(entry.source==='file'?'Archivo':'Externo')+' · '+_esc(date.toLocaleString('es-MX'))+
                 (stale?' · Verificar disponibilidad':'')+'</div>';
         });
         return '<details><summary>Existencias por sucursal</summary>'+(lines.join('')||'Sin información')+'</details>';

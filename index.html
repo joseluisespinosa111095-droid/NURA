@@ -2527,10 +2527,11 @@
                                         <a href="/api/commerce/catalog/file?kind=export">Exportar activos</a>
                                     </div>
                                     <p>Excel o CSV UTF-8 · 3 MB · 5,000 filas. Usa nombre, precio MXN y SKU o código de barras en formato texto. Las celdas vacías conservan los datos opcionales.</p>
-                                    <p>Para existencias, usa una columna por sucursal y la fecha de consulta en UTC. Solo se guardan cantidades informativas.</p>
+                                    <p>Para existencias, usa una columna por sucursal y la fecha de consulta en UTC. Solo se guardan cantidades informativas. Después de 24 horas, confirma disponibilidad con la sucursal.</p>
                                     <input class="max-w-full" id="cc-upload-sheet" aria-label="Archivo de catálogo" type="file" accept=".csv,.xlsx">
                                     <div id="cc-map" class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3"></div>
                                     <button id="cc-review" type="button" class="btn-secondary">Revisar archivo</button>
+                                    <button type="button" id="cc-discard" class="btn-secondary">Descartar archivo</button>
                                     <p role="status" id="cc-status"></p>
                                     <div id="cc-report" class="max-h-60 overflow-auto"></div>
                                     <button type="button" id="cc-import" hidden class="btn-primary">Confirmar importación</button>
@@ -5389,7 +5390,7 @@
     <script src="/static/js/06-leads.js?v=360-6"></script>
     <script src="/static/js/07-loans-payments.js?v=360-6"></script>
     <script src="/static/js/08-team-assistant.js?v=20261215-mobile"></script>
-    <script src="/static/js/09-extensions.js?v=360-6"></script>
+    <script src="/static/js/09-extensions.js?v=035"></script>
     <script src="/static/js/09b-lending-extensions.js?v=20261128-uxd"></script>
     <script src="/static/js/10-broker.js?v=360-6"></script>
     <script src="/static/js/11-calendar.js?v=home-compact-1"></script>

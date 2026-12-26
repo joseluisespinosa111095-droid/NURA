@@ -55,6 +55,8 @@ def download(kind: str="template", user=Depends(owner), db: Session=Depends(get_
     items = []
     if kind=="export":
         items = db.query(Item).filter_by(tenant_id=user.tenant_id,is_active=True).order_by(Item.id).all()
+    if len(items)>5000:
+        raise HTTPException(422,"La exportación supera los 5,000 artículos activos.")
     return Response(workbook(items,kind),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition":f'attachment; filename="NURA-{kind}.xlsx"', "Cache-Control":"private, no-store"})
@@ -81,6 +83,7 @@ def plan(db, user, file, columns, confirm=None):
     indexes = {key:{str(getattr(it,key)):it for it in items if getattr(it,key)}
                for key in ("id","sku","barcode")}
     seen = set()
+    branches = {branch.casefold():branch for it in items for branch in (it.stock_snapshot or {})}
     actions = []
     now = datetime.now(timezone.utc)
     for i, values in enumerate(rows[1:],2):
@@ -111,6 +114,11 @@ def plan(db, user, file, columns, confirm=None):
                 raise ValueError("Identificador repetido en el archivo.")
             seen.update(keys)
             change = normalize(data,item,now)
+            for branch in (change.get("stock_snapshot") or {}):
+                if branches.setdefault(branch.casefold(),branch)!=branch:
+                    raise ValueError("Revisa las mayúsculas en el nombre de la sucursal.")
+                if len(branches)>15:
+                    raise ValueError("Máximo 15 sucursales por negocio en esta versión.")
             entry.update(name=change["name"], price=str(change["unit_price"]), code=keys[0][1])
             if item:
                 change = {k:v for k,v in change.items() if getattr(item,k)!=v}
@@ -139,7 +147,8 @@ def plan(db, user, file, columns, confirm=None):
         try:
             db.flush()
             record_audit_event(db,"CATALOG_IMPORTED","catalog","SUCCESS",actor=user,
-                details={k:result[k] for k in ("created","updated","unchanged","token")},commit=False)
+                details=dict(created=result["created"],updated=result["updated"],
+                             unchanged=result["unchanged"],batch=confirm[:16]),commit=False)
             db.commit()
         except IntegrityError as exc:
             db.rollback()

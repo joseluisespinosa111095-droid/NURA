@@ -75,7 +75,8 @@ def resolve_tenant_owner_user_id(
         return fallback_user_id
     owner = (
         db.query(UserModel.id)
-        .filter(UserModel.id == requested_owner_id, UserModel.tenant_id == tenant_id)
+        .filter(UserModel.id == requested_owner_id, UserModel.tenant_id == tenant_id,
+                UserModel.is_active.is_(True))
         .first()
     )
     if not owner:

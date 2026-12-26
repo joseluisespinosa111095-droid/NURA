@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 
 from openpyxl import Workbook, load_workbook
+from openpyxl.cell import WriteOnlyCell
 
 LIMIT = 3 * 1024 * 1024
 ROWS = 5000
@@ -42,6 +43,8 @@ def matrix(raw, filename):
             if len(book.worksheets) != 1:
                 raise ValueError()
             sheet = book.worksheets[0]
+            if (sheet.max_row or 0)>ROWS+1 or (sheet.max_column or 0)>40:
+                raise ValueError()
             sheet.reset_dimensions()
             return bounded(([cell.value if cell.data_type not in ("f","e") else "\x00"
                              for cell in row] for row in sheet.iter_rows()))
@@ -72,7 +75,9 @@ def mapping(header, chosen):
     for field in fields:
         if not field:
             continue
-        if field not in LABELS and not (field.startswith(("stock:","date:")) and field.split(":",1)[1].strip() and len(field)<=66):
+        if field not in LABELS and not (field.startswith(("stock:","date:"))
+                and field.split(":",1)[1].strip() and field.split(":",1)[1].strip()==field.split(":",1)[1]
+                and field.isprintable() and len(field)<=65):
             raise ValueError("Asigna un nombre de sucursal válido.")
         if field.casefold() in used:
             raise ValueError("Cada campo o sucursal debe aparecer una sola vez.")
@@ -128,7 +133,9 @@ def normalize(data, existing, now):
             old = stock.get(branch)
             if old and datetime.fromisoformat(old["at"]) > at:
                 raise ValueError("Ya hay existencias más recientes en "+branch)
-            stock[branch] = dict(qty=qty, at=at.isoformat())
+            if any(key.casefold()==branch.casefold() and key!=branch for key in stock):
+                raise ValueError("Usa la misma escritura de la sucursal en todas las filas.")
+            stock[branch] = dict(qty=qty, at=at.isoformat(), source="file")
         changes["stock_snapshot"] = stock
     elif not product and getattr(existing,"stock_snapshot",None):
         raise ValueError("Revisa el cambio a servicio en la ficha del producto.")
@@ -136,9 +143,8 @@ def normalize(data, existing, now):
 
 
 def workbook(items, kind):
-    book = Workbook()
-    sheet = book.active
-    sheet.title = "Catálogo"
+    book = Workbook(write_only=True)
+    sheet = book.create_sheet("Catálogo")
     branches = sorted({b for item in items for b in (item.stock_snapshot or {})})
     if kind != "export":
         branches = ["Centro","Norte"]
@@ -147,15 +153,19 @@ def workbook(items, kind):
     for branch in branches:
         columns["stock:"+branch] = "Stock:"+branch
         columns["date:"+branch] = "Fecha:"+branch
-    sheet.append(list(columns.values()))
+    from openpyxl.utils import get_column_letter
     sheet.freeze_panes = "A2"
+    for pos in range(1,len(columns)+1):
+        sheet.column_dimensions[get_column_letter(pos)].width = 26
+    sheet.append(list(columns.values()))
 
     def append(values):
-        sheet.append([values.get(k) for k in columns])
-        for cell in sheet[sheet.max_row]:
+        cells = [WriteOnlyCell(sheet,value=values.get(k)) for k in columns]
+        for cell in cells:
             if isinstance(cell.value,str):
                 cell.data_type = "s"
                 cell.number_format = "@"
+        sheet.append(cells)
     if kind=="example":
         append(dict(sku="00125",name="Llanta 205/55 R16",item_type="producto",unit_price=1450,
                     brand="Ejemplo",category="Llantas", **{"stock:Centro":0,"stock:Norte":4,
@@ -167,8 +177,6 @@ def workbook(items, kind):
             values["stock:"+branch] = entry["qty"]
             values["date:"+branch] = entry["at"]
         append(values)
-    for cell in sheet[1]:
-        sheet.column_dimensions[cell.column_letter].width = 26
     buf = io.BytesIO()
     book.save(buf)
     return buf.getvalue()

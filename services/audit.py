@@ -8,7 +8,7 @@ from models import AuditLogModel, UserModel
 
 # --- AUDIT SERVICE ---
 SENSITIVE_AUDIT_KEYS = {
-    "password", "new_password", "password_hash", "token", "reset_token",
+    "config_json", "curp", "password", "new_password", "password_hash", "token", "reset_token",
     "token_hash", "session_token", "csrf_token", "secret", "bootstrap_secret",
     "rate_limit_hmac_secret", "api_key", "email", "raw_email",
     "phone", "phone_primary", "phone_secondary", "address_full",
@@ -78,3 +78,4 @@ def record_audit_event(
     except Exception as e:
         db.rollback()
         logger.error(f"Audit log standalone write failed: {type(e).__name__}")
+

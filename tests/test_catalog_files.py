@@ -76,6 +76,15 @@ def test_three_installments_and_close(d1_env):
         key=str(uuid4()),amount=150000,expected_total=600000,method="cash",months=3,
         first_due=local_day().isoformat(),customer_id=cid)).json()
     url=BASE+f"/sales/{sale['id']}/payments"
+    with d1_env["SessionLocal"]() as db:
+        db.get(UserModel,d1_env["u_a"]).role="SALES_AGENT"
+        db.commit()
+    denied=dict(key=str(uuid4()),amount=150000,expected_balance=450000,method="cash")
+    assert c.post(url,headers=h,json=denied).status_code==403
+    assert c.get(BASE+"/cash-close").status_code==403
+    with d1_env["SessionLocal"]() as db:
+        db.get(UserModel,d1_env["u_a"]).role="OPERATIONS_OFFICER"
+        db.commit()
     other,oh=_login("ventas@clinicasur.mx")
     for balance in (450000,300000,150000):
         body=dict(key=str(uuid4()),amount=150000,expected_balance=balance,method="cash")
@@ -89,3 +98,83 @@ def test_three_installments_and_close(d1_env):
     assert summary["amounts"]["cash"]==600000
     assert c.post(close,headers=h,json=dict(day=summary["day"],revision=0,
         counted=600000,expected=summary["amounts"])).json()["difference"]==0
+
+
+def test_mapped_preview_changes_and_invalid_files(d1_env):
+    c,h=_login("ventas@tallernorte.mx")
+    files={"file":("items.csv","Clave,Artículo,Costo\n0006,Montaje,250.75".encode())}
+    form=dict(columns=json.dumps(["sku","name","unit_price"]))
+    assert not c.post(URL+"preview",headers=h,files=files).json()["token"]
+    preview=c.post(URL+"preview",headers=h,files=files,data=form).json()
+    assert preview["created"]==1
+    assert not c.get(ITEMS+"?search=0006").json()["items"]
+    assert c.post(URL+"apply",headers=h,files=files,data=dict(form,token=preview["token"])).is_success
+    files={"file":("items.csv","Clave,Artículo,Costo\n0006,Montaje,260.00".encode())}
+    preview=c.post(URL+"preview",headers=h,files=files,data=form).json()
+    assert preview["updated"]==1
+    assert c.post(URL+"apply",headers=h,files=files,data=dict(form,token=preview["token"])).is_success
+    assert c.get(ITEMS+"?search=0006").json()["items"][0]["unit_price"]==260
+    for name in ["invalid.xls","invalid.xlsx"]:
+        assert c.post(URL+"preview",headers=h,files={"file":(name,b"bad")}).status_code==422
+
+
+def test_sensitive_audit_fields_and_disabled_owner(d1_env):
+    import pytest
+    from fastapi import HTTPException
+    from dependencies.auth import resolve_tenant_owner_user_id
+    from services.audit import record_audit_event
+    with d1_env["SessionLocal"]() as db:
+        user=db.get(UserModel,d1_env["u_a"])
+        record_audit_event(db,"CATALOG_CHECK","catalog","SUCCESS",actor=user,
+            details={"Config_JSON":{"private":1},"CURP":"hidden","count":5})
+        row=db.query(AuditLogModel).filter_by(event_type="CATALOG_CHECK").one()
+        assert json.loads(row.details_json)=={"count":"5"}
+        user.is_active=False
+        db.flush()
+        with pytest.raises(HTTPException) as caught:
+            resolve_tenant_owner_user_id(db,user.tenant_id,user.id,user.id)
+        assert caught.value.status_code==404
+
+
+def test_mobile_import_preview_and_reset():
+    from tests.test_broker_frontend import _run_cdp_eval
+    result=_run_cdp_eval("""(async()=>{
+        const get=id=>document.getElementById('cc-'+id);
+        currentUser={role:'OWNER_ADMIN',enabled_modules:['CORE','COMMERCE']};
+        let commits=0;
+        window.fetch=async (url,options)=>{
+            if(url.endsWith('/preview'))return Response.json({created:1,updated:0,unchanged:0,errors:0,
+                token:'ok',header:['SKU'],fields:['sku'],labels:{sku:'SKU'},
+                report:[{row:2,code:'001',price:'99',name:'<em>Test</em>',status:'created'}]});
+            if(url.endsWith('/apply'))commits++;
+            return Response.json({items:[],mode:'manual',sample:[]});
+        };
+        await loadCatalogPage();
+        const input=get('upload-sheet');
+        const dt=new DataTransfer();
+        dt.items.add(new File(['abc'],'test.csv'));
+        input.files=dt.files;
+        input.dispatchEvent(new Event('change'));
+        get('review').click();
+        for(let i=0;i<40 && get('import').hidden;i++)await new Promise(r=>setTimeout(r,15));
+        const ok=!get('bulk').hidden&&!get('import').hidden&&!get('report').querySelector('em');
+        get('map').querySelector('select').dispatchEvent(new Event('change',{bubbles:true}));
+        const reset=get('import').hidden;
+        currentUser.role='SALES_AGENT';
+        await loadCatalogPage();
+        return {ok,reset,hidden:get('bulk').hidden,clean:!input.files.length,commits};
+    })()""",viewport_width=390)
+    assert result==dict(ok=True,reset=True,hidden=True,clean=True,commits=0)
+
+
+def test_reject_older_stock_and_service_counts(d1_env):
+    c,h=_login("ventas@tallernorte.mx")
+    def upload(date,kind="producto",token=None):
+        text=f"SKU,Nombre,Precio,Stock:Sur,Fecha UTC,Tipo\n010,Kit,50,4,{date},{kind}"
+        return c.post(URL+("apply" if token else "preview"),headers=h,
+            files={"file":("kit.csv",text.encode())},data={"token":token} if token else {}).json()
+    assert upload("2025-06-02","servicio")["errors"]==1
+    token=upload("2025-06-02")["token"]
+    assert upload("2025-06-02",token=token)["created"]==1
+    assert upload("2025-06-01")["errors"]==1
+    assert upload("2025-06-02")["unchanged"]==1
