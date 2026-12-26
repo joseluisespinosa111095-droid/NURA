@@ -107,6 +107,13 @@ Run `python -m pytest tests/test_wa_pilot.py -q` with mocked delivery and synthe
 
 ### Visual catalog
 
+[Plan de producto y pendientes por fase](docs/ROADMAP.md) · [Pruebas de aceptación](docs/HAPPY_PATHS.md) · [Revisión técnica](docs/REVISION_035.md)
+
+**Candidate 035** adds optional SKU, barcode, brand, category and attributes. Owners can open **Catálogo → Importar o exportar catálogo** for a sample, template, active catalog export, column mapping and atomic preview/confirmation. Use a single XLSX sheet or UTF-8 CSV, up to 3 MB, 5,000 data rows and 40 columns. Save codes as text. Prices use MXN and a decimal point. Blank optional cells retain existing values. IDs belong to the originating organization. Omit ID NURA for new rows and include SKU or barcode. Photos stay in NURA.
+
+Stock is informational. Use Stock:Centro and Fecha:Centro for a branch or Fecha UTC for a shared observation date. The file updates specified locations only, with a maximum of 15 per organization. After 24 hours the UI asks staff to verify quantities. The Epos Now simulator uses fixtures only. It cannot read or change a real POS. The preference selector does not schedule synchronization.
+
+
 Open **Catálogo** from the sidebar, Cotizaciones or Ventas. Search active products and services by name or description, then filter by type. Each entry shows its MXN price and an optional photo. Editing and deactivating an item preserve existing quotes and recorded sales.
 
 Owners, sales agents and credit advisors can manage items. Operations officers have read access. All routes require COMMERCE and use the authenticated organization. The browser accepts JPEG, PNG or WebP up to 12 MB, scales to 960 px and sends a Base64 JPEG. The server validates and re-encodes a metadata-free JPEG up to 760 px. The item list returns `has_photo` and loads images separately as needed.
@@ -130,7 +137,7 @@ Owners, sales agents and credit advisors can manage items. Operations officers h
 |---|---|
 | [main.py](main.py), [index.html](index.html) | Application assembly and router registration, SPA markup and authoritative script loading order |
 | [core](core), [dependencies](dependencies), [schemas](schemas) | Configuration, security, schema checks, session, permissions and request contracts |
-| [db_config.py](db_config.py), [models.py](models.py), [alembic/versions](alembic/versions) | Connection settings, ORM and migrations 001–034 |
+| [db_config.py](db_config.py), [models.py](models.py), [alembic/versions](alembic/versions) | Connection settings, ORM and migrations 001–035 |
 | [routers](routers) | HTTP endpoints. Calendar lives in leads, sales under /api/commerce |
 | [services](services), [services/external](services/external) | Domain rules, serializers, audit and provider adapters |
 | [static/css](static/css), [static/js](static/js) | app.css and real-estate.css, directory.css, inbox.css, integrations.css, scripts 00–20 including 09b |
@@ -153,10 +160,11 @@ Names below are file stems. A row groups related code for navigation. It does no
 
 ### Schema and documentation precedence
 
-The single expected head is **034**. Check [core/config.py](core/config.py), [core/schema_guard.py](core/schema_guard.py) and [the migration chain](alembic/versions) together. Back up the database and verify restoration before a downgrade.
+The single expected head is **035**. Check [core/config.py](core/config.py), [core/schema_guard.py](core/schema_guard.py) and [the migration chain](alembic/versions) together. Back up the database and verify restoration before a downgrade.
 
 | Revision | Change | Data removed on downgrade |
 |---|---|---|
+| [035](alembic/versions/035_catalog.py) | Optional identifiers, inventory snapshots and sandbox preference | Catalog metadata and connection preferences |
 | [034](alembic/versions/034_follow_up_rules.py) | Per-business reminder settings | Saved preferences |
 | [033](alembic/versions/033_cash_closes.py) | Quote validity and commercial cash closes | Validity dates and close history |
 | [032](alembic/versions/032_wa_pilot.py) | Isolated test messaging | Test transcript |

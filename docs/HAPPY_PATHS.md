@@ -1,6 +1,6 @@
 # NURA · Dos recorridos de aceptación para el piloto
 
-Versión de referencia [ebd1d58](../README.md) · esquema 026 · 17 de diciembre de 2026. **La validación manual está pendiente.** La guía de inicio mide configuración y primeros registros. La aceptación exige comprobar el resultado y volver a encontrarlo al recargar.
+Base publicada 034 · candidato [035](../README.md) · 26 de diciembre de 2026. **La validación manual está pendiente.** La guía de inicio mide configuración y primeros registros. La aceptación exige comprobar el resultado y volver a encontrarlo al recargar.
 
 ## Preparación
 
@@ -109,3 +109,12 @@ Registrar por prueba la fecha, versión, rol, dispositivo, folios ficticios, res
 **Listo para piloto supervisado** cuando se completan los seis pasos y todas las pruebas de la vertical en ambos dispositivos, con permisos correctos y datos persistentes. El dueño debe poder llegar al primer flujo operativo y entender su cola sin ayuda en un máximo de 60 minutos de trabajo activo. Repetir la operación con otro usuario para comprobar el traspaso.
 
 **Detener el piloto** ante exposición entre empresas, notas privadas compartidas, cierres o pagos duplicados, errores de saldo o moneda, pérdida de vínculos o bloqueo de una acción esencial en móvil. Corregir y repetir el caso antes de aprobar. Si falta evidencia, dejar la vertical pendiente aunque la guía marque 100 %.
+
+## Comprobaciones adicionales de 027–035
+
+1. Marcar asistencia desde Inicio y abrir el historial en el perfil. La fecha original se conserva. Cancelar o mover una cita distinta y volver a cargar.
+2. Registrar una venta directa desde el perfil. Para una venta de $6,000 MXN aplicar $1,500 de anticipo y tres abonos de $1,500. Verificar cuatro recibos, cero saldo y un corte sin diferencia. Repetir una solicitud con la misma clave sin sumar otro pago.
+3. Revisar Tu Día, borradores en Inbox y reglas de seguimiento. Confirmar que consultar una sugerencia no envía mensajes. Probar con otro negocio sin acceso a datos del primero.
+4. En 035 descargar el ejemplo de Catálogo. Revisar sin confirmar y recargar. No debe haber altas. Repetir y confirmar en un negocio vacío. Ver dos artículos, códigos intactos, una sucursal sin existencias y otra con cuatro unidades. El servicio no muestra stock.
+5. Exportar e importar sin cambios. Exigir cero altas. Cambiar precio, repetir un SKU y comprobar el error por fila. Corregir y volver a revisar. Modificar el artículo desde otra sesión y comprobar que la confirmación anterior se rechaza.
+6. Verificar que el simulador solo muestre una muestra ficticia, cambiar a Manual y comprobar que el otro negocio mantiene su preferencia. El vendedor no puede aplicar archivos.

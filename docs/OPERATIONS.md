@@ -1,6 +1,6 @@
 # NURA operations guide
 
-Application baseline `ebd1d58` · expected Alembic head `026`. See the [repository contract](../README.md) and [pilot acceptance checklist](HAPPY_PATHS.md). Verify the actual deployed commit and database revision separately.
+Published baseline `a4c0457` (034) · candidate Alembic head `035`. See the [repository contract](../README.md) and [pilot acceptance checklist](HAPPY_PATHS.md). Verify the actual deployed commit and database revision separately.
 
 ## Release and rollback
 
@@ -55,3 +55,9 @@ The health workflow runs at minute 17 every six hours UTC or by manual dispatch.
 6. After the observation window, preserve any required fixed egress addresses and remove the all-IPv4 rule. If no external consumers remain, disable external access entirely. Recheck application, migrations and backup access. Verify a connection from outside the allowlist is rejected. For rollback, restore required Ohio connectivity first, validate its health, then restore routing. Keep the same database and avoid a schema downgrade.
 
 [Render regions](https://render.com/docs/regions) and [Postgres access](https://render.com/docs/postgresql-creating-connecting).
+
+## Catalog release 035
+
+Review [current observations](REVISION_035.md). On a disposable copy at 034, migrate to 035 and verify legacy items have manual origin, null codes and no stock. Check uniqueness per organization and the admin import flow. Confirm the health check, schema guard and previous sales after release. No POS credentials or connection are required.
+
+For rollback, stop imports, preserve catalog metadata and snapshots, and validate a compatible forward fix first. The previous binary expects 034 and cannot start unchanged on 035. Downgrading removes identifiers, stock, origin and connector preferences. Never run a destructive downgrade against production without an approved recovery plan.

@@ -2518,8 +2518,33 @@
                                 <h1>Catálogo</h1>
                                 <button type="button" id="cc-new" class="btn-primary" hidden onclick="focusCommerceCatalogCreate()">+ Agregar producto o servicio</button>
                             </header>
+                            <details id="cc-bulk" hidden class="my-3 rounded-xl bg-white border p-3 text-sm">
+                                <summary class="cursor-pointer font-semibold text-blue-700">Importar o exportar catálogo</summary>
+                                <div class="mt-3 space-y-3">
+                                    <div class="flex flex-wrap gap-4 text-blue-700 underline">
+                                        <a href="/api/commerce/catalog/file?kind=template">Plantilla vacía</a>
+                                        <a href="/api/commerce/catalog/file?kind=example">Ejemplo de dos giros</a>
+                                        <a href="/api/commerce/catalog/file?kind=export">Exportar activos</a>
+                                    </div>
+                                    <p>Excel o CSV UTF-8 · 3 MB · 5,000 filas. Usa nombre, precio MXN y SKU o código de barras en formato texto. Las celdas vacías conservan los datos opcionales.</p>
+                                    <p>Para existencias, usa una columna por sucursal y la fecha de consulta en UTC. Solo se guardan cantidades informativas. Después de 24 horas, confirma disponibilidad con la sucursal.</p>
+                                    <input class="max-w-full" id="cc-upload-sheet" aria-label="Archivo de catálogo" type="file" accept=".csv,.xlsx">
+                                    <div id="cc-map" class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3"></div>
+                                    <button id="cc-review" type="button" class="btn-secondary">Revisar archivo</button>
+                                    <button type="button" id="cc-discard" class="btn-secondary">Descartar archivo</button>
+                                    <p role="status" id="cc-status"></p>
+                                    <div id="cc-report" class="max-h-60 overflow-auto"></div>
+                                    <button type="button" id="cc-import" hidden class="btn-primary">Confirmar importación</button>
+                                    <details><summary class="cursor-pointer">Origen y simulador</summary>
+                                        <label>Preferencia del negocio <select class="fintech-input" id="cc-mode"><option value="manual">Manual</option><option value="file">Archivo</option><option value="epos_demo">Epos Now · simulación</option></select></label>
+                                        <button class="btn-secondary" id="cc-save-mode" type="button">Guardar preferencia</button>
+                                        <p id="cc-mode-result" role="status"></p>
+                                        <p>El simulador solo muestra datos ficticios. Para desconectarlo, guarda Manual o Archivo.</p>
+                                    </details>
+                                </div>
+                            </details>
                             <div class="cc-line cc-tools">
-                                <input type="search" class="fintech-input" id="cc-search" aria-label="Buscar en catálogo" placeholder="Buscar por nombre o descripción">
+                                <input type="search" class="fintech-input" id="cc-search" aria-label="Buscar en catálogo" placeholder="Buscar por nombre, SKU, código o marca">
                                 <div id="cc-filters" role="group" aria-label="Tipo de artículo">
                                     <button type="button" data-type="all" aria-pressed="true">Todos</button>
                                     <button type="button" data-type="product" aria-pressed="false">Productos</button>
@@ -5158,6 +5183,15 @@
                                 <input type="file" id="cc-file" accept="image/jpeg,image/png,image/webp">
                                 <button type="button" id="cc-clear" hidden>Quitar foto</button></div>
                             </div>
+                            <details><summary class="cursor-pointer">Códigos y características</summary>
+                                <div class="grid gap-2 sm:grid-cols-2">
+                                    <label>SKU<input class="fintech-input w-full" id="cc-sku" maxlength="80"></label>
+                                    <label>Código de barras<input class="fintech-input w-full" id="cc-barcode" maxlength="80"></label>
+                                    <label>Marca<input class="fintech-input w-full" id="cc-brand" maxlength="100"></label>
+                                    <label>Categoría<input class="fintech-input w-full" id="cc-category" maxlength="100"></label>
+                                    <label>Atributos (medida, color o variante)<input class="fintech-input w-full" id="cc-attributes" maxlength="500"></label>
+                                </div>
+                            </details>
                             <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
                                 <div class="sm:col-span-5">
                                     <label for="cc-name" class="block text-[11px] font-medium text-slate-600 mb-1">Nombre *</label>
@@ -5356,12 +5390,12 @@
     <script src="/static/js/06-leads.js?v=360-6"></script>
     <script src="/static/js/07-loans-payments.js?v=360-6"></script>
     <script src="/static/js/08-team-assistant.js?v=20261215-mobile"></script>
-    <script src="/static/js/09-extensions.js?v=360-6"></script>
+    <script src="/static/js/09-extensions.js?v=035"></script>
     <script src="/static/js/09b-lending-extensions.js?v=20261128-uxd"></script>
     <script src="/static/js/10-broker.js?v=360-6"></script>
     <script src="/static/js/11-calendar.js?v=home-compact-1"></script>
     <script src="/static/js/12-daily-queue.js?v=focus-1"></script>
     <script src="/static/js/14-sales.js?v=int06-fin01"></script>
-    <script src="/static/js/13-commerce.js?v=int06-fin01"></script>
+    <script src="/static/js/13-commerce.js?v=catalog035"></script>
 </body>
 </html>

@@ -117,12 +117,30 @@ def _catalog_photo(encoded):
         raise CommerceValidationError("Selecciona una foto válida en JPG, PNG o WebP.") from exc
 
 
+CATALOG_DETAILS = ("sku", "barcode", "brand", "category", "attributes")
+
+
+def _apply_identity(row, details):
+    for field, raw in (details or {}).items():
+        if field not in CATALOG_DETAILS:
+            continue
+        value = (raw or "").strip() or None
+        if value and field in ("sku", "barcode"):
+            if not value.isascii() or not value.isprintable():
+                raise CommerceValidationError("Usa códigos alfanuméricos sin acentos.")
+            value = value.upper()
+        setattr(row, field, value)
+
+
 def serialize_commerce_item(item: CommerceItemModel) -> dict:
     price = _q2(item.unit_price)
     return {
         "id": item.id,
         "tenant_id": item.tenant_id,
         "name": item.name,
+        **{field: getattr(item, field) for field in CATALOG_DETAILS},
+        "origin": item.origin,
+        "stock": item.stock_snapshot if item.item_type == "product" else None,
         "has_photo": bool(item.has_photo),
         "item_type": item.item_type,
         "unit_price": float(price),
@@ -215,7 +233,10 @@ def list_commerce_items(
         q = q.filter(CommerceItemModel.item_type == clean_type)
     if search and search.strip():
         term = f"%{search.strip()}%"
-        q = q.filter(CommerceItemModel.name.ilike(term))
+        q = q.filter(CommerceItemModel.name.ilike(term) |
+                     CommerceItemModel.sku.ilike(term) | CommerceItemModel.barcode.ilike(term) |
+                     CommerceItemModel.brand.ilike(term) | CommerceItemModel.attributes.ilike(term) |
+                     CommerceItemModel.category.ilike(term))
 
     rows = q.order_by(desc(CommerceItemModel.is_active), CommerceItemModel.name.asc(), CommerceItemModel.id.asc()).all()
     items = [serialize_commerce_item(r) for r in rows]
@@ -231,6 +252,7 @@ def create_commerce_item(
     item_type: str,
     unit_price: Decimal,
     description: Optional[str],
+    details: Optional[dict] = None,
     photo_base64: Optional[str] = None,
     ip_address: Optional[str] = None,
 ) -> dict:
@@ -260,6 +282,7 @@ def create_commerce_item(
         created_at=now_utc,
         updated_at=now_utc,
     )
+    _apply_identity(row, details)
     db.add(row)
     db.flush()
 
@@ -289,6 +312,7 @@ def update_commerce_item(
     item_type: Optional[str] = None,
     unit_price: Optional[Decimal] = None,
     description: Optional[str] = None,
+    details: Optional[dict] = None,
     photo_base64: Optional[str] = None,
     is_active: Optional[bool] = None,
     fields_set: Optional[Iterable[str]] = None,
@@ -302,8 +326,11 @@ def update_commerce_item(
     if not row:
         raise CommerceNotFoundError("Catalog item not found.")
 
+    if row.external_id or row.origin == "pos":
+        raise CommerceValidationError("Artículo gestionado por el sistema externo.")
+    _apply_identity(row, details)
     provided = set(fields_set or ())
-    updated_fields: list[str] = []
+    updated_fields = list(details or {})
 
     if "name" in provided or name is not None:
         clean_name = (name or "").strip()
@@ -316,6 +343,8 @@ def update_commerce_item(
         clean_type = (item_type or "").strip().lower()
         if clean_type not in VALID_COMMERCE_ITEM_TYPES:
             raise CommerceValidationError("Invalid item_type. Allowed: service, product.")
+        if clean_type == "service":
+            row.stock_snapshot = None
         row.item_type = clean_type
         updated_fields.append("item_type")
 
@@ -375,6 +404,8 @@ def deactivate_commerce_item(
     if not row:
         raise CommerceNotFoundError("Catalog item not found.")
 
+    if row.external_id or row.origin == "pos":
+        raise CommerceValidationError("Artículo gestionado por el sistema externo.")
     row.is_active = False
     row.updated_at = datetime.now(timezone.utc)
     db.flush()

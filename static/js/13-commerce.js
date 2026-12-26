@@ -1688,6 +1688,138 @@
         }
     };
 
+    // Catalog import. A different file, mapping or session invalidates confirmation.
+    let reviewToken='', bulkEpoch=0;
+    const bulk=cc('bulk');
+    function clearReview(clearMap=false) {
+        ++bulkEpoch;
+        reviewToken='';
+        cc('import').hidden=true;
+        cc('report').replaceChildren();
+        cc('status').textContent='';
+        if (clearMap) cc('map').replaceChildren();
+    }
+    function resetBulk() {
+        clearReview(true);
+        bulk.open=false;
+        bulk.hidden=true;
+        cc('upload-sheet').value='';
+        cc('mode').value='manual';
+        cc('mode-result').textContent='';
+    }
+    async function catalogRequest(path, body) {
+        const headers=_headersJson(!!body);
+        delete headers['Content-Type'];
+        const res=await fetch('/api/commerce/catalog/'+path,{
+            method:body?'POST':'GET',headers,body,cache:'no-store',credentials:'same-origin'});
+        const data=await res.json().catch(()=>({}));
+        if(!res.ok) throw Error(typeof data.detail==='string'?data.detail:'No fue posible procesar el archivo o la solicitud.');
+        return data;
+    }
+    function displayMapping(data) {
+        cc('map').replaceChildren();
+        data.header.forEach((name,i)=>{
+            const label=document.createElement('label');
+            label.textContent=name||('Columna '+(i+1));
+            const select=document.createElement('select');
+            select.className='fintech-input w-full';
+            select.add(new Option('Omitir',''));
+            Object.entries(data.labels).forEach(([key,title])=>select.add(new Option(title,key)));
+            const field=data.fields[i];
+            const branch=field.includes(':')?field.split(':').slice(1).join(':'):name;
+            select.add(new Option('Stock · '+branch,'stock:'+branch));
+            select.add(new Option('Fecha · '+branch,'date:'+branch));
+            select.value=field;
+            label.append(select);
+            cc('map').append(label);
+        });
+    }
+    async function reviewFile(apply) {
+        const file=cc('upload-sheet').files[0];
+        const token=reviewToken;
+        if (!file || (apply && !token)) return;
+        clearReview();
+        const epoch=bulkEpoch;
+        const form=new FormData();
+        form.set('file',file);
+        if(apply) form.set('token',token);
+        const columns=Array.from(cc('map').querySelectorAll('select'),el=>el.value);
+        if(columns.length) form.set('columns',JSON.stringify(columns));
+        cc('status').textContent=apply?'Guardando…':'Revisando…';
+        if(apply) {
+            for (const key of ['review','discard','upload-sheet']) cc(key).disabled=true;
+            cc('map').inert=true;
+        }
+        try {
+            const data=await catalogRequest(apply?'apply':'preview',form);
+            if(epoch!==bulkEpoch) return;
+            const counts=data.created+' altas · '+data.updated+' cambios · '+data.unchanged+' sin cambios · '+data.errors+' errores';
+            if(apply) {
+                clearReview(true);
+                cc('upload-sheet').value='';
+                cc('status').textContent='Importación guardada. '+counts;
+                await loadCommerceCatalogList();
+                return;
+            }
+            if(!columns.length) displayMapping(data);
+            cc('status').textContent=data.report.length?counts:'Revisa la asignación de columnas y que haya filas de datos.';
+            const labels={created:'Nuevo',updated:'Cambio',unchanged:'Sin cambios'};
+            for (const item of data.report) {
+                const line=document.createElement('p');
+                const price=item.previous && item.previous!==item.price?item.previous+' → '+item.price:item.price;
+                line.textContent=item.row+' · '+(item.error||[labels[item.status],item.code,item.name,'$'+price,
+                    item.status==='updated'?item.changes.map(k=>data.labels[k]||'Existencias').join(', '):''].filter(Boolean).join(' · '));
+                if(item.error) line.className='text-red-700';
+                cc('report').append(line);
+            }
+            reviewToken=data.token;
+            cc('import').hidden=!reviewToken;
+        } catch(err) {
+            if(epoch===bulkEpoch) cc('status').textContent=err.message;
+        } finally {
+            if(apply) {
+                for (const key of ['review','discard','upload-sheet']) cc(key).disabled=false;
+                cc('map').inert=false;
+            }
+        }
+    }
+    cc('discard').onclick=()=>{
+        clearReview(true);
+        cc('upload-sheet').value='';
+    };
+    cc('upload-sheet').onchange=()=>clearReview(true);
+    cc('map').onchange=()=>clearReview();
+    cc('review').onclick=()=>reviewFile(false);
+    cc('import').onclick=()=>reviewFile(true);
+    async function connector(save) {
+        const version=catalogVersion;
+        const body=save?new FormData():undefined;
+        if(save) body.set('mode',cc('mode').value);
+        try {
+            const data=await catalogRequest('sandbox',body);
+            if(version!==catalogVersion) return;
+            cc('mode').value=data.mode;
+            const item=data.sample[0];
+            cc('mode-result').textContent=item?
+                'Simulación · SKU '+item.sku+' · $'+item.price+' MXN · Centro '+item.stock.Centro+' · Norte '+item.stock.Norte:
+                'Simulador desconectado';
+        } catch(err) {
+            if(version===catalogVersion) cc('mode-result').textContent=err.message;
+        }
+    }
+    bulk.ontoggle=()=>{if(bulk.open&&!bulk.hidden) connector(false);};
+    cc('save-mode').onclick=()=>connector(true);
+    function stockInfo(item) {
+        if(item.item_type!=='product') return '';
+        const lines=Object.entries(item.stock||{}).map(([branch,entry])=>{
+            const date=new Date(entry.at);
+            const stale=Date.now()-date.getTime()>86400000;
+            return '<div>'+_esc(branch)+' · '+Number(entry.qty)+' · '+(entry.source==='file'?'Archivo':'Externo')+' · '+_esc(date.toLocaleString('es-MX'))+
+                (stale?' · Verificar disponibilidad':'')+'</div>';
+        });
+        return '<details><summary>Existencias por sucursal</summary>'+(lines.join('')||'Sin información')+'</details>';
+    }
+    const identity=['sku','barcode','brand','category','attributes'];
     function resetCommerceCatalogForm() {
         ++photoVersion;
         photoValue=undefined;
@@ -1709,6 +1841,7 @@
         resetCommerceCatalogForm();
         showCatalogEditor('Editar producto o servicio');
         if (item.has_photo) preview(photoUrl(item));
+        for(const field of identity) cc(field).value=item[field]||'';
         commState.editingCatalogItemId = item.id;
         document.getElementById('cc-error')?.classList.add('hidden');
         document.getElementById('cc-name').value = item.name || '';
@@ -1726,7 +1859,7 @@
         const fold = value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
         const search=fold(cc('search').value.trim());
         const items=commState.catalogItems.filter(it=>(kind==='all'||kind===it.item_type) &&
-            fold(it.name+' '+(it.description||'')).includes(search));
+            fold([it.name,it.description,...identity.map(k=>it[k])].join(' ')).includes(search));
         for (const b of cc('filters').children) b.setAttribute('aria-pressed',String(b.dataset.type===kind));
         cc('count').textContent=items.length+' de '+commState.catalogItems.length+' en el catálogo';
         const canWrite=_canWriteCommerce();
@@ -1742,6 +1875,8 @@
                 <div class="cc-info">
                     <small>${product?'Producto':'Servicio'}</small>
                     <h2>${_esc(it.name)}</h2>
+                    <div>${_esc([it.sku,it.brand,it.attributes].filter(Boolean).join(' · '))}</div>
+                    ${stockInfo(it)}
                     ${it.description?`<p>${_esc(it.description)}</p>`:''}
                     <strong>${_fmtMXN(it.unit_price)}</strong>
                 </div>
@@ -1754,6 +1889,7 @@
     }
     function resetCatalogPage() {
         ++catalogVersion;
+        resetBulk();
         closeCommerceCatalogModal();
         kind='all';
         commState.catalogItems=[];
@@ -1766,6 +1902,7 @@
     window.loadCatalogPage=()=>{
         resetCatalogPage();
         cc('new').hidden=!_canWriteCommerce();
+        bulk.hidden=typeof currentUser==='undefined'||currentUser?.role!=='OWNER_ADMIN';
         return loadCommerceCatalogList();
     };
     async function loadCommerceCatalogList() {
@@ -1827,7 +1964,8 @@
                     method,
                     credentials: 'same-origin',
                     headers: _headersJson(true),
-                    body: JSON.stringify({ name, item_type, unit_price, description, photo_base64:photoValue }),
+                    body: JSON.stringify({ name, item_type, unit_price, description, photo_base64:photoValue,
+                        ...Object.fromEntries(identity.map(k=>[k,cc(k).value.trim()||null])) }),
                 });
                 const data = await res.json().catch(() => ({}));
                 if (!res.ok) {

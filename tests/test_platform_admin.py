@@ -435,6 +435,11 @@ def test_a1_superadmin_receives_403_on_all_commercial_routes_without_mutations(p
             ("PATCH", "/api/broker/commissions/1", {"json": {"status": "PAID"}}),
             # Commerce (8)
             ("GET", "/api/commerce/summary", {}),
+            ("GET", "/api/commerce/catalog/file", {}),
+            ("POST", "/api/commerce/catalog/preview", {}),
+            ("POST", "/api/commerce/catalog/apply", {}),
+            ("GET", "/api/commerce/catalog/sandbox", {}),
+            ("POST", "/api/commerce/catalog/sandbox", {}),
             ("GET", "/api/commerce/items", {}),
             ("GET", "/api/commerce/items/1/photo", {}),
             ("POST", "/api/commerce/items", {"json": {"name": "Unauthorized Item", "item_type": "service", "unit_price": 100.0}}),
@@ -451,7 +456,7 @@ def test_a1_superadmin_receives_403_on_all_commercial_routes_without_mutations(p
             ("DELETE", f"/api/conversations/{conv_id}", {}),
             ("POST", "/chat-ejecutivo", {"json": {"mensaje": "Hola"}}),
         ]
-        assert len(commercial_calls) == 72
+        assert len(commercial_calls) == 77
 
         for method, path, kwargs in commercial_calls:
             req_kwargs = dict(kwargs)
@@ -678,6 +683,11 @@ def test_c_fastapi_route_inventory_and_effective_dependency_coverage(p3_env):
         ("GET", "/api/broker/commissions"),
         ("PATCH", "/api/broker/commissions/{commission_id}"),
         ("GET", "/api/commerce/summary"),
+        ("GET", "/api/commerce/catalog/file"),
+        ("POST", "/api/commerce/catalog/preview"),
+        ("POST", "/api/commerce/catalog/apply"),
+        ("GET", "/api/commerce/catalog/sandbox"),
+        ("POST", "/api/commerce/catalog/sandbox"),
         ("GET", "/api/commerce/items"),
         ("GET", "/api/commerce/items/{item_id}/photo"),
         ("POST", "/api/commerce/items"),

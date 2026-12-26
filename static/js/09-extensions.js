@@ -162,7 +162,7 @@ async function loadCustomerDocuments(customerId, valid = () => true) {
                 </td>
                 <td class="py-3 px-3.5 text-right space-x-1.5">
                     <button type="button" onclick="downloadDocument(${customerId}, ${d.id})" class="py-1 px-2.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-[11px] transition">View / Download</button>
-                    <button type="button" onclick="deleteDocument(${customerId}, ${d.id})" class="py-1 px-2.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 font-bold text-[11px] transition">Delete</button>
+                    ${['OWNER_ADMIN','CREDIT_ADVISOR'].includes(currentUser?.role) ? `<button type="button" onclick="deleteDocument(${customerId}, ${d.id})" class="py-1 px-2.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 font-bold text-[11px] transition">Delete</button>` : ''}
                 </td>`;
             tbody.appendChild(tr);
         });
