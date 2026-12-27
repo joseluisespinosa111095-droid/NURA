@@ -233,3 +233,22 @@ def test_existing_sale_and_receipt_survive_upgrade(d1_env, tmp_path):
             'ON p.tenant_id=s.tenant_id AND p.sale_id=s.id WHERE s.id=?', (sale['id'],)).fetchone()
         assert total == amount == 150001
         assert json.loads(raw) == sale['lines']
+
+
+def test_quote_retry_requires_same_customer_and_total(d1_env):
+    c, h, q, payload = accepted(d1_env)
+    url = q + '/sale'
+    first = c.post(url, headers=h, json=payload)
+    assert first.is_success
+    assert c.post(url, headers=h, json=payload).json() == first.json()
+    for change in (dict(customer_id=payload['customer_id']+1), dict(expected_total=1)):
+        assert c.post(url, headers=h, json={**payload, **change}).status_code == 409
+    assert len(c.get(BASE+'/sales').json()['items']) == 1
+
+
+def test_cash_sale_and_receipt_share_one_timestamp(d1_env):
+    c, h = _login("ventas@tallernorte.mx")
+    response = c.post(BASE+'/sales', headers=h, json=direct_data())
+    assert response.is_success
+    sale = response.json()
+    assert sale['at'] == sale['payments'][0]['at']

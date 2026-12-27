@@ -55,6 +55,14 @@ El dueño puede ejecutar el recorrido completo. Repetir con un vendedor y entreg
 - [ ] En otra prueba registrar ortodoncia por $6,000 MXN, anticipo de $1,500 y tres mensualidades de $1,500. Tras el primer abono mensual quedan $3,000 y dos recibos, incluido el anticipo. Una cita por mensualidad suma una cita y deja intacta la conversión a cita vinculada.
 - [ ] Verificar el traspaso de vendedor a responsable del cobro y comprobar que otra empresa no puede consultar la cotización ni el recibo.
 
+### PIL-02 · Caja con dos usuarios
+
+Usar dos sesiones del mismo negocio de prueba. Abrir el corte en una y dejar que la segunda registre un abono antes de confirmar. Si los movimientos cambiaron, actualizar el corte y contar nuevamente el efectivo. Si el corte terminó primero, el abono debe aparecer en el siguiente corte acumulado. El historial conserva el anterior.
+
+- [ ] Enviar dos correcciones sobre la misma versión. Solo una avanza la revisión. Revisar autor, motivo, efectivo y diferencia.
+- [ ] Abrir la misma venta con saldo en dos sesiones. Registrar un abono en una y comprobar que la otra pide actualizar el saldo antes de cobrar. Si se pierde la respuesta de red, consultar los recibos antes de iniciar una operación nueva.
+- [ ] Confirmar que el vendedor puede cotizar y agendar, pero el cobro y el corte corresponden a un rol autorizado. Verificar que otra empresa pueda operar durante el cierre.
+
 ## REAL_ESTATE · Del inventario privado al cierre
 
 Piloto privado RE-01 a RE-04.1. OWNER_ADMIN administra inventario, fotos, venta y referido. SALES_AGENT consulta propiedades, vincula interesados, agenda y da seguimiento. Probar el traspaso entre ambos. Ver [reglas del piloto](REAL_ESTATE_PILOT.md).

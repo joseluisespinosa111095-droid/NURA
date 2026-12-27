@@ -1,0 +1,202 @@
+"""Commercial register races on a migrated, disposable PostgreSQL database."""
+import os
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from threading import Barrier
+from time import monotonic, sleep
+from uuid import uuid4
+
+import pytest
+from fastapi import HTTPException
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.orm import sessionmaker
+
+from models import CommercePayment, CustomerModel, TenantModel, UserModel
+from routers.sales import Abono, CashCount, DirectSale, close_register, direct, pay
+from services.cash_close import history, save_close, snapshot
+from services.sales import collect, local_day
+
+URL = os.getenv("NURA_TEST_POSTGRES_URL")
+pytestmark = pytest.mark.skipif(not URL, reason="Requires disposable PostgreSQL")
+
+
+@pytest.fixture
+def register():
+    url = make_url(URL)
+    assert url.get_backend_name() == "postgresql" and url.host in ("localhost", "127.0.0.1")
+    assert url.database == "nura_ci"
+    engine = create_engine(url, connect_args={"options": "-c statement_timeout=12000"})
+    sessions = sessionmaker(engine, autoflush=False)
+    try:
+        with sessions.begin() as db:
+            tag = uuid4().hex[:12]
+            tenant = TenantModel(name="Dental", slug="pilot-" + tag, is_active=True)
+            db.add(tenant)
+            db.flush()
+            actors = [UserModel(tenant_id=tenant.id, email=f"{role}-{tag}@example.invalid",
+                                full_name=role, role=role, password_hash="unused", is_active=True)
+                      for role in ("OWNER_ADMIN", "OPERATIONS_OFFICER")]
+            db.add_all(actors)
+            db.flush()
+            customer = CustomerModel(tenant_id=tenant.id, customer_number="CUST-00001",
+                full_legal_name="Paciente Demo", first_name="Paciente", last_name="Demo",
+                phone_primary="5550000000", phone_primary_normalized="5550000000",
+                status="ACTIVE", owner_user_id=actors[0].id, created_by_user_id=actors[0].id)
+            db.add(customer)
+            db.flush()
+            tid, cid, users = tenant.id, customer.id, [a.id for a in actors]
+        with sessions() as db:
+            order = DirectSale(key=uuid4(), customer_id=cid, amount=150000, method="cash",
+                months=3, first_due=local_day()+timedelta(days=30), expected_total=600000,
+                lines=[dict(description="Ortodoncia", price=600000, quantity100=100)])
+            sale = direct(order, db.get(UserModel, users[0]), db)
+        yield sessions, tid, users, sale["id"]
+    finally:
+        engine.dispose()
+
+
+def wait_for_blocked_writer(db, future):
+    # Observe the actual wait, never infer contention from a slow worker.
+    deadline = monotonic() + 5
+    while not future.done() and monotonic() < deadline:
+        if db.scalar(text("SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted "
+                          "AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))")):
+            return
+        sleep(.01)
+    if future.done():
+        future.result()
+    pytest.fail("The competing transaction did not wait for the register")
+
+
+def test_correction_during_payment(register):
+    sessions, tenant, actors, sale = register
+    day = local_day()
+    with sessions() as db:
+        amounts = snapshot(db, tenant, day)
+        first = CashCount(day=day, counted=140000, expected=amounts, revision=0)
+        close_register(first, db.get(UserModel, actors[0]), db)
+    correction = CashCount(day=day, counted=150000, expected=amounts, revision=1,
+                           correction_reason="conteo")
+
+    def correct():
+        with sessions() as other:
+            return close_register(correction, other.get(UserModel, actors[1]), other)
+
+    # Hold a payment after the receipt is written, before committing. A correction
+    # based on the old totals must wait, then ask the operator to refresh.
+    with ThreadPoolExecutor(max_workers=1) as pool, sessions() as db:
+        collect(db, db.get(UserModel, actors[0]), sale, Abono(
+            key=uuid4(), expected_balance=450000, amount=150000, method="cash"))
+        future = pool.submit(correct)
+        wait_for_blocked_writer(db, future)
+        db.commit()
+        with pytest.raises(HTTPException) as conflict:
+            future.result(timeout=5)
+        assert conflict.value.status_code == 409
+        updated = snapshot(db, tenant, day)
+        assert updated['cash'] == 300000 and updated['receipts'] == 2
+        refreshed = CashCount(day=day, counted=300000, expected=updated, revision=1)
+        assert close_register(refreshed, db.get(UserModel, actors[1]), db)['difference'] == 0
+
+
+@pytest.mark.parametrize("retry", [True, False])
+def test_two_cashiers_one_balance(register, retry):
+    sessions, tenant, actors, sale = register
+    barrier = Barrier(2)
+    key = uuid4()
+
+    def charge(actor):
+        with sessions() as db:
+            user = db.get(UserModel, actor)
+            request = Abono(key=key if retry else uuid4(), method="cash",
+                            expected_balance=450000, amount=150000)
+            barrier.wait(timeout=5)
+            try:
+                return pay(sale, request, user, db)["balance"]
+            except HTTPException as exc:
+                return exc.status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = sorted(pool.map(charge, actors))
+    assert results == ([300000, 300000] if retry else [409, 300000])
+    with sessions() as db:
+        rows = db.query(CommercePayment).filter_by(tenant_id=tenant).all()
+        assert len(rows) == len({p.number for p in rows}) == 2
+        assert sum(p.amount for p in rows) == 300000
+
+
+def test_competing_corrections_keep_original(register):
+    sessions, tenant, actors, _ = register
+    day = local_day()
+    with sessions() as db:
+        amounts = snapshot(db, tenant, day)
+        first = CashCount(day=day, counted=0, expected=amounts, revision=0)
+        original = close_register(first, db.get(UserModel, actors[0]), db)
+    barrier = Barrier(2)
+
+    def correct(actor):
+        with sessions() as db:
+            user = db.get(UserModel, actor)
+            correction = CashCount(day=day, counted=150000, expected=amounts, revision=1,
+                                   correction_reason="captura")
+            barrier.wait(timeout=5)
+            try:
+                return close_register(correction, user, db)["revision"]
+            except HTTPException as exc:
+                return exc.status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(correct, actors)) == [2, 409]
+    with sessions() as db:
+        latest, previous = history(db, tenant)
+        assert previous == original
+        assert latest["difference"] == 0 and latest["correction_reason"] == "captura"
+
+
+def test_rolled_back_payment_does_not_consume_receipt(register):
+    sessions, tenant, actors, sale = register
+    request = Abono(key=uuid4(), method="card", expected_balance=450000, amount=150000)
+    with sessions() as db:
+        collect(db, db.get(UserModel, actors[0]), sale, request)
+        db.rollback()
+    with sessions() as db:
+        assert snapshot(db, tenant, local_day())["receipts"] == 1
+        paid = pay(sale, request, db.get(UserModel, actors[1]), db)
+        assert [p["number"] for p in paid["payments"]] == ["REC-000001", "REC-000002"]
+        assert paid["balance"] == 300000
+
+
+def test_sale_waits_for_close_in_its_own_business_only(register):
+    sessions, tenant, actors, _ = register
+    day = local_day()
+    with sessions.begin() as db:
+        tag = uuid4().hex[:12]
+        other = TenantModel(name="Otro", slug="other-" + tag, is_active=True)
+        db.add(other)
+        db.flush()
+        owner = UserModel(tenant_id=other.id, email=tag+"@example.invalid",
+                          full_name="Otro", role="OWNER_ADMIN", password_hash="unused", is_active=True)
+        db.add(owner)
+        db.flush()
+        other_user = owner.id
+
+    def sell(actor):
+        with sessions() as db:
+            order = DirectSale(key=uuid4(), customer_id=None, amount=10000, method="cash",
+                               months=0, expected_total=10000,
+                               lines=[dict(description="Servicio", price=10000, quantity100=100)])
+            return direct(order, db.get(UserModel, actor), db)
+
+    with ThreadPoolExecutor(max_workers=2) as pool, sessions() as db:
+        amounts = snapshot(db, tenant, day)
+        request = CashCount(day=day, counted=150000, expected=amounts, revision=0)
+        saved = save_close(db, db.get(UserModel, actors[0]), request)
+        same = pool.submit(sell, actors[1])
+        wait_for_blocked_writer(db, same)
+        assert pool.submit(sell, other_user).result(timeout=5)["balance"] == 0
+        db.commit()
+        assert same.result(timeout=5)["balance"] == 0
+        assert history(db, tenant) == [saved]
+        assert saved["amounts"]["cash"] == 150000
+        assert snapshot(db, tenant, day)["cash"] == 160000

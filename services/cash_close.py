@@ -7,7 +7,7 @@ from core.utils import get_crm_timezone
 from models import CommerceCashClose as Close, CommercePayment as Payment, CommerceSale as Sale, UserModel
 from services.audit import record_audit_event
 from services.commerce import _as_utc
-from services.sales import SaleError
+from services.sales import SaleError, lock_register
 
 METHODS = ('cash', 'card', 'transfer', 'other')
 
@@ -58,6 +58,7 @@ def history(db, tenant, day=None, before=None):
 
 def save_close(db, user, payload):
     tenant = user.tenant_id
+    lock_register(db, tenant, closing=True)
     now = datetime.now(timezone.utc)
     if payload.day != now.astimezone(get_crm_timezone()).date():
         raise SaleError('Cambió el día. Actualiza el corte.')
