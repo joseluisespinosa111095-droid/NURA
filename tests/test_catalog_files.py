@@ -178,3 +178,42 @@ def test_reject_older_stock_and_service_counts(d1_env):
     assert upload("2025-06-02",token=token)["created"]==1
     assert upload("2025-06-01")["errors"]==1
     assert upload("2025-06-02")["unchanged"]==1
+
+
+def test_catalog_pages_exact_codes_and_scope(d1_env):
+    client, _ = _login("ventas@tallernorte.mx")
+    other, _ = _login("ventas@clinicasur.mx")
+    with d1_env["SessionLocal"]() as db:
+        db.add_all(CommerceItemModel(
+            tenant_id=d1_env["t_a"], item_type="product", unit_price=i,
+            name="Llanta", sku=f"00{i:04d}", barcode=f"B{i:04d}",
+            brand="MÉXICO", attributes="205/55 R16",
+        ) for i in range(5000))
+        db.add_all([
+            CommerceItemModel(tenant_id=d1_env["t_a"], name="A 004999", unit_price=20,
+                              description="Revisión 50%_a"),
+            CommerceItemModel(tenant_id=d1_env["t_a"], name="Oculto", unit_price=1, is_active=False),
+            CommerceItemModel(tenant_id=d1_env["t_b"], name="Privado", sku="004999", unit_price=9),
+        ])
+        db.commit()
+
+    def page(**params):
+        response = client.get(ITEMS, params={"limit": 24, **params})
+        assert response.is_success, response.text
+        return response.json()
+
+    first = page(item_type="product")
+    assert first["total"] == 5000 and len(first["items"]) == 24
+    assert first["items"][-1]["sku"] == "000023"
+    assert page(item_type="product", offset=24)["items"][0]["sku"] == "000024"
+    assert len(page(item_type="product", offset=4992)["items"]) == 8
+    assert page(offset=5001) == {"items": [], "total": 5001}
+    exact = page(search="004999", limit=1)
+    assert exact["total"] == 2 and exact["items"][0]["unit_price"] == 4999
+    assert page(search="b4999")["items"][0]["sku"] == "004999"
+    assert page(search="mexico")["total"] == page(search="205/55")["total"] == 5000
+    assert page(search="revision")["total"] == page(search="%")["total"] == page(search="_")["total"] == 1
+    assert page(search="Oculto")["total"] == page(search="Privado")["total"] == 0
+    assert other.get(ITEMS+"?limit=24&search=004999").json()["items"][0]["name"] == "Privado"
+    for query in ("limit=0", "limit=101", "offset=-1"):
+        assert client.get(ITEMS+"?"+query).status_code == 422

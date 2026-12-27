@@ -15,7 +15,7 @@ Ver [validación](HAPPY_PATHS.md), [operación](OPERATIONS.md) y [revisión téc
 | OPS-03 | Monitorear capacidad y errores | P0 | Activo #35 · disco ≈9 % de 1 GB, base 14.46 MB · validar recepción | EV-E1 | Verificar muestra en Render, disco real, errores 5xx y recepción de avisos. |
 | OPS-04 | Corregir recuento sin movimientos nuevos | P0 | [Implementado · validar piloto](../tests/test_business_day.py) | PIL-02 | Conservar corte original, motivo y autor al corregir de 100 a 0. Rechazar duplicado exacto. |
 | OPS-05 | Fecha local por negocio | P0 | [Implementado · validar piloto](../tests/test_business_day.py) | PIL-02 | Cobro a las 00:30 en Playa del Carmen coincide con corte, agenda y recibo locales. |
-| CAT-05 | Selección y búsqueda paginada | P0 | Reproducido localmente | CAT-01 | Distinguir homónimos por SKU en cotización y venta. Medir 5,000 artículos en el móvil piloto con meta de apertura menor a 2 s. |
+| CAT-05 | Selección y búsqueda paginada | P0 | [Implementado · validar móvil piloto](HAPPY_PATHS.md#cat-05) | CAT-01 | Distinguir homónimos por SKU en cotización y venta. Medir 5,000 artículos en el móvil piloto con meta de apertura menor a 2 s. |
 | CAT-06 | Exportación reutilizable | P1 | Reproducido localmente | CAT-04 | Reimportar exportación extensa de 15 sucursales y resolver el límite de 5,001 activos sin perder filas. |
 | OPS-06 | Rendimiento y adopción | P1 | Pendiente | EV-E1 | Medir Tu Día con 50,000 eventos, paginar adopción y distinguir importaciones de actividad comercial. |
 

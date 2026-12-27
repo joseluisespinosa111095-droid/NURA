@@ -8,7 +8,6 @@
 
     const commState = {
         loadingQuotes: false,
-        loadingCatalog: false,
         statusFilter: 'all', // all | quoted | follow_up | closed_won | closed_lost
         searchTimer: null,
         quotesPayload: null,
@@ -935,34 +934,7 @@
     // =========================================================================
     // 2. MODAL: NUEVA COTIZACION
     // =========================================================================
-    async function _fetchActiveCatalog() {
-        const res = await fetch('/api/commerce/items', {
-            credentials: 'same-origin',
-            headers: _headersJson(false),
-        });
-        if (!res.ok) {
-            commState.catalogItems = [];
-            return [];
-        }
-        const data = await res.json().catch(() => ({ items: [] }));
-        commState.catalogItems = Array.isArray(data.items) ? data.items : [];
-        return commState.catalogItems;
-    }
-
-    function _populateCatalogPicker() {
-        const picker = document.getElementById('cq-catalog-picker');
-        if (!picker) return;
-        picker.parentElement.classList.toggle('hidden', !commState.catalogItems.length);
-        if (commState.catalogItems.length === 0) {
-            picker.innerHTML = '<option value="">Catálogo vacío — agrega conceptos libres o crea ítems en Catálogo</option>';
-            return;
-        }
-        picker.innerHTML = '<option value="">— Seleccionar del catálogo —</option>' + commState.catalogItems.map(it => {
-            const typeLbl = it.item_type === 'product' ? 'Producto' : 'Servicio';
-            return `<option value="${Number(it.id)}">${_esc(it.name)} — ${_esc(_fmtMXN(it.unit_price))} (${typeLbl})</option>`;
-        }).join('');
-    }
-
+    let disposeQuotePicker;
     const cq = key => document.getElementById('cq-' + key);
     let quoteSession = 0;
     let contactTimer;
@@ -1199,23 +1171,15 @@
         if (totalEl) totalEl.innerText = _fmtMXN(total);
     }
 
-    function addCommerceQuoteLineFromCatalog() {
-        const picker = document.getElementById('cq-catalog-picker');
-        const itemId = Number(picker?.value);
-        if (!Number.isSafeInteger(itemId) || itemId <= 0) {
-            addCommerceQuoteLine();
-            return;
-        }
-        const cat = commState.catalogItems.find(it => Number(it.id) === itemId);
-        if (!cat) return;
-        commState.draftLines.push({
-            uid: commState.nextDraftLineUid++,
-            item_id: cat.id,
-            description: cat.name,
-            quantity: '1',
-            unit_price: Number(cat.unit_price).toFixed(2),
+    function addCommerceQuoteLineFromCatalog(cat, description) {
+        const last = commState.draftLines.at(-1);
+        const blank = last && !last.item_id && !last.description.trim() &&
+            Number(last.quantity) === 1 && Number(last.unit_price) === 0;
+        const line = blank ? last : {uid: commState.nextDraftLineUid++};
+        Object.assign(line, {
+            item_id: cat.id, description, quantity:'1', unit_price:Number(cat.unit_price).toFixed(2),
         });
-        if (picker) picker.value = '';
+        if (!blank) commState.draftLines.push(line);
         _renderDraftLines();
     }
 
@@ -1271,27 +1235,17 @@
         const nextInput = document.getElementById('cq-next-action-at');
         if (nextInput) nextInput.value = _localDateTimeFromOffsetDays(1, 10);
 
-        const session = ++quoteSession;
+        ++quoteSession;
         const kind = defaultKind === 'customer' ? 'customer' : 'lead';
         cq('lines-container').replaceChildren();
-        cq('form').querySelector('[onclick="addCommerceQuoteLine()"]').disabled = true;
         cq('valid').value = '';
-        cq('terms').disabled = Boolean(dupQuote);
+        cq('terms').disabled = false;
         cq('live-total').textContent = _fmtMXN(0);
-        cq('picker-row').classList.add('hidden');
+        disposeQuotePicker?.();
+        disposeQuotePicker = NuraCatalog.picker(cq('picker-row'), addCommerceQuoteLineFromCatalog);
         cq('form').scrollTop = 0;
         modal.classList.remove('hidden');
         setupQuoteContacts(kind, preselectContactId);
-        try {
-            await _fetchActiveCatalog();
-        } catch {
-            if (session !== quoteSession) return;
-            commState.catalogItems = [];
-        }
-        if (session !== quoteSession) return;
-        cq('form').querySelector('[onclick="addCommerceQuoteLine()"]').disabled = false;
-        cq('terms').disabled = false;
-        _populateCatalogPicker();
         if (dupQuote && Array.isArray(dupQuote.items) && dupQuote.items.length > 0) {
             commState.draftLines = dupQuote.items.map(ln => ({
                 uid: commState.nextDraftLineUid++,
@@ -1303,12 +1257,9 @@
             // Keep agreed conditions editable, never copy the original team's follow-up.
             cq('terms').value = dupQuote.customer_terms || '';
             _renderDraftLines();
-        } else if (commState.catalogItems.length === 0) {
-            addCommerceQuoteLine();
         } else {
-            _renderDraftLines();
+            addCommerceQuoteLine();
         }
-
     }
 
     async function duplicateCommerceQuote(quoteId, btnEl) {
@@ -1355,6 +1306,7 @@
 
     function closeCommerceQuoteModal() {
         afterQuoteSave = null;
+        disposeQuotePicker?.();
         clearTimeout(contactTimer);
         ++quoteSession;
         ++commState.contactLoadSeq;
@@ -1845,13 +1797,8 @@
     }
 
     function focusCommerceCatalogCreate() { openCommerceCatalogModal(); }
-    function renderCatalog() {
-        const fold = value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
-        const search=fold(cc('search').value.trim());
-        const items=commState.catalogItems.filter(it=>(kind==='all'||kind===it.item_type) &&
-            fold([it.name,it.description,...identity.map(k=>it[k])].join(' ')).includes(search));
-        for (const b of cc('filters').children) b.setAttribute('aria-pressed',String(b.dataset.type===kind));
-        cc('count').textContent=items.length+' de '+commState.catalogItems.length+' en el catálogo';
+    function renderCatalog(items) {
+        commState.catalogItems = items;
         const canWrite=_canWriteCommerce();
         cc('items-list').innerHTML=items.map(it=>{
             const product=it.item_type==='product';
@@ -1865,7 +1812,7 @@
                 <div class="cc-info">
                     <small>${product?'Producto':'Servicio'}</small>
                     <h2>${_esc(it.name)}</h2>
-                    <div>${_esc([it.sku,it.brand,it.attributes].filter(Boolean).join(' · '))}</div>
+                    <div>${_esc([NuraCatalog.code(it),it.sku && it.barcode,it.brand,it.attributes].filter(Boolean).join(' · '))}</div>
                     ${stockInfo(it)}
                     ${it.description?`<p>${_esc(it.description)}</p>`:''}
                     <strong>${_fmtMXN(it.unit_price)}</strong>
@@ -1873,56 +1820,43 @@
                 ${canWrite?`<footer><button type="button" onclick="editCommerceCatalogItem(${id})">Editar</button>
                     <button type="button" onclick="deactivateCommerceCatalogItem(${id},this)">Desactivar</button></footer>`:''}
             </article>`;
-        }).join('') || '<p class="cc-empty">'+(commState.catalogItems.length?
+        }).join('') || '<p class="cc-empty">'+(kind!=='all'||cc('search').value.trim()?
             'Sin coincidencias. Prueba otro nombre o filtro.':'Tu catálogo está vacío.'+
             (canWrite?' Agrega tu primer producto o servicio.':''))+'</p>';
     }
     function resetCatalogPage() {
         ++catalogVersion;
+        catalogPages.clear();
         resetBulk();
         closeCommerceCatalogModal();
         kind='all';
         commState.catalogItems=[];
         cc('search').value='';
         cc('items-list').replaceChildren();
-        cc('count').textContent='';
         cc('new').hidden=true;
     }
-    window.resetCatalogPage=resetCatalogPage;
+    window.resetCatalogPage=()=>{
+        closeCommerceQuoteModal();
+        resetCatalogPage();
+    };
     window.loadCatalogPage=()=>{
         resetCatalogPage();
         cc('new').hidden=!_canWriteCommerce();
         bulk.hidden=typeof currentUser==='undefined'||currentUser?.role!=='OWNER_ADMIN';
-        return loadCommerceCatalogList();
+        return loadCommerceCatalogList(true);
     };
-    async function loadCommerceCatalogList() {
-        const ticket=++catalogVersion;
-        cc('items-list').innerHTML='<p>Cargando catálogo…</p>';
-        cc('search').disabled=true;
-        cc('filters').inert=true;
-        try {
-            const res=await fetch('/api/commerce/items',{credentials:'same-origin',cache:'no-store'});
-            if (!res.ok) throw Error();
-            const data=await res.json();
-            if (ticket!==catalogVersion) return;
-            if (!Array.isArray(data.items)) throw Error();
-            commState.catalogItems=data.items;
-            _populateCatalogPicker();
-            cc('search').disabled=false;
-            cc('filters').inert=false;
-            renderCatalog();
-        } catch {
-            if (ticket!==catalogVersion) return;
-            cc('count').textContent='';
-            cc('items-list').innerHTML='<p class="cc-empty">No se pudo cargar el catálogo. <button type="button">Reintentar</button></p>';
-            cc('items-list').querySelector('button').onclick=loadCommerceCatalogList;
-        }
+    const catalogPages = NuraCatalog.pages({
+        input:cc('search'), bar:cc('count'), results:cc('items-list'),
+        footer:cc('bottom'), type:() => kind, render:renderCatalog,
+    });
+    function loadCommerceCatalogList(first = false) {
+        for (const b of cc('filters').children) b.setAttribute('aria-pressed',String(b.dataset.type===kind));
+        return first ? catalogPages.load() : catalogPages.reload();
     }
-    cc('search').oninput=renderCatalog;
     cc('filters').onclick=e=>{
         if (!e.target.dataset.type) return;
         kind=e.target.dataset.type;
-        renderCatalog();
+        loadCommerceCatalogList(true);
     };
 
     async function handleCommerceCatalogSubmit(e) {
@@ -1964,7 +1898,7 @@
                 closeCommerceCatalogModal();
                 if (!isEdit) { kind='all'; cc('search').value=''; }
                 Activation.refresh();
-                await loadCommerceCatalogList();
+                await loadCommerceCatalogList(!isEdit);
                 NuraUI.toast(isEdit ? 'Ítem actualizado' : 'Ítem agregado al catálogo', { type: 'success' });
             } catch (err) {
                 if (errBox) {
@@ -2049,7 +1983,6 @@
     window.confirmVoluntaryLeadConversionFromQuote = confirmVoluntaryLeadConversionFromQuote;
     window.buildCommerceQuotePrintHtml = buildCommerceQuotePrintHtml;
     window.printCommerceQuote = printCommerceQuote;
-    window.addCommerceQuoteLineFromCatalog = addCommerceQuoteLineFromCatalog;
     window.addCommerceQuoteLine = addCommerceQuoteLine;
     window.updateCommerceDraftLine = updateCommerceDraftLine;
     window.removeCommerceDraftLine = removeCommerceDraftLine;

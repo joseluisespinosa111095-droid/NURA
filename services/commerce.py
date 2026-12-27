@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Iterable, Optional
 
-from sqlalchemy import desc
+from sqlalchemy import case, desc, func
 from sqlalchemy.orm import Session
 
 from core.config import (
@@ -215,6 +215,23 @@ def serialize_commerce_quote(
 # =========================================================================
 # CATALOG ITEMS
 # =========================================================================
+# PostgreSQL needs no extension for Spanish text. SQLite lower() is ASCII-only.
+_ACCENTS = "ÁÉÍÓÚÜÑáéíóúüñ"
+_PLAIN = "aeiouunaeiouun"
+
+
+def _catalog_text(db: Session):
+    item = CommerceItemModel
+    text = item.name
+    for column in (item.description, item.sku, item.barcode, item.brand, item.attributes, item.category):
+        text = text + " " + func.coalesce(column, "")
+    if db.get_bind().dialect.name == "postgresql":
+        return func.lower(func.translate(text, _ACCENTS, _PLAIN))
+    for accented, plain in zip(_ACCENTS, _PLAIN):
+        text = func.replace(text, accented, plain)
+    return func.lower(text)
+
+
 def list_commerce_items(
     db: Session,
     tenant_id: int,
@@ -222,6 +239,8 @@ def list_commerce_items(
     include_inactive: bool = False,
     item_type: Optional[str] = None,
     search: Optional[str] = None,
+    limit: Optional[int] = None,
+    offset: int = 0,
 ) -> dict:
     q = db.query(CommerceItemModel).filter(CommerceItemModel.tenant_id == tenant_id)
     if not include_inactive:
@@ -231,16 +250,24 @@ def list_commerce_items(
         if clean_type not in VALID_COMMERCE_ITEM_TYPES:
             raise CommerceValidationError("Invalid item_type. Allowed: service, product.")
         q = q.filter(CommerceItemModel.item_type == clean_type)
+    item = CommerceItemModel
+    ordering = [desc(item.is_active)]
     if search and search.strip():
-        term = f"%{search.strip()}%"
-        q = q.filter(CommerceItemModel.name.ilike(term) |
-                     CommerceItemModel.sku.ilike(term) | CommerceItemModel.barcode.ilike(term) |
-                     CommerceItemModel.brand.ilike(term) | CommerceItemModel.attributes.ilike(term) |
-                     CommerceItemModel.category.ilike(term))
+        key = search.strip()
+        term = key.translate(str.maketrans(_ACCENTS, _PLAIN)).lower()
+        q = q.filter(_catalog_text(db).contains(term, autoescape=True))
+        ordering.append(case(
+            (item.sku == key, 0), (item.barcode == key, 1),
+            (func.lower(item.sku) == key.lower(), 2),
+            (func.lower(item.barcode) == key.lower(), 3),
+            else_=4,
+        ))
 
-    rows = q.order_by(desc(CommerceItemModel.is_active), CommerceItemModel.name.asc(), CommerceItemModel.id.asc()).all()
-    items = [serialize_commerce_item(r) for r in rows]
-    return {"items": items, "total": len(items)}
+    # Keep unpaged API consumers compatible. Count only matching IDs, never photos.
+    total = q.with_entities(item.id).count() if limit is not None or offset else None
+    page = q.order_by(*ordering, item.name, item.id).offset(offset).limit(limit)
+    items = [serialize_commerce_item(row) for row in page.all()]
+    return {"items": items, "total": len(items) if total is None else total}
 
 
 def create_commerce_item(

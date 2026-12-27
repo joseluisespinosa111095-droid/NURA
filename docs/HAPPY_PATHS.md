@@ -119,6 +119,14 @@ Registrar por prueba la fecha, versión, rol, dispositivo, folios ficticios, res
 5. Exportar e importar sin cambios. Exigir cero altas. Cambiar precio, repetir un SKU y comprobar el error por fila. Corregir y volver a revisar. Modificar el artículo desde otra sesión y comprobar que la confirmación anterior se rechaza.
 6. Verificar que el simulador solo muestre una muestra ficticia, cambiar a Manual y comprobar que el otro negocio mantiene su preferencia. El vendedor no puede aplicar archivos.
 
+## CAT-05
+
+1. En un negocio de prueba, cargar 5,000 productos con el mismo nombre y SKU de texto de `000000` a `004999`. Dar precios diferentes a dos variantes. No usar datos de clientes.
+2. En el teléfono del piloto, medir desde abrir Catálogo hasta ver la primera tarjeta. Registrar dispositivo, red, primera apertura y cuatro repeticiones. Meta de apertura menor a dos segundos. Cada consulta debe pedir 24 artículos, con la última página parcial.
+3. Avanzar una página, buscar el último SKU, cambiar rápidamente el texto y vaciarlo. Confirmar que se vuelve al inicio, sin resultados de la búsqueda anterior. Probar acentos, códigos de barras, productos y servicios.
+4. En Nueva cotización y Nueva venta elegir ambas variantes. Verificar clave, precio, cantidad, total y que los conceptos manuales se conserven. Revisar la descripción editable y su aparición en el PDF antes de compartir. Repetir con un servicio sin SKU.
+5. Comprobar que no se pueda consultar un SKU exclusivo de otro negocio. Repetir con la red desconectada, reconectar y usar Reintentar.
+
 ## Recuento y hora local · OPS-04 y OPS-05
 
 Usar dos negocios de prueba sin movimientos anteriores. En Plataforma, asignar America/Cancun a uno y America/Los_Angeles al otro. Recargar la sesión del equipo con cuentas de caja separadas.

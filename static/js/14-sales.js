@@ -30,7 +30,10 @@ window.NuraSales = (() => {
         el('sales-error').textContent = msg;
         el('sales-error').hidden = !msg;
     };
+    let disposeCatalog;
     function release() {
+        disposeCatalog?.();
+        disposeCatalog = null;
         if (fileUrl) URL.revokeObjectURL(fileUrl);
         fileUrl = file = null;
     }
@@ -279,12 +282,12 @@ window.NuraSales = (() => {
     }
 
     function editLines(person,lines,source) {
-        const token=show('Nueva venta',row('<strong>'+esc(person.name)+'</strong>',btn('switch-buyer','Cambiar cliente'))+
+        show('Nueva venta',row('<strong>'+esc(person.name)+'</strong>',btn('switch-buyer','Cambiar cliente'))+
             (source?muted('Borrador de '+source+' con precios originales y sin descuentos. Revisa los importes.'):'')+
-            '<form id="ds-form"><label>Catálogo<select id="ds-catalog"><option value="">Cargando…</option></select></label>'+
+            '<form id="ds-form"><div id="ds-catalog"></div>'+
             '<div id="ds-lines" class="sale-stack"></div>'+btn('manual','+ Concepto manual')+
             '<p class="sale-total" id="ds-total" aria-live="polite"></p>'+submit('Continuar al cobro')+'</form>');
-        const form=el('ds-form'), list=el('ds-lines'), select=el('ds-catalog');
+        const form=el('ds-form'), list=el('ds-lines');
         function calculate(){
             let total=0, valid=true;
             const result=[...list.children].map(node=>{
@@ -324,21 +327,14 @@ window.NuraSales = (() => {
         };
         form.oninput=calculate;
         form.querySelector('[data-action=manual]').onclick=()=>{add();list.lastChild.querySelector('input').focus();};
-        request('items').then(data=>{
-            if (token!==revision) return;
-            const items=data.items.filter(x=>x.is_active!==false);
-            select.innerHTML='<option value="">'+(items.length?'Agregar del catálogo…':'Sin productos disponibles')+'</option>'+
-                items.map((x,i)=>`<option value="${i}">${esc(x.name)} · ${money(Math.round(x.unit_price*100))}</option>`).join('');
-            select.onchange=()=>{
-                if (!select.value) return;
-                const x=items[Number(select.value)];
-                const last=list.lastElementChild;
-                if (last && !last.querySelector('[name=description]').value.trim() &&
-                    !Number(last.querySelector('[name=price]').value)) last.remove();
-                add({item_id:x.id,description:x.name,price:Math.round(x.unit_price*100)});
-                select.value='';
-            };
-        }).catch(()=>{select.innerHTML='<option>Catálogo no disponible</option>';});
+        disposeCatalog=NuraCatalog.picker(el('ds-catalog'), (item, description)=>{
+            const last=list.lastElementChild;
+            if (last && !last.dataset.item && !last.querySelector('[name=description]').value.trim() &&
+                Number(last.querySelector('[name=qty]').value)===1 &&
+                Number(last.querySelector('[name=price]').value)===0 &&
+                Number(last.querySelector('[name=discount]').value)===0) last.remove();
+            add({item_id:item.id,description,price:Math.round(item.unit_price*100)});
+        });
         form.onsubmit=e=>{
             e.preventDefault();
             const data=calculate();

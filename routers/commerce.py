@@ -84,6 +84,8 @@ def api_list_commerce_items(
     include_inactive: bool = Query(default=False),
     item_type: Optional[str] = Query(default=None, max_length=20),
     search: Optional[str] = Query(default=None, max_length=120),
+    limit: Optional[int] = Query(default=None, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=2147483647),
     current_user: UserModel = Depends(
         require_roles("OWNER_ADMIN", "SALES_AGENT", "CREDIT_ADVISOR", "OPERATIONS_OFFICER")
     ),
@@ -96,6 +98,8 @@ def api_list_commerce_items(
             include_inactive=include_inactive,
             item_type=item_type,
             search=search,
+            limit=limit,
+            offset=offset,
         )
     except CommerceServiceError as exc:
         _raise_http_for_commerce_error(exc)

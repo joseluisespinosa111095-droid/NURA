@@ -411,7 +411,7 @@ def test_direct_sale_draft_public_catalog_and_repeat():
             lines:[{description:'Limpieza',quantity100:150,price:100000,discount:5000,subtotal:145000}]};
         window.fetch=async(url,opts={})=>{
             if(opts.method==='POST') posts.push(url);
-            if(url==='/api/commerce/items') return Response.json({items:[{id:7,name:'Limpieza',unit_price:1800}]});
+            if(url.startsWith('/api/commerce/items?')) return Response.json({total:1,items:[{id:7,name:'Limpieza',unit_price:1800}]});
             if(url==='/api/directory/customer/4') return Response.json({id:4,kind:'customer',name:'Ana',
                 code:'CL-4',state:'ACTIVE',activity:[],quotes:[],sales:[sale]});
             return Response.json({items:[],total:0});
@@ -420,10 +420,8 @@ def test_direct_sale_draft_public_catalog_and_repeat():
         NuraHome.configure(currentUser);
         get('#home-sale').click();
         get('[data-action=public]').click();
-        await wait('#ds-catalog option[value="0"]');
-        const catalog=get('#ds-catalog');
-        catalog.value='0';
-        catalog.dispatchEvent(new Event('change'));
+        get('#ds-catalog button').click();
+        (await wait('#ds-catalog .catalog-options button')).click();
         const catalogPrice=get('#ds-lines [name=price]').value;
         get('#ds-form').requestSubmit();
         const fullOnly=get('#sale-form [name=mode]').options.length===1;
@@ -458,7 +456,15 @@ def test_catalog_page_navigation_search_and_permissions():
         const rows=()=>document.querySelectorAll('#cc-items-list article');
         const items=[{id:1,name:'Revisión <em>preventiva</em>',unit_price:800,item_type:'service'},
                      {id:2,name:'Cepillo',unit_price:55,item_type:'product',has_photo:true}];
-        window.fetch=async url=>Response.json({items:url==='/api/commerce/items'?items:[]});
+        window.fetch=async url=>{
+            const q=new URL(url,location.href).searchParams;
+            const page=q.get('search')==='revision'?items.slice(0,1):
+                q.get('item_type')==='product'?items.slice(1):items;
+            return Response.json({items:page,total:page.length});
+        };
+        const waitRows=async()=>{
+            for(let i=0;i<60 && !rows().length;i++) await new Promise(r=>setTimeout(r,25));
+        };
         currentUser={role:'OWNER_ADMIN',enabled_modules:['CORE','COMMERCE']};
         NuraI18n.currentLang='es';
         get('#auth-view').classList.add('hidden');
@@ -474,9 +480,11 @@ def test_catalog_page_navigation_search_and_permissions():
         const box=get('#cc-search');
         box.value='revision';
         box.dispatchEvent(new Event('input'));
+        await waitRows();
         const search=rows().length===1 && rows()[0].textContent.includes('preventiva');
         box.value='';
         get('#cc-filters [data-type=product]').click();
+        await waitRows();
         const filter=rows().length===1 && rows()[0].textContent.includes('Cepillo');
         get('#cc-items-list footer button').click();
         const editor=get('#cc-name').value==='Cepillo' && !get('#cc-preview').hidden && get('#cc-preview').src.includes('/2/photo');
@@ -490,4 +498,72 @@ def test_catalog_page_navigation_search_and_permissions():
         return {visible,page,content,search,filter,editor,readOnly,guard:!get('#tab-commerce-catalog.active')};
     })()
     """)
+    assert result and all(result.values()), result
+
+
+def test_catalog_paging_search_race_and_same_name_selection():
+    result = _run_cdp_eval("""
+    (async()=>{
+        const get=s=>document.querySelector(s);
+        const wait=async fn=>{
+            for(let i=0;i<100;i++){if(fn())return;await new Promise(r=>setTimeout(r,20));}
+            throw Error('Timeout: '+fn);
+        };
+        currentUser={role:'OWNER_ADMIN',enabled_modules:['CORE','COMMERCE']};
+        NuraI18n.currentLang='es';
+        applyShellMode(false,currentUser);
+        NuraHome.configure(currentUser);
+        const calls=[];
+        let release;
+        window.fetch=async url=>{
+            if (!url.startsWith('/api/commerce/items?')) return Response.json({items:[],total:0});
+            const params=new URL(url,location.href).searchParams;
+            const offset=Number(params.get('offset')), term=params.get('search');
+            calls.push([params.get('limit'),offset,term]);
+            const item=i=>({id:i+1,name:'Llanta <b>R16</b>',unit_price:100+i,
+                item_type:'product',sku:String(i).padStart(6,'0')});
+            if(term==='old') await new Promise(resolve=>release=resolve);
+            if(term==='error') return new Response('',{status:500});
+            const items=term?[item(Number(term)||0)]:Array.from({length:24},(_,i)=>item(offset+i));
+            return Response.json({items,total:term?1:5000});
+        };
+        const search=(selector,value)=>{
+            const box=get(selector);
+            box.value=value;
+            box.dispatchEvent(new Event('input'));
+            box.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));
+        };
+        await loadCatalogPage();
+        const bounded=document.querySelectorAll('#cc-items-list article').length===24;
+        get('#cc-bottom button:last-child').click();
+        await wait(()=>get('#cc-items-list article')?.textContent.includes('000024'));
+        search('#cc-search','error');
+        await wait(()=>!get('#cc-count button:last-child').hidden);
+        search('#cc-search','004999');
+        await wait(()=>get('#cc-items-list article')?.textContent.includes('004999'));
+        const reset=calls[1][1]===24 && calls[3][1]===0;
+        await openCommerceQuoteModal();
+        const input='#cq-picker-row input', option='#cq-picker-row .catalog-options button';
+        search(input,'old');
+        await wait(()=>release);
+        search(input,'004999');
+        await wait(()=>get(option)?.textContent.includes('SKU 004999'));
+        release();
+        await new Promise(r=>setTimeout(r,30));
+        const safe=!get(option+' b');
+        get(option).click();
+        const quote=get('#cq-lines-container input').value.includes('004999') &&
+            get('#cq-price-1').value==='5099.00';
+        closeCommerceQuoteModal();
+        get('#home-sale').click();
+        get('[data-action=public]').click();
+        search('#ds-catalog input','000023');
+        await wait(()=>get('#ds-catalog .catalog-options button'));
+        get('#ds-catalog .catalog-options button').click();
+        const sale=get('#ds-lines fieldset').dataset.item==='24' &&
+            get('#ds-lines [name=description]').value.includes('000023') &&
+            get('#ds-lines [name=price]').value==='123.00';
+        return {bounded,reset,quote,sale,safe,paged:calls.every(([limit])=>limit==='24')};
+    })()
+    """, viewport_width=390)
     assert result and all(result.values()), result
