@@ -55,8 +55,7 @@
     }
 
     function _todayLocalIso() {
-        const d = new Date();
-        return `${d.getFullYear()}-${_pad2(d.getMonth() + 1)}-${_pad2(d.getDate())}`;
+        return crmLocalInput().slice(0,10);
     }
 
     const CALENDAR_ALLOWED_ROLES = new Set(['OWNER_ADMIN', 'SALES_AGENT', 'CREDIT_ADVISOR', 'OPERATIONS_OFFICER']);
@@ -109,9 +108,7 @@
     }
 
     function _tomorrowLocalDateTime(hour = 10) {
-        const d = new Date(Date.now() + 24 * 60 * 60 * 1000);
-        d.setHours(hour, 0, 0, 0);
-        return `${d.getFullYear()}-${_pad2(d.getMonth() + 1)}-${_pad2(d.getDate())}T${_pad2(d.getHours())}:${_pad2(d.getMinutes())}`;
+        return crmLocalInput(new Date(),1,hour);
     }
 
     function _filterTodayEvents(events) {
@@ -224,7 +221,7 @@
         }
         const viewer = currentUser;
         try {
-            const now = new Date();
+            const now = new Date(_todayLocalIso()+'T12:00');
             const year = now.getFullYear();
             const month = now.getMonth() + 1;
             const res = await fetch(`/api/leads/calendar?year=${year}&month=${month}`);
@@ -256,6 +253,13 @@
 
     async function loadCrmCalendar(targetRootId = null) {
         if (targetRootId) calState.mountedRoots.add(targetRootId);
+        if (calState.viewer !== currentUser) {
+            calState.viewer = currentUser;
+            const today = _todayLocalIso();
+            calState.year = Number(today.slice(0,4));
+            calState.month = Number(today.slice(5,7));
+            calState.events = [];
+        }
         calState.loading = true;
         renderAllMountedCalendars();
 
@@ -275,7 +279,7 @@
                 calls:scheduled.filter(e=>e.activity_type==='CALL').length,
                 meetings:calState.events.filter(e=>e.activity_type==='MEETING').length
             };
-            const nowToday = new Date();
+            const nowToday = new Date(_todayLocalIso()+'T12:00');
             if (calState.year === nowToday.getFullYear() && calState.month === nowToday.getMonth() + 1) {
                 calState.todayEvents = _filterTodayEvents(calState.events);
                 calState.todayLoaded = true;
@@ -471,7 +475,7 @@
     }
 
     function goCrmCalendarToday() {
-        const now = new Date();
+        const now = new Date(_todayLocalIso()+'T12:00');
         calState.year = now.getFullYear();
         calState.month = now.getMonth() + 1;
         loadCrmCalendar();
@@ -722,6 +726,7 @@
         if (!saved) return;
         closeCalendarScheduleModal();
         Activation.refresh();
+        calState.viewer = currentUser;
         calState.year = Number(dt.slice(0, 4));
         calState.month = Number(dt.slice(5, 7));
         NuraUI.toast(payload.new_lead ? 'Cliente creado y cita agendada' : 'Actividad agendada', { type: 'success' });

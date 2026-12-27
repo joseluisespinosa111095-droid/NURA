@@ -49,7 +49,10 @@ def history(db, tenant, day=None, before=None):
         query = query.filter(Close.id < before)
     return [dict(id=c.id, day=c.day, revision=c.revision, at=_as_utc(c.created_at),
                  actor=name or f'Usuario {c.actor_id}', counted=c.counted,
-                 difference=c.counted-c.snapshot['cash'], amounts=c.snapshot)
+                 difference=c.counted-c.snapshot['cash'],
+                 correction_reason=c.snapshot.get('_correction_reason'),
+                 zone=c.snapshot.get('_zone'),
+                 amounts={k:v for k,v in c.snapshot.items() if not k.startswith('_')})
             for c, name in query.order_by(Close.id.desc()).limit(1 if day else 30)]
 
 
@@ -61,15 +64,30 @@ def save_close(db, user, payload):
     amounts = snapshot(db, tenant, payload.day)
     previous = history(db, tenant, day=payload.day)
     revision = previous[0]['revision'] if previous else 0
-    if (amounts != payload.expected or revision != payload.revision or
-            (previous and previous[0]['amounts'] == amounts)):
-        raise SaleError('El corte cambió o ya está registrado. Actualiza los movimientos.')
+    if amounts != payload.expected or revision != payload.revision:
+        raise SaleError('El corte cambió. Actualiza los movimientos.')
+    recount = bool(previous and previous[0]['amounts'] == amounts)
+    reason = payload.correction_reason
+    if recount:
+        if previous[0]['counted'] == payload.counted:
+            raise SaleError('Ese recuento ya está registrado.')
+        if not reason:
+            raise SaleError('Selecciona el motivo de la corrección.', 422)
+    elif reason:
+        raise SaleError('Revisa los movimientos antes de corregir el efectivo.')
+    # Keep metadata alongside the immutable snapshot, outside the numeric API contract.
+    stored = dict(amounts, _zone=getattr(get_crm_timezone(), 'key', 'Etc/GMT+7'))
+    audit = {'day': payload.day.isoformat(), 'revision': revision + 1,
+             'difference_cents': payload.counted - amounts['cash'], 'zone': stored['_zone']}
+    if recount:
+        stored['_correction_reason'] = reason
+        audit.update(correction_reason=reason, previous_close_id=previous[0]['id'],
+                     previous_counted_cents=previous[0]['counted'], counted_cents=payload.counted)
     close = Close(tenant_id=tenant, actor_id=user.id, day=payload.day, created_at=now,
-                  counted=payload.counted, snapshot=amounts, revision=revision+1)
+                  counted=payload.counted, snapshot=stored, revision=revision+1)
     db.add(close)
     db.flush()  # Unique day/revision prevents simultaneous duplicate closes.
     record_audit_event(db, 'COMMERCE_CASH_CLOSED', 'commerce_cash_close', 'SUCCESS', actor=user,
-                       resource_id=str(close.id), details={'day': payload.day.isoformat(),
-                       'revision': close.revision, 'difference_cents': payload.counted-amounts['cash']},
+                       resource_id=str(close.id), details=audit,
                        commit=False)
     return history(db, tenant, day=payload.day)[0]

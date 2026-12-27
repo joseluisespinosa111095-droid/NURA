@@ -5,6 +5,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from core.config import PLATFORM_TENANT_SLUG
+from core.utils import business_zone
 from models import (
     PlatformModuleDependencyModel,
     PlatformModuleModel,
@@ -237,6 +238,12 @@ def validate_module_config(module_code: str, config_json: Optional[dict]) -> Opt
         )
 
     normalized = dict(config_json)
+    if code == CORE_MODULE_CODE and normalized.get("crm_timezone") is not None:
+        try:
+            business_zone(normalized["crm_timezone"])
+        except ValueError as exc:
+            raise ModuleValidationError("Zona horaria no válida. Usa una región IANA.",
+                                        error_code="INVALID_TIMEZONE") from exc
     if code == LENDING_MODULE_CODE and LENDING_ENTITY_NAME_KEY in normalized:
         val = normalized[LENDING_ENTITY_NAME_KEY]
         if val is None:

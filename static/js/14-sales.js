@@ -8,7 +8,10 @@ window.NuraSales = (() => {
     const money = cents => (cents / 100).toLocaleString('es-MX', {
         style: 'currency', currency: 'MXN', minimumFractionDigits: 2
     }) + ' MXN';
-    const when = iso => new Date(iso).toLocaleString('es-MX', {dateStyle:'medium',timeStyle:'short'});
+    const when = (iso, zone) => new Date(iso).toLocaleString('es-MX', {
+        dateStyle:'medium', timeStyle:'short', timeZone:zone || currentUser?.crm_timezone || undefined
+    });
+    const reasons = {conteo:'Error de conteo', captura:'Error de captura', fondo:'Ajuste por fondo inicial'};
     const day = iso => iso.split('-').reverse().join('/');
     const methods = {cash:'Efectivo', transfer:'Transferencia', card:'Tarjeta', other:'Otro'};
     const canCollect = () => ['OWNER_ADMIN','CREDIT_ADVISOR','OPERATIONS_OFFICER'].includes(currentUser?.role);
@@ -110,7 +113,8 @@ window.NuraSales = (() => {
     }
     function closeDetails(c) {
         return card('<strong>'+day(c.day)+' · Corte '+c.revision+'</strong>'+
-            muted(c.actor+' · '+when(c.at))+breakdown(c.amounts)+
+            muted(c.actor+' · '+when(c.at,c.zone))+
+            (c.correction_reason ? muted('Corrección · '+reasons[c.correction_reason]) : '')+breakdown(c.amounts)+
             row('Efectivo contado',money(c.counted))+row('Diferencia',money(c.difference)));
     }
     function closeHistory(before) {
@@ -128,13 +132,16 @@ window.NuraSales = (() => {
             return ()=>{
                 const closed=p && Object.keys(a).every(k=>a[k]===p.amounts[k]);
                 const token=show('Corte de caja · '+day(date),btn('list','Ventas')+btn('closes','Historial')+
-                    btn('cash','Actualizar')+(closed ? muted('Sin nuevos movimientos.')+closeDetails(p) :
+                    btn('cash','Actualizar')+(closed ? muted('Sin nuevos movimientos.')+closeDetails(p)+
+                    '<details><summary>Corregir efectivo contado</summary>'+muted('Se conservará el corte anterior.') :
                     (p?muted('Hay movimientos posteriores al corte. El nuevo corte incluirá todo el día.'):
                         muted('Cobros comerciales de todo el negocio, incluidos abonos de ventas anteriores.'))+
-                    card(breakdown(a))+'<form id="cash-count">'+
+                    card(breakdown(a)))+'<form id="cash-count">'+
                     amountField('Efectivo contado sin fondo inicial','')+
-                    '<p aria-live="polite" id="cash-difference"></p>'+submit('Revisar corte')+'</form>'));
-                if (closed) return;
+                    (closed ? '<label>Motivo de la corrección<select required name="reason"><option value="">Elige un motivo</option>'+
+                        Object.entries(reasons).map(([key,label])=>`<option value="${key}">${label}</option>`).join('')+'</select></label>' : '')+
+                    '<p aria-live="polite" id="cash-difference"></p>'+submit(closed?'Revisar corrección':'Revisar corte')+
+                    '</form>'+(closed?'</details>':''));
                 const form=el('cash-count'), input=form.elements.amount;
                 input.oninput=()=>{
                     const n=cents(input.value);
@@ -145,10 +152,12 @@ window.NuraSales = (() => {
                     const n=cents(input.value);
                     if (busy || token!==revision) return;
                     if (!Number.isSafeInteger(n)) return fail('Revisa el efectivo contado. Usa hasta dos decimales.');
+                    if (closed && n===p.counted) return fail('Ese recuento ya está registrado.');
                     if (!confirm('¿Guardar el corte de '+day(date)+'?\nContado '+money(n)+'\nDiferencia '+money(n-a.cash)+'\nSe conservará en el historial.')) return;
                     busy=true;
                     try {
-                        const saved=await request('cash-close',{day:date,expected:a,counted:n,revision:p?.revision||0});
+                        const saved=await request('cash-close',{day:date,expected:a,counted:n,revision:p?.revision||0,
+                            ...(closed?{correction_reason:form.elements.reason.value}:{})});
                         if (token===revision) { busy=false; show('Corte guardado',closeDetails(saved)+btn('list','Ventas')+btn('closes','Historial')); }
                     } catch (err) {
                         if (token===revision) fail(err.message);
@@ -485,13 +494,11 @@ window.NuraSales = (() => {
     function book(number) {
         const s=selected, r=s.schedule[number-1];
         show('Agendar cita',card(`<strong>${esc(s.customer)} · Cuota ${number}</strong>`+muted('Vencimiento '+day(r.due)))+
-            `<form id="sale-form"><label>Fecha y hora local<input type="datetime-local" required name="at" value="${r.due}T10:00"></label>
+            `<form id="sale-form"><label>Fecha y hora del negocio ${esc(currentUser?.crm_timezone)}<input type="datetime-local" required name="at" value="${r.due}T10:00"></label>
             ${muted('La fecha de pago se conserva.')}${submit('Agendar cita')}${btn('detail','Volver')}</form>`);
         el('sale-form').onsubmit=e=>{
             e.preventDefault();
-            const at = new Date(e.target.elements.at.value);
-            if (!(at > new Date())) return fail('Elige una fecha futura.');
-            write('sales/'+s.id+'/installments/'+number+'/appointment',{at:at.toISOString()});
+            write('sales/'+s.id+'/installments/'+number+'/appointment',{local_at:e.target.elements.at.value});
         };
     }
     const translate = text => ({

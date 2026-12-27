@@ -5,12 +5,13 @@ from typing import Optional
 from urllib.parse import urlparse
 
 from fastapi import Cookie, Depends, HTTPException, Request, Response
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, contains_eager
 
-from core.config import PLATFORM_TENANT_SLUG
+from core.config import PLATFORM_TENANT_SLUG, logger
+from core.utils import business_zone, request_zone
 from core.security import get_client_ip, hash_token
 from dependencies.db import get_db
-from models import SessionModel, UserModel
+from models import SessionModel, TenantModuleModel, UserModel
 from services.audit import record_audit_event
 from services.modules import get_enabled_module_codes, normalize_module_code
 
@@ -84,25 +85,30 @@ def resolve_tenant_owner_user_id(
     return requested_owner_id
 
 
-def get_current_user(
+def _authenticated_context(
     request: Request,
     response: Response,
     session_token: Optional[str] = Cookie(None, alias="session_token"),
     db: Session = Depends(get_db)
-) -> UserModel:
+):
     if not session_token:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
     token_hash = hash_token(session_token)
-    # Load the two scalar relationships in the same request-scoped query.
-    # Outer joins preserve the existing missing-user and suspended-tenant checks.
-    db_session = (
-        db.query(SessionModel)
-        .options(joinedload(SessionModel.user).joinedload(UserModel.tenant))
+    # The unique CORE row adds the optional business zone to the session lookup.
+    # Keep outer joins for missing users and legacy accounts without CORE settings.
+    row = (
+        db.query(SessionModel, TenantModuleModel.config_json["crm_timezone"].as_string())
+        .select_from(SessionModel)
+        .outerjoin(SessionModel.user)
+        .outerjoin(TenantModuleModel, (TenantModuleModel.tenant_id == UserModel.tenant_id)
+                   & (TenantModuleModel.module_code == "CORE") & TenantModuleModel.is_enabled.is_(True))
+        .options(contains_eager(SessionModel.user).joinedload(UserModel.tenant))
         .filter(SessionModel.token == token_hash)
         .first()
     )
 
+    db_session, name = row if row else (None, None)
     if not db_session or db_session.expires_at.replace(tzinfo=timezone.utc) < datetime.now(timezone.utc):
         if db_session:
             db.delete(db_session)
@@ -140,7 +146,21 @@ def get_current_user(
         )
         raise HTTPException(status_code=403, detail="Organization account is inactive or suspended.")
 
-    return user
+    try:
+        return user, business_zone(name) if name is not None and not user.is_superadmin else None
+    except ValueError:
+        logger.error("Invalid CRM time zone for tenant %d", user.tenant_id)
+        raise HTTPException(503, "Revisa la zona horaria del negocio.") from None
+
+
+async def get_current_user(context=Depends(_authenticated_context)):
+    # Set and reset in the same async task, never in a pooled sync worker.
+    user, zone = context
+    token = request_zone.set(zone)
+    try:
+        yield user
+    finally:
+        request_zone.reset(token)
 
 
 def require_commercial_tenant(

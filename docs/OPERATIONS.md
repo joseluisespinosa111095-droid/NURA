@@ -23,6 +23,12 @@ CI tests logical recovery on synthetic data. It does not export customer informa
 
 For an incident, identify the last safe time in UTC, stop writes, and restore to a separate isolated instance. Confirm the expected revision, tenant counts, loan totals, last payment and booking timestamps, constraints and sequence positions. Measure recovery time and lost changes, obtain approval for cutover and reconcile writes. Retain the original instance through validation. Do not commit archives, connection URLs or data samples.
 
+### Managed recovery drill · 26 December 2026 Pacific
+
+The workspace operator used Render PITR in Oregon with the original private settings, 1 GB and no external allowlist entries. The dashboard showed a three-day window and a logical export dated 21 December. Target 18:16:15 PST. Provisioning began at 18:30:53 PST. PostgreSQL completed archive recovery and the instance became available in under five minutes. This measured provisioning, not a full cutover. The isolated copy was removed after validation. Production remained on the original database.
+
+External read-only SQL was blocked. The next exercise should compare revision, tenant counts, balances, payment references, appointments and sequences from an authorized private client. Preserve the network policy. No application cutover, business reconciliation or measured data loss is implied.
+
 ### Disposable PostgreSQL drill
 
 The CI job uses PostgreSQL 18.7, a new nura_ci database and a loopback connection inside the service container. It migrates the empty database, submits two simultaneous loan requests with the same key and checks the immutable loan trigger. It then runs `bash scripts/restore_drill.sh` inside that container. The script requires PostgreSQL client tools, Bash, sha256sum, cmp, PGUSER and local authentication. It creates a new database and checks a custom-format archive, per-table content signatures, sequences, triggers and constraint validation. Use only in a disposable, quiescent test cluster. Discard the cluster after the job. Never point test variables at Render.

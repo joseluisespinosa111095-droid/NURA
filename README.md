@@ -68,14 +68,17 @@ For example, a threshold of 180 days gives a return window of 180–270 days aft
 
 A won quote still needs a sale record. Direct sales use `POST /api/commerce/sales` with integer MXN cents, quantities in hundredths, a per-line discount in cents and a retry key. Repeating a sale creates an editable draft with historical prices and no discounts. Payment plans require a customer.
 
-**Ventas → Corte de caja** covers commercial payments across the organization for the current day in `CRM_TIMEZONE`. Owners, credit advisors and operations officers can review and save closes. Sales agents cannot access them.
+**Ventas → Corte de caja** covers commercial payments across the organization for the current day in the organization’s time zone. Owners, credit advisors and operations officers can review and save closes. Sales agents cannot access them.
 
 - **Total cobrado** includes cash, cards, transfers and other receipts dated today, including payments on earlier sales. Loan collections are separate.
 - **Saldo pendiente** covers outstanding balances on sales made today. For example, a $500 payment on an older sale adds $500 to receipts and leaves this figure unchanged.
 - **Diferencia** equals counted cash excluding the opening float minus recorded cash receipts. Review the difference before confirming.
+- **Corregir efectivo contado** opens a recount for the same local day if the totals are unchanged. Submit a different counted amount with correction_reason (conteo, captura or fondo) and the current revision. Each correction creates an audited version.
 - **Historial** preserves the operator, timestamp, amounts and revision. A later transaction permits another cumulative close. Use the latest revision for that day. Adding revisions together double-counts receipts.
 
 Read `GET /api/commerce/cash-close` before submitting `POST /api/commerce/cash-close` with `day`, `revision`, `counted`, `expected` (the returned amounts) and the CSRF header. Refresh on HTTP 409. Browse previous snapshots with `GET /api/commerce/cash-close/history` and the optional `before` ID. Saving a close leaves sales and payments unchanged.
+
+Set the zone before entering transactions. For a later change, reconcile the last close and coordinate a quiet period with staff. Reload active sessions after saving. Timestamps remain UTC. Displayed appointment times, regenerated receipts and open reporting windows follow the selected zone. Saved close amounts and days stay fixed. New close versions also retain their display zone. Review transactions around midnight before and after a change.
 
 ### Inbox · INBOX-01, INBOX-02 and INT-04
 
@@ -186,7 +189,7 @@ The [December 10 evidence](docs/EV_A2_2026-12-10.md) and [architecture proposal]
 | `RATE_LIMIT_HMAC_SECRET` | Yes (prod) | High-entropy secret (≥ 32 chars) for HMAC-hashed login rate-limit keys. |
 | `GEMINI_API_KEY` | Optional | Google AI API key used by `services/external/gemini.py` (`google-genai`). |
 | `GEMINI_MODEL` | Optional | Gemini model identifier (default: `gemini-2.5-flash`). |
-| `CRM_TIMEZONE` | Optional | Local business timezone for call buckets, calendar dates, and collections (default: `America/Los_Angeles`). |
+| `CRM_TIMEZONE` | Optional | Fallback business timezone. Superadmins can select an IANA zone at organization creation or under View / Edit → Modules → Zona horaria del negocio. CORE stores crm_timezone. Existing organizations inherit the service setting until configured. |
 | `EMAIL_PROVIDER` | Optional | Leave unset or use `NONE` for assisted reset. Set `RESEND` only after setup. |
 | `PASSWORD_RESET_BASE_URL` | With Resend | Trusted HTTPS origin of the app, e.g. `https://nura-crm-oregon.onrender.com`. No paths or query parameters. |
 | `RESEND_FROM_EMAIL` | With Resend | Single sender address on a verified domain, without a display name. |
