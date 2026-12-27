@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from core.config import logger
 from models import AuditLogModel, UserModel
-from services.audit_details import audit_details
+from services.audit_details import SENSITIVE_AUDIT_KEYS, audit_details
 
 
 def record_audit_event(

@@ -2,6 +2,17 @@
 import json
 import re
 
+SENSITIVE_AUDIT_KEYS = {
+    "config_json", "curp", "password", "new_password", "password_hash", "token", "reset_token",
+    "token_hash", "session_token", "csrf_token", "secret", "bootstrap_secret",
+    "rate_limit_hmac_secret", "api_key", "email", "raw_email",
+    "phone", "phone_primary", "phone_secondary", "address_full",
+    "tax_id_rfc", "date_of_birth", "full_legal_name", "full_name",
+    "first_name", "middle_name", "last_name",
+    "content", "summary_notes", "reason_or_note", "approval_notes", "disbursement_notes"
+}
+
+
 # Only operational identifiers, categories, counters and amounts. Never stringify
 # arbitrary structures or accept free-form reasons, references, URLs or notes.
 FIELDS = frozenset("""
@@ -52,6 +63,8 @@ def _module_snapshot(raw):
 def audit_details(details, limit=255):
     result = {}
     for key, value in details.items():
+        if str(key).lower() in SENSITIVE_AUDIT_KEYS:
+            continue
         if key in ("before", "after"):
             snapshot = _module_snapshot(value)
             if snapshot and len(snapshot) <= limit:
