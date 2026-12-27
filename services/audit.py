@@ -23,7 +23,10 @@ def record_audit_event(
     max_value_len: int = 255,
 ):
     value_cap = max(1, int(max_value_len))
-    sanitized_details = audit_details(details or {}, value_cap)
+    sanitized_details = audit_details(
+        details or {}, value_cap,
+        include_lender=scope == "PLATFORM" and event_type == "PLATFORM_TENANT_MODULES_UPDATED",
+    )
 
     if scope is None:
         if actor is None:

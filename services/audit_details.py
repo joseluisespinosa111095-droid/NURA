@@ -48,27 +48,34 @@ def _object(raw):
     return value if isinstance(value, dict) else {}
 
 
-def _module_snapshot(raw):
+def _module_snapshot(raw, include_lender):
     data = _object(raw)
     modules = data.get("enabled_modules")
     if not isinstance(modules, list) or not all(isinstance(m, str) and MODULE.fullmatch(m) for m in modules):
         return None
     result = {"enabled_modules": modules}
+    # Preserve the legal entity in the immutable platform change record only.
+    if include_lender:
+        name = data.get("lending_entity_name")
+        result["lending_entity_name"] = name if isinstance(name, str) and len(name) <= 200 else None
     zone = data.get("crm_timezone")
     if isinstance(zone, str) and CODE.fullmatch(zone):
         result["crm_timezone"] = zone
     return json.dumps(result, sort_keys=True)
 
 
-def audit_details(details, limit=255):
+def audit_details(details, limit=255, *, include_lender=False):
     result = {}
     for key, value in details.items():
         if str(key).lower() in SENSITIVE_AUDIT_KEYS:
             continue
         if key in ("before", "after"):
-            snapshot = _module_snapshot(value)
+            snapshot = _module_snapshot(value, include_lender)
             if snapshot and len(snapshot) <= limit:
                 result[key] = snapshot
+        elif key == "path" and isinstance(value, str):
+            if re.fullmatch(r"/api/(?:[a-z][a-z0-9_-]*|[0-9]+)(?:/(?:[a-z][a-z0-9_-]*|[0-9]+))*", value):
+                result[key] = value[:limit]
         elif key == "reason" and isinstance(value, str) and value:
             result["reason_provided"] = "True"
         elif key == "correction_reason" and value in ("conteo", "captura", "fondo"):

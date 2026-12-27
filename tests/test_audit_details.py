@@ -26,6 +26,16 @@ class AuditDetailsTest(unittest.TestCase):
         self.assertEqual(json.loads(clean["before"]), dict(enabled_modules=["CORE"], crm_timezone="America/Tijuana"))
         self.assertEqual(audit_details({"before": raw}, 5), {})
 
+    def test_legal_entity_stays_in_platform_record_and_api_paths_have_no_query(self):
+        raw = json.dumps(dict(enabled_modules=["CORE"], lending_entity_name="Example S.A.", token="private"))
+        stored = audit_details(dict(after=raw), include_lender=True)
+        self.assertEqual(json.loads(stored["after"])["lending_entity_name"], "Example S.A.")
+        self.assertNotIn("private", stored["after"])
+        self.assertNotIn("Example", read_audit_details(json.dumps(stored))["after"])
+        path = "/api/broker/cases/1/submissions/2/select"
+        self.assertEqual(audit_details({"path": path}), {"path": path})
+        self.assertEqual(audit_details({"path": path + "?token=private"}), {})
+
     def test_bad_history_is_not_echoed(self):
         for raw in (None, "private", "[]", "null", "[1]", "[" * 2000, '{"email":"private"}'):
             self.assertIsNone(read_audit_details(raw))
