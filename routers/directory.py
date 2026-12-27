@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from dependencies.auth import request_module_codes, require_module, require_roles
 from dependencies.db import get_db
+from services import team_calendar as agenda
 from models import CommerceQuoteModel, CustomerModel, InteractionModel, LeadModel, UserModel
 from services.sales import list_sales
 from services.intelligence import next_action
@@ -104,6 +105,7 @@ def profile(kind: Literal["customer", "lead"], record_id: int, user: UserModel =
         return or_(model.customer_id == cid, model.lead_id.in_(linked))
 
     i = InteractionModel
+    people = agenda.names(db, tenant)
     activities = db.query(i, UserModel.full_name).outerjoin(
         UserModel, (UserModel.id == i.created_by_user_id) & (UserModel.tenant_id == tenant)
     ).filter(i.tenant_id == tenant, related(i)).order_by(i.created_at.desc(), i.id.desc())
@@ -116,6 +118,8 @@ def profile(kind: Literal["customer", "lead"], record_id: int, user: UserModel =
         email=person.email, address=person.address_full if cid else None,
         company=person.trade_name, next_action=None if cid else person.next_action_at,
         activity=[dict(interaction_id=item.id, lead_id=item.lead_id, customer_id=item.customer_id,
+                       **agenda.describe(agenda.assignment(item), people),
+                       previous_provider=people.get((item.original_booking or {}).get("assigned_user_id")),
                        estate=(item.calendar_ref or "").startswith("re/"),
                        at=item.created_at, outcome=item.outcome, appointment_at=item.appointment_at, author=author, text=item.content, type=item.interaction_type,
                        follow=item.next_follow_up_at, follow_type=item.next_follow_up_type)

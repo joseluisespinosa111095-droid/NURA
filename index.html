@@ -29,6 +29,7 @@
     <link rel="stylesheet" href="/static/css/inbox.css?v=1">
     <link rel="stylesheet" href="/static/css/directory.css?v=360-9">
     <link rel="stylesheet" href="/static/css/app.css?v=cat05">
+    <link rel="stylesheet" href="/static/css/team-calendar.css?v=1">
     <link rel="stylesheet" href="/static/css/real-estate.css?v=re041">
 </head>
 <body class="min-h-screen overflow-x-hidden">
@@ -4763,7 +4764,7 @@
                 </div>
                 <form id="cal-sched-form" onsubmit="handleCalendarScheduleSubmit(event)" class="space-y-3.5 text-xs">
                     <div id="csf-picker" class="space-y-2">
-                        <label for="csf-search" class="block font-semibold">Buscar por nombre, teléfono o folio</label>
+                        <label for="csf-search" class="block font-semibold">Cliente existente</label>
                         <input type="search" autocomplete="off" maxlength="120" id="csf-search" class="fintech-input w-full rounded-xl px-3" placeholder="Nombre, teléfono o folio">
                         <button type="button" id="csf-new" hidden class="w-full rounded-xl bg-brand-50 text-brand-700 font-bold">+ Nuevo cliente</button>
                         <p id="csf-status" role="status" class="text-slate-600"></p>
@@ -4796,7 +4797,7 @@
                         </div>
                         <div>
                             <label for="csf-datetime" class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Fecha y hora *</label>
-                            <input type="datetime-local" id="csf-datetime" aria-describedby="csf-zone" required class="w-full fintech-input bg-white rounded-xl px-3 py-2 text-xs">
+                            <input type="datetime-local" step="900" id="csf-datetime" aria-describedby="csf-zone" required class="w-full fintech-input bg-white rounded-xl px-3 py-2 text-xs">
                             <small id="csf-zone" class="block mt-1 text-slate-600"></small>
                         </div>
                     </div>
@@ -4862,7 +4863,7 @@
 
                     <div id="cdm-reschedule-wrap" class="hidden space-y-1.5">
                         <label for="cdm-next-action-at" class="block text-[11px] font-bold text-slate-500 uppercase">Nueva fecha y hora *</label>
-                        <input type="datetime-local" id="cdm-next-action-at" class="w-full fintech-input bg-white rounded-xl px-3 py-2 text-xs">
+                        <input type="datetime-local" step="900" id="cdm-next-action-at" class="w-full fintech-input bg-white rounded-xl px-3 py-2 text-xs">
                     </div>
 
                     <div>
@@ -5377,7 +5378,7 @@
     </dialog>
     <script src="/static/js/20-integrations.js?v=1"></script>
     <script src="/static/js/19-inbox.js?v=wa1"></script>
-    <script src="/static/js/18-directory.js?v=focus-1"></script>
+    <script src="/static/js/18-directory.js?v=team-1"></script>
     <script src="/static/js/03-core-auth.js?v=inbox1"></script>
     <script src="/static/js/04-platform.js?v=inbox1"></script>
     <script src="/static/js/16-activation.js?v=focus-1"></script>
@@ -5389,8 +5390,9 @@
     <script src="/static/js/09-extensions.js?v=035"></script>
     <script src="/static/js/09b-lending-extensions.js?v=20261128-uxd"></script>
     <script src="/static/js/10-broker.js?v=360-6"></script>
-    <script src="/static/js/11-calendar.js?v=home-compact-1"></script>
-    <script src="/static/js/12-daily-queue.js?v=focus-1"></script>
+    <script src="/static/js/team-calendar.js?v=1"></script>
+    <script src="/static/js/11-calendar.js?v=team-1"></script>
+    <script src="/static/js/12-daily-queue.js?v=team-1"></script>
     <script src="/static/js/13-catalog.js?v=cat05"></script>
     <script src="/static/js/14-sales.js?v=cat05"></script>
     <script src="/static/js/13-commerce.js?v=cat05"></script>
