@@ -82,6 +82,7 @@ from core.config import (
     pwd_context,
 )
 from core.middleware import DocumentUploadSizeGuard, SecurityHeaders, security_headers
+from core.operations import log_server_error
 from core.schema_guard import (
     is_auth_security_schema_ready,
     verify_database_schema_compatibility,
@@ -217,6 +218,7 @@ app.add_middleware(SecurityHeaders)
 # Starlette handles uncaught failures outside user middleware.
 @app.exception_handler(Exception)
 async def unexpected_error(request: Request, exc: Exception):
+    log_server_error(500)
     return JSONResponse(
         {"detail": "Internal server error."}, status_code=500,
         headers=security_headers(request.scope.get("scheme")),

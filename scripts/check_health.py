@@ -25,6 +25,8 @@ def main():
         except (OSError, ValueError) as error:
             print(f"Attempt {attempt} failed ({type(error).__name__})", file=sys.stderr)
         else:
+            if attempt > 1 or seconds >= 5:
+                print("::warning::NURA health check was slow or required a retry.")
             print(f"NURA healthy in {seconds:.2f}s")
             return 0
         if attempt < 3:

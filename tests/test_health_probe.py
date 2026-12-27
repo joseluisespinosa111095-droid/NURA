@@ -36,3 +36,9 @@ def test_probe_recovers_after_timeout(monkeypatch):
     monkeypatch.setattr(check_health.time, "sleep", lambda _: None)
     assert check_health.main() == 0
     assert calls == [check_health.URL] * 2
+
+
+def test_slow_probe_warns_without_failing(monkeypatch, capsys):
+    monkeypatch.setattr(check_health, "probe", lambda: 5)
+    assert check_health.main() == 0
+    assert "::warning::" in capsys.readouterr().out
