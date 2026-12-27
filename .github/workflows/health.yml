@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   health:
@@ -16,3 +17,8 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 scripts/check_health.py
+      - name: Check time since previous scheduled run
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/check_health_schedule.py

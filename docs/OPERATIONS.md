@@ -78,3 +78,9 @@ The on-call maintainer should review Render logs for `nura_http_5xx` and `nura_d
 Review [current observations](REVISION_035.md). On a disposable copy at 034, migrate to 035 and verify legacy items have manual origin, null codes and no stock. Check uniqueness per organization and the admin import flow. Confirm the health check, schema guard and previous sales after release. No POS credentials or connection are required.
 
 For rollback, stop imports, preserve catalog metadata and snapshots, and validate a compatible forward fix first. The previous binary expects 034 and cannot start unchanged on 035. Downgrading removes identifiers, stock, origin and connector preferences. Never run a destructive downgrade against production without an approved recovery plan.
+
+### Health schedule and audit metadata
+
+At the end of each health run, compare the current time to the preceding completed automatic run. Ignore manual triggers, the current run, cancellations and queued jobs. A previous failed check still counts as a run. A gap of 90 minutes or more or inaccessible history fails the schedule step separately from the HTTP probe. This is retrospective. If Actions never resumes, detection requires an independent monitor. Verify several scheduled starts on main and receipt by the intended maintainer before relying on notifications. For a non-delivery simulation use the boundary and API error cases in tests/test_health_schedule.py.
+
+The same metadata allowlist applies when recording audit details and returning tenant or platform history. Extend services/audit_details.py and its tests when adding operational fields. Free-text reasons are represented by a flag. Cash correction codes, the previous close ID, amounts and module codes remain available. Historical database rows are unchanged. This policy covers details_json only. Review access to IP addresses, actor and resource identifiers and backups separately.

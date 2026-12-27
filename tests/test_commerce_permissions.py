@@ -100,3 +100,69 @@ def test_quote_internal_notes_belong_to_one_business(d1_env):
     for url in (BASE+"/quotes", "/api/directory", "/api/daily-queue"):
         view = b.get(url)
         assert view.status_code == 200 and "PRIVADO" not in view.text
+
+
+def test_owner_changes_team_access_on_an_open_session(d1_env):
+    from uuid import uuid4
+
+    from services.sales import local_day
+
+    owner, headers = _login("ventas@tallernorte.mx")
+    with d1_env["SessionLocal"]() as db:
+        employee = UserModel(tenant_id=d1_env["t_a"], role="OPERATIONS_OFFICER",
+                             full_name="Caja", email="caja@tallernorte.mx",
+                             password_hash=db.get(UserModel, d1_env["u_a"]).password_hash)
+        db.add(employee)
+        db.commit()
+        employee_id = employee.id
+    staff, sh = _login("caja@tallernorte.mx")
+    team = "/api/admin/users"
+    audit = "/api/admin/audit-logs"
+    path = f"{team}/{employee_id}"
+    data = dict(direct_data(d1_env["cust_a_id"]), months=2, first_due=local_day().isoformat(), amount=45000)
+    sale = owner.post(BASE + "/sales", headers=headers, json=data).json()
+    pay = BASE + f"/sales/{sale['id']}/payments"
+    payment = dict(key=str(uuid4()), method="card", amount=50000, expected_balance=100000)
+    assert staff.get(CLOSE).status_code == 200
+    for role in ("CREDIT_ADVISOR", "SALES_AGENT"):
+        assert owner.patch(path, headers=headers, json={"role": role}).status_code == 200
+        assert staff.get(team).status_code == staff.get(audit).status_code == 403
+        assert staff.patch(path, headers=sh, json={"role": "OWNER_ADMIN"}).status_code == 403
+        assert staff.get(EXPORT).status_code == 403
+    assert staff.get(CLOSE).status_code == 403
+    assert staff.post(pay, headers=sh, json=payment).status_code == 403
+    assert owner.patch(path, headers=headers, json={"role": "OPERATIONS_OFFICER"}).status_code == 200
+    assert staff.post(pay, headers=sh, json=payment).json()["balance"] == 50000
+    assert owner.patch(path, headers=headers, json={"is_active": False}).status_code == 200
+    assert staff.get(CLOSE).status_code == 401
+    assert owner.patch(path, headers=headers, json={"is_active": True}).status_code == 200
+    assert staff.get(CLOSE).status_code == 401
+    fresh, _ = _login("caja@tallernorte.mx")
+    assert fresh.get(CLOSE).status_code == 200
+    logs = owner.get(audit).json()
+    assert any(row["event_type"] == "RBAC_ACCESS_DENIED" and row["actor_user_id"] == employee_id
+               and row["details"]["actual"] == "SALES_AGENT" for row in logs)
+    with d1_env["SessionLocal"]() as db:
+        assert db.query(AuditLogModel).filter_by(event_type="COMMERCE_PAYMENT_RECORDED",
+                                                actor_user_id=employee_id).count() == 1
+
+
+def test_audit_filters_new_and_historical_details_without_rewriting_rows(d1_env):
+    from services.audit import record_audit_event
+
+    sentinel = "synthetic-private-value"
+    original = json.dumps({"email": sentinel, "reference": sentinel, "count": "7"})
+    with d1_env["SessionLocal"]() as db:
+        actor = db.get(UserModel, d1_env["u_a"])
+        db.add(AuditLogModel(scope="TENANT", tenant_id=actor.tenant_id, event_type="TEST_LEGACY",
+                             resource_type="test", outcome="SUCCESS", details_json=original))
+        record_audit_event(db, "TEST_NEW", "test", "SUCCESS", actor=actor,
+                           details=dict(reason=sentinel, origin=sentinel, count=7), commit=False)
+        db.commit()
+        assert sentinel not in db.query(AuditLogModel).filter_by(event_type="TEST_NEW").one().details_json
+    owner, _ = _login("ventas@tallernorte.mx")
+    result = owner.get("/api/admin/audit-logs")
+    assert result.status_code == 200 and sentinel not in result.text
+    assert next(r for r in result.json() if r["event_type"] == "TEST_LEGACY")["details"] == {"count": "7"}
+    with d1_env["SessionLocal"]() as db:
+        assert db.query(AuditLogModel).filter_by(event_type="TEST_LEGACY").one().details_json == original

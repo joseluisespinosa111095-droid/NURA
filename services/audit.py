@@ -5,17 +5,7 @@ from sqlalchemy.orm import Session
 
 from core.config import logger
 from models import AuditLogModel, UserModel
-
-# --- AUDIT SERVICE ---
-SENSITIVE_AUDIT_KEYS = {
-    "config_json", "curp", "password", "new_password", "password_hash", "token", "reset_token",
-    "token_hash", "session_token", "csrf_token", "secret", "bootstrap_secret",
-    "rate_limit_hmac_secret", "api_key", "email", "raw_email",
-    "phone", "phone_primary", "phone_secondary", "address_full",
-    "tax_id_rfc", "date_of_birth", "full_legal_name", "full_name",
-    "first_name", "middle_name", "last_name",
-    "content", "summary_notes", "reason_or_note", "approval_notes", "disbursement_notes"
-}
+from services.audit_details import audit_details
 
 
 def record_audit_event(
@@ -33,12 +23,7 @@ def record_audit_event(
     max_value_len: int = 255,
 ):
     value_cap = max(1, int(max_value_len))
-    sanitized_details = {}
-    if details:
-        for k, v in details.items():
-            if str(k).lower() in SENSITIVE_AUDIT_KEYS:
-                continue
-            sanitized_details[str(k)] = str(v)[:value_cap]
+    sanitized_details = audit_details(details or {}, value_cap)
 
     if scope is None:
         if actor is None:

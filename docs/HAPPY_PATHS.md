@@ -160,3 +160,7 @@ La matriz describe los permisos actuales con COMMERCE activo. Antes del piloto, 
 2. Con cuentas distintas, verificar que Operaciones registra el corte, el dueño lo corrige y Crédito ve ambas versiones. Verificar actor y motivo. Cambiar el rol de prueba, desactivar COMMERCE y reactivarlo. Revisar permisos al siguiente acceso e historial intacto.
 3. Repetir con [documentos](../tests/test_r2a_kyc_documents.py), [fotos](../tests/test_commerce_delivery1.py), [archivos y stock](../tests/test_catalog_files.py), [Inbox](../tests/test_inbox.py) y [conversaciones del asistente](../tests/test_r2a_assistant_http.py).
 4. Para cada integración real usar dos organizaciones de prueba independientes. Verificar la asignación de cuenta, origen, destinatario y estado. Registrar versión, fecha y resultado sin credenciales ni mensajes de clientes. El simulador de Epos Now y las pruebas locales de WhatsApp no cubren la entrega real.
+
+### Permisos de equipo con sesiones abiertas
+
+Con una cuenta de prueba de Operaciones, mantener la sesión abierta mientras el dueño cambia el rol a Crédito y después a Ventas. Verificar que el empleado no puede administrar usuarios, consultar auditoría ni exportar el catálogo. En Ventas, intentar un abono y comprobar que no se registra. Restaurar Operaciones y registrar el abono una sola vez. Desactivar y reactivar la cuenta. La sesión anterior debe seguir cerrada y el acceso requiere iniciar sesión de nuevo. Revisar el evento de denegación con el dueño.

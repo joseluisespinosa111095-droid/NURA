@@ -1,0 +1,36 @@
+import json
+import unittest
+
+from services.audit_details import audit_details, read_audit_details
+
+
+class AuditDetailsTest(unittest.TestCase):
+    def test_only_known_operational_values_survive(self):
+        fields = dict(email="private", password="private", full_name="private", name="private",
+                      origin="https://example.test/?token=private", reason="private",
+                      reference="private", product="private", nested={"token": "private"},
+                      role={"password": "private"}, status="private@example.test",
+                      stage='{"token":"private"}', unknown="private", amount_cents=123,
+                      previous_close_id=4, correction_reason="conteo", is_active=False)
+        expected = dict(reason_provided="True", amount_cents="123", previous_close_id="4",
+                        correction_reason="conteo", is_active="False")
+        self.assertEqual(audit_details(fields), expected)
+        self.assertEqual(read_audit_details(json.dumps(fields)), expected)
+        self.assertEqual(read_audit_details(json.dumps(expected)), expected)
+
+    def test_module_history_retains_only_configuration_codes(self):
+        raw = json.dumps(dict(enabled_modules=["CORE"], crm_timezone="America/Tijuana",
+                              lending_entity_name="private", config_json={"secret": "private"}))
+        clean = audit_details(dict(before=raw, after="bad", correction_reason="private"))
+        self.assertEqual(set(clean), {"before"})
+        self.assertEqual(json.loads(clean["before"]), dict(enabled_modules=["CORE"], crm_timezone="America/Tijuana"))
+        self.assertEqual(audit_details({"before": raw}, 5), {})
+
+    def test_bad_history_is_not_echoed(self):
+        for raw in (None, "private", "[]", "null", "[1]", "[" * 2000, '{"email":"private"}'):
+            self.assertIsNone(read_audit_details(raw))
+
+    def test_fields_and_limits(self):
+        self.assertEqual(audit_details(dict(fields=["status", "price"], revision=11)),
+                         {"updated_fields": "status,price", "revision": "11"})
+        self.assertEqual(audit_details(dict(role="OWNER_ADMIN"), 5), {"role": "OWNER"})

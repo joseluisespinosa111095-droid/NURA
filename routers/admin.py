@@ -1,4 +1,3 @@
-import json
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -15,6 +14,7 @@ from dependencies.db import get_db
 from models import AuditLogModel, PasswordResetTokenModel, SessionModel, UserModel
 from schemas.auth import UserRegister, UserUpdateByAdmin
 from services.audit import record_audit_event
+from services.audit_details import read_audit_details
 
 router = APIRouter()
 
@@ -292,5 +292,5 @@ def get_audit_logs(
         "resource_id": l.resource_id,
         "outcome": l.outcome,
         "ip_address": l.ip_address,
-        "details": json.loads(l.details_json) if l.details_json else None
+        "details": read_audit_details(l.details_json)
     } for l in logs]

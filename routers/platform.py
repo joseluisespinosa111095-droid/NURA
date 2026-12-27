@@ -26,6 +26,7 @@ from schemas.platform import (
     PlatformTenantUpdateRequest,
 )
 from services.audit import record_audit_event
+from services.audit_details import read_audit_details
 from services.modules import (
     CORE_MODULE_CODE,
     LENDING_ENTITY_NAME_KEY,
@@ -222,7 +223,7 @@ def platform_list_audit_logs(
             "resource_id": l.resource_id,
             "outcome": l.outcome,
             "ip_address": l.ip_address,
-            "details": json.loads(l.details_json) if l.details_json else None,
+            "details": read_audit_details(l.details_json),
         }
         for l in logs
     ]
