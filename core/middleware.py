@@ -2,6 +2,7 @@ import re
 
 from starlette.datastructures import MutableHeaders
 
+from core.operations import log_server_error
 from core.config import MAX_FILE_SIZE_BYTES, MULTIPART_OVERHEAD_BYTES
 
 _DOCUMENT_UPLOAD_PATH_RE = re.compile(r"^/api/customers/\d+/documents/?$")
@@ -64,6 +65,7 @@ class SecurityHeaders:
 
         async def send_with_headers(message):
             if message["type"] == "http.response.start":
+                log_server_error(message["status"])
                 headers = MutableHeaders(scope=message)
                 for name, value in security_headers(scope.get("scheme")).items():
                     # Preserve stricter policies set by individual routes.

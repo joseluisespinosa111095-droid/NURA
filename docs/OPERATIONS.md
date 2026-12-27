@@ -1,13 +1,21 @@
 # NURA operations guide
 
-Published baseline `a4c0457` (034) · candidate Alembic head `035`. See the [repository contract](../README.md) and [pilot acceptance checklist](HAPPY_PATHS.md). Verify the actual deployed commit and database revision separately.
+Published baseline `7484149` (#34) · Alembic head `035`. See the [repository contract](../README.md) and [pilot acceptance checklist](HAPPY_PATHS.md). Verify the actual deployed commit and database revision separately.
 
 ## Release and rollback
 
 1. Review the PR diff and the NURA tests workflow. Check that `python -m alembic heads` agrees with `EXPECTED_ALEMBIC_REVISION`. The private real estate pilot requires revisions 022–026, including when the module is disabled. Keep the last healthy commit and deploy ID.
 2. For a schema change, confirm a restorable backup first, test on a disposable cluster, and review old and new application compatibility. Render runs `alembic upgrade head` on startup before Uvicorn. Verify the migration and runtime URLs target the intended database. Never log either URL.
-3. Merging to main starts Render automatically. A post-push test failure alone does not stop that deploy. Watch the deploy until live, then run `python scripts/check_health.py` and compare the public health response's git_commit with the merged SHA. Smoke-test login, a scoped lead search, and the agenda with test records.
+3. Before merging verify both external gates below. With On Commit, Render can deploy before CI finishes. Watch the deploy until live, then run `python scripts/check_health.py` and compare the public health response's git_commit with the merged SHA. Smoke-test login, a scoped lead search, and the agenda with test records.
 4. If an application-only release fails, use Render's last healthy deploy and reconcile main via a reviewed revert. An application rollback does not undo database changes. For schema incidents pause writes and agree on data recovery before switching databases.
+
+### External release controls
+
+The 26 December audit found main unprotected and auto-deploy set to On Commit. On 26 December 2026 [ruleset 30598049](https://github.com/joseluisespinosa111095-droid/bank-assistant-api/settings/rules/30598049) and After CI Checks Pass were enabled and verified through both APIs. Confirm live settings before marking them complete.
+
+1. In GitHub Settings → Rules → Rulesets, target main with an active branch ruleset. Require a pull request (zero approvals for the single maintainer) and the GitHub Actions check `regression` on an up-to-date branch. Block deletion and force pushes. Keep automatic bypass off. Preserve existing stricter rules.
+2. In Render → nura-crm-oregon → Settings → Auto-Deploy select [After CI Checks Pass](https://render.com/docs/deploys#configuring-auto-deploys). Keep the push trigger in ci.yml and regression unconditional. Render accepts skipped or neutral checks.
+3. Verify protection in the PR merge panel while checks are pending. On the next approved merge compare completion of regression on the exact main SHA with the start of the automatic deployment. Record the two links and UTC times. Do not test by breaking production.
 
 ## Recovery
 
@@ -43,7 +51,9 @@ On 2026-12-15 eight anonymous health checks from the development environment ret
 
 A local PostgreSQL 18.7 benchmark used 3,000 synthetic NEW leads, a name search matching 159, and a page of 12. After two warmups, the median of ten calls fell from 35.82 ms to 6.75 ms. SQL calls fell from three to two. Results matched, including counts across the tenant. Repeat with representative volume before projecting production latency.
 
-The health workflow runs at minute 17 every six hours UTC or by manual dispatch. It checks the public HTTP response and database indicator, retries twice at ten-second intervals and fails the job after three failures. Check GitHub Actions notification preferences and the first scheduled run. The job uses Actions minutes, sends no custom messages and cannot detect every short outage. Render separately probes /api/health. On failure inspect service events, build and application logs, database status, disk and connection usage before taking action. Avoid publishing log payloads.
+The health workflow runs at minutes 17 and 47 each hour UTC or by manual dispatch. It checks the public HTTP response and database indicator, retries twice at ten-second intervals and fails the job after three failures. Check GitHub Actions notification preferences and the first scheduled run. The job uses Actions minutes, sends no custom messages and cannot detect every short outage. Render separately probes /api/health. On failure inspect service events, build and application logs, database status, disk and connection usage before taking action. Avoid publishing log payloads. A retry or a response taking at least five seconds emits a workflow warning. A failed job and a delivered notification are separate checks.
+
+The on-call maintainer should review Render logs for `nura_http_5xx` and `nura_db_size`. The first records application status only. Check Render HTTP metrics for proxy errors. After a successful production health request each worker samples PostgreSQL at most every 30 minutes in a separate session. The default budget is 1,000,000,000 bytes. Adjust NURA_STORAGE_BUDGET_BYTES after resizing. At 70% check growth and actual free disk in Render. At 85% pause bulk imports and assess capacity immediately. Investigate unavailable or missing samples. Database size excludes other databases and WAL. These logs do not send alerts. Verify a notification recipient separately and record the test privately.
 
 ## Regional cutover checklist (Ohio to Oregon reference)
 

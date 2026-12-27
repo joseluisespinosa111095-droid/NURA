@@ -4,7 +4,22 @@ Seguimiento al 26 de diciembre de 2026. La prioridad es captar clientes, convert
 
 En cada cambio, conservar el ID, actualizar el estado y enlazar pruebas o decisiones. Distinguir revisión, despliegue y validación de usuarios. La hoja de planeación original es una referencia manual. Los ejemplos y las pruebas de CI no cuentan como uso real.
 
-Ver [validación](HAPPY_PATHS.md), [operación](OPERATIONS.md) y [revisión técnica](REVISION_035.md). El [PR 34](https://github.com/joseluisespinosa111095-droid/bank-assistant-api/pull/34) cubre los cambios de esta rama.
+Ver [validación](HAPPY_PATHS.md), [operación](OPERATIONS.md) y [revisión técnica](REVISION_035.md). El [PR 34](https://github.com/joseluisespinosa111095-droid/bank-assistant-api/pull/34) se publicó como 7484149 con revisión 035. Las pruebas de aceptación siguen abiertas.
+
+## Auditoría del 26 de diciembre · [controles operativos](OPERATIONS.md)
+
+| ID | Entrega | Prioridad | Estado | Depende de | Criterio de cierre |
+|---|---|---|---|---|---|
+| OPS-01 | Esperar pruebas antes de publicar | P0 | Activado · validar primer despliegue | CI | Render inicia después del éxito de regression en el mismo commit de main. Verificar horas y versión. |
+| OPS-02 | Proteger main | P0 | [Activo y verificado](https://github.com/joseluisespinosa111095-droid/bank-assistant-api/settings/rules/30598049) | CI | PR obligatorio, rama actualizada, regression obligatorio, sin borrado ni reemplazo forzado. |
+| OPS-03 | Monitorear capacidad y errores | P0 | PR #35 · disco observado ≈9 % de 1 GB, 26 dic · validar avisos | EV-E1 | Verificar muestra en Render, disco real, errores 5xx y recepción de avisos. |
+| OPS-04 | Corregir recuento sin movimientos nuevos | P0 | Reproducido localmente | PIL-02 | Conservar corte original, motivo y autor al corregir de 100 a 0. Rechazar duplicado exacto. |
+| OPS-05 | Fecha local por negocio | P0 | Reproducido localmente | PIL-02 | Cobro a las 00:30 en Playa del Carmen coincide con corte, agenda y recibo locales. |
+| CAT-05 | Selección y búsqueda paginada | P0 | Reproducido localmente | CAT-01 | Distinguir homónimos por SKU en cotización y venta. Medir 5,000 artículos en el móvil piloto con meta de apertura menor a 2 s. |
+| CAT-06 | Exportación reutilizable | P1 | Reproducido localmente | CAT-04 | Reimportar exportación extensa de 15 sucursales y resolver el límite de 5,001 activos sin perder filas. |
+| OPS-06 | Rendimiento y adopción | P1 | Pendiente | EV-E1 | Medir Tu Día con 50,000 eventos, paginar adopción y distinguir importaciones de actividad comercial. |
+
+Mantener abiertos EV-E2 para restauración aislada y SEG-01 para permisos. Validar conflictos de existencias con la misma fecha en INV-01.
 
 ## A · Validación del CRM
 
@@ -17,20 +32,20 @@ Ver [validación](HAPPY_PATHS.md), [operación](OPERATIONS.md) y [revisión téc
 | ONB-01 | Primer uso sin ayuda | P1 | Parcial | PIL-01 | Medir minutos al primer flujo útil y ayuda del fundador. Meta inicial ≤60 min. Probar inicio guiado de cinco minutos por separado. |
 | ONB-02 | Plantillas de alta por industria | P2 | Propuesto | ONB-01 | El usuario elige ejemplos, los reconoce como ficticios y puede retirarlos sin alterar registros reales. |
 | CRM-03 | Calidad de las recomendaciones | P1 | Por validar | PR33 | Comparar alertas útiles, repetidas y omitidas. Probar vencimientos, visitas y recuperación con reglas distintas en dos negocios. |
-| DOC-01 | Actualizar guías antiguas | P1 | En revisión · #34 | PR33 | Guías de prueba y recuperación revisadas contra el servicio actual. Mantener la evidencia histórica separada. |
+| DOC-01 | Actualizar guías antiguas | P1 | Publicado · #34 · validar | PR33 | Guías de prueba y recuperación revisadas contra el servicio actual. Mantener la evidencia histórica separada. |
 
 ## B · Catálogo universal
 
 | ID | Entrega | Prioridad | Estado | Depende de | Criterio de cierre |
 |---|---|---|---|---|---|
 | RT-01 | Muestra de comercio piloto y otra industria | P0 | Pendiente | — | Documentar SKU, variantes, códigos con ceros, moneda, precio, sucursal, fecha y cantidad. Identificar campos ausentes. |
-| CAT-01 | Identidad universal del producto | P0 | En revisión · #34 | RT-01 | Productos homónimos se distinguen por clave. La medida de llanta es opcional. Servicios sin existencias siguen funcionando. |
-| INTG-01 | Conectores y fuente de datos por negocio | P1 | En revisión · #34 | CAT-01 | Se conserva el ID externo y la procedencia por sucursal. Una fuente externa protegida no se sobrescribe desde Excel. |
-| CAT-02 | Importar Excel y CSV | P1 | En revisión · #34 | CAT-01 | Lee XLSX y CSV con acentos, precios MXN y códigos como texto. Permite cancelar sin escribir. Rechaza archivos no válidos. |
-| CAT-03 | Duplicados, cambios masivos y bitácora | P1 | En revisión · #34 | CAT-02, INTG-01 | Muestra altas, cambios y errores por fila. Repetir la misma carga no duplica productos ni suma existencias. Queda registro del responsable. |
-| CAT-04 | Plantilla y exportación | P1 | En revisión · #34 | CAT-03 | Exportar y volver a importar conserva códigos, precios y sucursales. El reporte de errores permite corregir filas. |
-| INV-01 | Consulta de existencias por sucursal | P1 | En revisión · #34 | INTG-01, CAT-03 | Distingue cero, desconocido y dato antiguo. Muestra fuente y hora por sucursal. Permite ocultar inventario en servicios. |
-| EPOS-01 | Preparar conexión de solo lectura | P1 | En revisión · #34 | INTG-01, SEG-01 | Pruebas con dos empresas y datos ficticios. No escribe en el POS, no expone credenciales ni comparte datos. |
+| CAT-01 | Identidad universal del producto | P0 | Publicado · #34 · validar | RT-01 | Productos homónimos se distinguen por clave. La medida de llanta es opcional. Servicios sin existencias siguen funcionando. |
+| INTG-01 | Conectores y fuente de datos por negocio | P1 | Publicado · #34 · validar | CAT-01 | Se conserva el ID externo y la procedencia por sucursal. Una fuente externa protegida no se sobrescribe desde Excel. |
+| CAT-02 | Importar Excel y CSV | P1 | Publicado · #34 · validar | CAT-01 | Lee XLSX y CSV con acentos, precios MXN y códigos como texto. Permite cancelar sin escribir. Rechaza archivos no válidos. |
+| CAT-03 | Duplicados, cambios masivos y bitácora | P1 | Publicado · #34 · validar | CAT-02, INTG-01 | Muestra altas, cambios y errores por fila. Repetir la misma carga no duplica productos ni suma existencias. Queda registro del responsable. |
+| CAT-04 | Plantilla y exportación | P1 | Publicado · #34 · validar | CAT-03 | Exportar y volver a importar conserva códigos, precios y sucursales. El reporte de errores permite corregir filas. |
+| INV-01 | Consulta de existencias por sucursal | P1 | Publicado · #34 · validar | INTG-01, CAT-03 | Distingue cero, desconocido y dato antiguo. Muestra fuente y hora por sucursal. Permite ocultar inventario en servicios. |
+| EPOS-01 | Preparar conexión de solo lectura | P1 | Publicado · #34 · validar | INTG-01, SEG-01 | Pruebas con dos empresas y datos ficticios. No escribe en el POS, no expone credenciales ni comparte datos. |
 
 ## C · Epos Now y sucursales
 

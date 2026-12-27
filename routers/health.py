@@ -1,11 +1,12 @@
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.responses import FileResponse
 from sqlalchemy import inspect, text
 from sqlalchemy.orm import Session
 
-from core.config import get_build_git_commit
+from core.config import IS_PRODUCTION, get_build_git_commit
+from core.operations import sample_storage
 from dependencies.auth import require_superadmin
 from dependencies.db import get_db
 from models import UserModel
@@ -17,9 +18,11 @@ router = APIRouter()
 
 # --- HEALTH CHECK & SCHEMA STATUS ENDPOINTS ---
 @router.get("/api/health")
-def health_check(db: Session = Depends(get_db)):
+def health_check(background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
     try:
         db.execute(text("SELECT 1"))
+        if IS_PRODUCTION:
+            background_tasks.add_task(sample_storage)
         return {
             "status": "healthy",
             "database": "connected",

@@ -2,7 +2,7 @@
 
 NURA helps teams capture inquiries, turn quotes into sales and follow up with customers after a visit or purchase. Each organization has its own contacts, records, permissions and enabled modules.
 
-**[Release #33](https://github.com/joseluisespinosa111095-droid/bank-assistant-api/pull/33) · 2026-12-26 · Alembic `034`**
+**[Release #34](https://github.com/joseluisespinosa111095-droid/bank-assistant-api/pull/34) · 2026-12-26 · Alembic `035`**
 
 [Guía rápida](#guía-rápida) · [Modules](#what-is-available) · [Local setup](#local-development) · [Deployment](#deployment-and-schema-checks) · [Tests](#tests)
 
@@ -109,7 +109,7 @@ Run `python -m pytest tests/test_wa_pilot.py -q` with mocked delivery and synthe
 
 [Plan de producto y pendientes por fase](docs/ROADMAP.md) · [Pruebas de aceptación](docs/HAPPY_PATHS.md) · [Revisión técnica](docs/REVISION_035.md)
 
-**Candidate 035** adds optional SKU, barcode, brand, category and attributes. Owners can open **Catálogo → Importar o exportar catálogo** for a sample, template, active catalog export, column mapping and atomic preview/confirmation. Use a single XLSX sheet or UTF-8 CSV, up to 3 MB, 5,000 data rows and 40 columns. Save codes as text. Prices use MXN and a decimal point. Blank optional cells retain existing values. IDs belong to the originating organization. Omit ID NURA for new rows and include SKU or barcode. Photos stay in NURA.
+**Release 035** adds optional SKU, barcode, brand, category and attributes. Owners can open **Catálogo → Importar o exportar catálogo** for a sample, template, active catalog export, column mapping and atomic preview/confirmation. Use a single XLSX sheet or UTF-8 CSV, up to 3 MB, 5,000 data rows and 40 columns. Save codes as text. Prices use MXN and a decimal point. Blank optional cells retain existing values. IDs belong to the originating organization. Omit ID NURA for new rows and include SKU or barcode. Photos stay in NURA.
 
 Stock is informational. Use Stock:Centro and Fecha:Centro for a branch or Fecha UTC for a shared observation date. The file updates specified locations only, with a maximum of 15 per organization. After 24 hours the UI asks staff to verify quantities. The Epos Now simulator uses fixtures only. It cannot read or change a real POS. The preference selector does not schedule synchronization.
 
@@ -223,7 +223,7 @@ $env:MIGRATION_DATABASE_URL = $env:DATABASE_URL
 
 Render builds with `pip install -r requirements.txt` and starts with
 `alembic upgrade head && python -m scripts.check_private_db && uvicorn main:app --host 0.0.0.0 --port 10000`.
-Render applies pending migrations and runs the private database check before FastAPI validates the schema at startup. After deployment, verify the commit in Render and check `GET /api/health` for HTTP 200. The expected Alembic revision is `034`. Merging into `main` triggers a deployment.
+Render applies pending migrations and runs the private database check before FastAPI validates the schema at startup. After deployment, verify the commit in Render and check `GET /api/health` for HTTP 200. The expected Alembic revision is `035`. Verify [release controls](docs/OPERATIONS.md) before merging.
 Use the current schema and startup command above when consulting the older [operations guide](docs/OPERATIONS.md) before changing a schema, region or access rule.
 
 ## Tests
