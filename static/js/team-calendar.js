@@ -53,6 +53,24 @@ window.TeamAgenda = (() => {
         let dur = previous?.duration_minutes || 30, service = previous?.service_name || '';
         let start = slot?.start ?? null, afternoon = (start??0)>=720;
         let data, seq=0, closed=false, ready, error=false, initial=true;
+        let services=null;
+        const suggestions=previous?'ag-move-services':'ag-create-services';
+        function showServices() {
+            const list = root.querySelector('datalist');
+            if (list) list.innerHTML=(services || []).map(name=>'<option value="'+esc(name)+'"></option>').join('');
+        }
+        async function loadServices() {
+            services=[];
+            if (!hasModule('COMMERCE')) return;
+            try {
+                const res=await fetch('/api/commerce/items?item_type=service&limit=100');
+                if (!active() || !res.ok) return;
+                const catalog=await res.json();
+                if (!active()) return;
+                services=(catalog.items || []).map(s=>s.name).filter(name=>name && name.length<=80);
+                showServices();
+            } catch { /* The service name can always be entered by hand. */ }
+        }
         const active = () => !closed && viewer===currentUser;
         const dayRow = () => data?.week?.[weekday(day)];
         const now = () => {
@@ -79,6 +97,7 @@ window.TeamAgenda = (() => {
             const query=new URLSearchParams({day});
             if (person?.id) query.set(person.contact_type+'_id',person.id);
             if (previous?.interaction_id) query.set('ignore_id',previous.interaction_id);
+            else if (previous?.contact_type==='lead') query.set('moving_reminder','true');
             root.setAttribute('aria-busy','true');
             if (data?.revision) submit.disabled=true;
             try {
@@ -98,6 +117,7 @@ window.TeamAgenda = (() => {
                 }
                 initial=false;
                 paint();
+                if (services===null) loadServices();
             } catch {
                 if (!active() || key!==seq) return;
                 error=submit.disabled=true;
@@ -162,7 +182,7 @@ window.TeamAgenda = (() => {
             const opts=range(15,135).map(n=>`<option value="${n}" ${dur===n?'selected':''}>${n} min</option>`).join('');
             root.innerHTML=`
                 <div class="ag-fields">
-                    <label>${tr('Servicio','Service')}<input data-service maxlength="80" placeholder="${tr('Ej. Consulta','E.g. Consultation')}" value="${esc(service)}"></label>
+                    <label>${tr('Servicio','Service')}<input data-service list="${suggestions}" maxlength="80" placeholder="${tr('Ej. Consulta','E.g. Consultation')}" value="${esc(service)}"><datalist id="${suggestions}"></datalist></label>
                     <label>${tr('Duración','Duration')}<select data-duration>${opts}</select></label>
                 </div>
                 <div class="ag-between"><b>${tr('¿Quién atiende?','Who will attend?')}</b>
@@ -175,6 +195,7 @@ window.TeamAgenda = (() => {
                     ${slots.some(t=>(t>=720)===!!i)?'':'disabled'}>${name}</button>`).join('')}</div></div>
                     <div class="ag-slots">${times}</div>`}
                 <div role="status" class="ag-note ${good?'ok':''}">${note}</div>`;
+            showServices();
         }
         root.oninput=e=>{if(e.target.matches('[data-service]')) service=e.target.value;};
         root.onchange=e=>{

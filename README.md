@@ -41,7 +41,7 @@ PLATFORM is an administrative context outside the assignable module catalog. FIN
 
 ### Agenda por integrante
 
-1. En **Perfil → Gestión de Equipo y Accesos**, crea una cuenta individual por integrante dentro del negocio. Define su rol según el acceso que necesita. Los permisos del rol siguen vigentes en toda la aplicación.
+1. En **Perfil y Equipo → Gestión de Equipo y Accesos**, crea una cuenta individual por integrante dentro del negocio. Define su rol según el acceso que necesita. Los permisos del rol siguen vigentes en toda la aplicación.
 2. En **Agenda → Horario y equipo**, el administrador selecciona quién atiende, los días abiertos, la apertura, el cierre y las pausas. Guarda para activar la agenda del equipo. Las horas sugeridas se pueden editar antes de guardar. Revisa la zona horaria. Los negocios sin configurar conservan su flujo previo.
 3. Selecciona una columna y una hora o pulsa **Agendar**. Busca un cliente existente o crea uno si tu rol lo permite. Elige servicio, duración de 15 a 120 minutos y responsable. La disponibilidad se calcula en la zona del negocio. La agenda continúa compartida entre el equipo con acceso a CORE.
 4. Una cita que termina justo al inicio de otra es válida. La agenda permite simultaneidad entre integrantes con clientes distintos. Una cita anterior sin responsable se reserva por 30 minutos para todos hasta que se asigne en **Reprogramar**. Cambiar horarios o excluir a un integrante conserva las citas pendientes, que deben revisarse.

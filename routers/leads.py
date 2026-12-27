@@ -504,6 +504,7 @@ def save_calendar_settings(payload: agenda.CalendarSettings, request: Request,
 @router.get("/api/leads/calendar/slots", dependencies=[Depends(require_core_module)])
 def calendar_slots(day: date, lead_id: int | None = Query(None, gt=0),
                    customer_id: int | None = Query(None, gt=0), ignore_id: int | None = Query(None, gt=0),
+                   moving_reminder: bool = False,
                    current_user: UserModel = Depends(calendar_reader), db: Session = Depends(get_db)):
     if not 2020 <= day.year <= 2100 or (lead_id and customer_id):
         raise HTTPException(422, "Revisa la fecha o el contacto.")
@@ -512,7 +513,8 @@ def calendar_slots(day: date, lead_id: int | None = Query(None, gt=0),
     if not row:
         return {"revision": 0}
     result = agenda.public_config(db, tenant, row)
-    result["blocks"] = agenda.blocked(db, tenant, day, lead_id, customer_id, ignore_id)
+    result["blocks"] = agenda.blocked(db, tenant, day, lead_id, customer_id, ignore_id,
+                                      moving_reminder=moving_reminder and not ignore_id)
     return result
 
 
@@ -1234,7 +1236,7 @@ def record_calendar_activity_disposition(
                 raise HTTPException(409, "Selecciona una actividad pendiente.")
         if outcome == "rescheduled" and resolved_type == "MEETING":
             booking = agenda.reserve(db, current_user.tenant_id, settings, new_sched_utc, payload,
-                                     lead, customer, previous)
+                                     lead, customer, previous, moving=True)
         elif payload.assigned_user_id or payload.duration_minutes or payload.service_name:
             raise HTTPException(422, "Solo puedes reasignar al reprogramar una cita.")
 

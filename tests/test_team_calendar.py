@@ -128,3 +128,39 @@ def test_activation_protects_existing_unassigned_visits(dq_env):
     result=c.post(API+"/disposition",json=payload,headers=h)
     assert result.status_code==200,result.text
     assert c.post(API,json=visit(dq_env["u_c"],"10:00","5511111134"),headers=h).status_code==201
+
+
+def test_customer_conflict_survives_conversion_and_keeps_the_creator(dq_env):
+    c,h,settings,second=setup(dq_env)
+    first=dq_env["u_c"]
+    assert c.post(SETTINGS,json=settings,headers=h).status_code==200
+    entry=c.post(API,json=visit(second,"10:15","5511111140"),headers=h).json()
+    lead=entry["lead_id"]
+    converted=c.post(f"/api/leads/{lead}/convert",json={},headers=h)
+    assert converted.status_code==200,converted.text
+    cid=converted.json()["customer"]["id"]
+    customer=dict(customer_id=cid, activity_type="MEETING", assigned_user_id=first,
+                  scheduled_at=DAY+"T10:00",duration_minutes=30)
+    assert c.post(API,headers=h,json=customer).status_code==409
+    slots=c.get(API+"/slots",params={"day":DAY,"customer_id":cid}).json()["blocks"]
+    assert any(b["client"] and b["provider"]==second for b in slots)
+    saved=c.post(API,headers=h,json=dict(customer,duration_minutes=15))
+    assert saved.status_code==201,saved.text
+    found=c.get(f"/api/directory/customer/{cid}").json()["activity"]
+    row=next(x for x in found if x["interaction_id"]==entry["interaction_id"])
+    assert row["author"]=="Owner Tenant C" and row["provider_name"]=="Equipo B"
+    assert row["duration_minutes"]==30 and row["service_name"]=="Consulta"
+
+
+def test_adopt_previous_lead_only_reminder_in_place(dq_env):
+    c,h,settings,second=setup(dq_env)
+    lead=c.post("/api/leads",headers=h,json=dict(first_name="Cliente",last_name="Anterior",
+        phone_primary="5511111160",next_follow_up_at=DAY+"T11:30",next_follow_up_type="MEETING"))
+    assert lead.status_code in (200,201),lead.text
+    key=lead.json()["id"]
+    assert c.post(SETTINGS,json=dict(settings,acknowledge=True),headers=h).status_code==200
+    assert c.post(API,json=visit(second,"11:15","5511111161"),headers=h).status_code==409
+    result=c.post(API+"/disposition",headers=h,json=dict(contact_type="lead",contact_id=key,
+        outcome="rescheduled",assigned_user_id=second,duration_minutes=30,next_action_at=DAY+"T11:30"))
+    assert result.status_code==200,result.text
+    assert c.post(API,json=visit(dq_env["u_c"],"11:30","5511111161"),headers=h).status_code==201

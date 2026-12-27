@@ -1,4 +1,5 @@
 """Team scheduling. Times in the API are local minutes from midnight. Stored visits are UTC."""
+from collections import Counter
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Annotated
 
@@ -60,7 +61,10 @@ def names(db, tenant, active=False, lock=False):
     users = users.order_by(UserModel.id)
     if lock:
         users = users.with_for_update(read=True)
-    return {uid: (name or "").strip() or f"Usuario {uid}" for uid, name in users}
+    labels = {uid: (name or "").strip() or f"Usuario {uid}" for uid, name in users}
+    counts = Counter(name.casefold() for name in labels.values())
+    return {uid: name if counts[name.casefold()] == 1 else f"{name} · #{uid}"
+            for uid, name in labels.items()}
 
 
 def public_config(db, tenant, settings, admin=False):
@@ -136,7 +140,8 @@ def change_settings(db, tenant, payload):
     return row, affected
 
 
-def blocked(db, tenant, day: date, lead_id=None, customer_id=None, ignore_id=None):
+def blocked(db, tenant, day: date, lead_id=None, customer_id=None, ignore_id=None,
+            *, moving_reminder=False):
     # Block complete quarter-hours at DST transitions and for non-aligned old visits.
     midnight = datetime.combine(day, time.min, tzinfo=get_crm_timezone())
     result = []
@@ -159,6 +164,10 @@ def blocked(db, tenant, day: date, lead_id=None, customer_id=None, ignore_id=Non
         same = bool((lead_id and lead == lead_id) or (customer_id and customer == customer_id))
         if key is not None and key == ignore_id and same:
             continue
+        # A legacy lead can have a sole reminder without an interaction.
+        # Only that lead's own reminder can be moved in place.
+        if key is None and moving_reminder and lead_id and lead == lead_id:
+            continue
         start = (stamp.date() - day).days*1440 + stamp.hour*60 + stamp.minute
         end = start + duration + int(bool(stamp.second or stamp.microsecond))
         if end > 0:
@@ -179,7 +188,7 @@ def describe(fields, people):
     return {**fields, "provider_name": people.get(fields["assigned_user_id"], "Sin asignar")}
 
 
-def reserve(db, tenant, settings, when, payload, lead=None, customer=None, previous=None):
+def reserve(db, tenant, settings, when, payload, lead=None, customer=None, previous=None, *, moving=False):
     """Called within the transaction holding acquire(). Never trust a browser's free slot."""
     original = assignment(previous)
     if not settings:
@@ -202,7 +211,8 @@ def reserve(db, tenant, settings, when, payload, lead=None, customer=None, previ
     if not fits(settings.week[at.weekday()], start, duration):
         raise HTTPException(422, "La cita debe caber completa dentro del horario y fuera de las pausas.")
     for slot in blocked(db, tenant, at.date(), lead.id if lead else None,
-                        customer.id if customer else None, previous.id if previous else None):
+                        customer.id if customer else None, previous.id if previous else None,
+                        moving_reminder=moving and previous is None):
         if slot["end"] <= start or slot["start"] >= start + duration:
             continue
         if slot.get("clock_change"):

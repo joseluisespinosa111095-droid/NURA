@@ -52,3 +52,45 @@ def test_provider_columns_and_duration_picker():
     request = out["posts"][0]
     assert request["customer_id"] == 17 and request["assigned_user_id"] == 2
     assert request["scheduled_at"] == "2032-05-10T10:00" and request["duration_minutes"] == 30
+
+
+def test_team_member_needs_a_role_and_explicit_calendar_selection():
+    out = _run_cdp_eval("""(async()=>{
+        const by = selector => document.querySelector(selector);
+        const wait = async fn => {
+            for(let i=0;i<100;i++){if(fn())return;await new Promise(r=>setTimeout(r,20));}
+            throw Error('Waiting for '+fn);
+        };
+        currentUser={id:1,role:'OWNER_ADMIN',enabled_modules:['CORE'],crm_timezone:'America/Tijuana'};
+        NuraI18n.currentLang='es';
+        const users=[{id:1,name:'Alpha'},{id:2,name:'Beta'},{id:3,name:'Reception'}];
+        const calls=[];
+        window.fetch=async(url,opts={})=>{
+            if(url==='/api/admin/users')return Response.json([]);
+            if(url==='/api/leads/calendar/settings'){
+                if(opts.method==='POST'){
+                    calls.push(JSON.parse(opts.body));
+                    return Response.json({revision:1});
+                }
+                return Response.json({revision:0,week:[],users,providers:[],timezone:'America/Tijuana'});
+            }
+            return Response.json({events:[]});
+        };
+        await openTeamModal();
+        const role=by('#new-member-role');
+        const explicit=role.required && role.value==='' && !role.checkValidity();
+        by('#team-booking-settings').click();
+        await wait(()=>by('.ag-settings [name=provider]'));
+        const checked=()=>Array.from(document.querySelectorAll('.ag-settings [name=provider]:checked'),n=>+n.value);
+        const before=checked();
+        by('.ag-settings [name=provider][value="2"]').click();
+        by('.ag-settings [data-index="0"] [data-pause]').click();
+        by('.ag-settings [type=submit]').click();
+        await wait(()=>calls.length===1 && !by('.ag-settings[open]'));
+        return {explicit,before,ids:calls[0].provider_ids,revision:calls[0].revision,
+            count:calls[0].week.length,break:calls[0].week[0].pause_start,
+            sunday:calls[0].week[6].open};
+    })()""", viewport_width=390)
+    assert out["explicit"] and out["before"]==[1] and out["ids"]==[1,2]
+    assert out["revision"]==0 and out["count"]==7 and not out["sunday"]
+    assert 540 < out["break"] < 1080

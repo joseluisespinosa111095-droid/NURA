@@ -71,7 +71,7 @@
 .ag-date input::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%}
 .ag-date button{font-size:23px;width:38px;border-radius:11px;background:var(--wash)}
 .ag-scrollboard{display:flex;overflow:auto;max-height:69dvh;border-radius:14px;border:1px solid var(--rule);margin-top:8px;isolation:isolate}
-.ag-col{display:grid;grid-template-rows:52px;grid-auto-rows:42px;flex:1 0 128px}
+.ag-col{display:grid;grid-template-rows:52px;grid-auto-rows:48px;flex:1 0 128px}
 .ag-col>b{display:flex;align-items:center;justify-content:center;text-align:center;font-size:13px;color:var(--accent);background:white;position:sticky;top:0;border-bottom:2px solid var(--stripe,var(--rule));z-index:1;overflow:auto;overflow-wrap:anywhere;padding:0 5px}
 .ag-col:not(.ag-axis){border-left:1px solid var(--rule)}
 .ag-col>span,.ag-col>button{border-bottom:1px solid #edf1f7}
@@ -95,6 +95,8 @@
  .ag-board>.ag-between:first-child{flex-wrap:wrap;gap:6px}
  .ag-board .ag-actions{gap:4px}
  .ag-board .ag-actions>button,.ag-board button.ag-primary{font-size:12px;padding:8px}
+ [id$="-calendar-root"] .ag-col .ag-visit span{font-size:11px}
+ [id$="-calendar-root"] .ag-axis span{font-size:11px}
  .ag-col{flex-basis:116px}
  .ag-axis{flex-basis:43px}
  .ag-settings{margin:auto 0 0;border-radius:22px 22px 0 0}

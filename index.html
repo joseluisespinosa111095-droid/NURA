@@ -4201,7 +4201,8 @@
                     <input type="text" id="new-member-name" required class="w-full fintech-input bg-white rounded-xl p-2.5 text-xs" placeholder="Full Name">
                     <input type="email" id="new-member-email" required class="w-full fintech-input bg-white rounded-xl p-2.5 text-xs" placeholder="Email Address">
                     <input type="password" id="new-member-password" required minlength="8" class="w-full fintech-input bg-white rounded-xl p-2.5 text-xs" placeholder="Password (min. 8 characters)">
-                    <select id="new-member-role" class="w-full fintech-input bg-white rounded-xl p-2.5 text-xs font-semibold">
+                    <select id="new-member-role" required aria-label="Rol / Role" class="w-full fintech-input bg-white rounded-xl p-2.5 text-xs font-semibold">
+                        <option value="" disabled selected>Selecciona el rol</option>
                         <option value="OWNER_ADMIN">OWNER_ADMIN (Full Owner Access)</option>
                         <option value="SALES_AGENT">SALES_AGENT (Salesperson / Vendedor)</option>
                         <option value="CREDIT_ADVISOR">CREDIT_ADVISOR (Credit Analyst)</option>
@@ -4210,6 +4211,9 @@
                     <div id="team-form-msg" class="hidden text-xs p-2 rounded-lg"></div>
                     <button type="submit" id="create-member-btn" class="w-full btn-primary py-2.5 rounded-xl text-xs">Create Account</button>
                 </form>
+                <button id="team-booking-settings" type="button" class="ag w-full p-3 rounded-xl bg-blue-50 text-left font-semibold text-blue-800">
+                    Horario y equipo · Elegir quién atiende citas
+                </button>
                 <div id="team-reset-link-box" class="hidden p-3.5 rounded-2xl bg-blue-50 border border-blue-200 text-xs space-y-2">
                     <div class="flex items-start justify-between gap-2">
                         <div>
@@ -5386,7 +5390,7 @@
     <script src="/static/js/05-dashboard-customers.js?v=360-20"></script>
     <script src="/static/js/06-leads.js?v=360-6"></script>
     <script src="/static/js/07-loans-payments.js?v=360-6"></script>
-    <script src="/static/js/08-team-assistant.js?v=20261215-mobile"></script>
+    <script src="/static/js/08-team-assistant.js?v=calendar1"></script>
     <script src="/static/js/09-extensions.js?v=035"></script>
     <script src="/static/js/09b-lending-extensions.js?v=20261128-uxd"></script>
     <script src="/static/js/10-broker.js?v=360-6"></script>
