@@ -36,6 +36,13 @@ class AuditDetailsTest(unittest.TestCase):
         self.assertEqual(audit_details({"path": path}), {"path": path})
         self.assertEqual(audit_details({"path": path + "?token=private"}), {})
 
+    def test_booking_links_survive_without_free_text_references(self):
+        stored = audit_details({"estate_id": 42, "reference": "VTA-000001/2"})
+        self.assertEqual(stored, {"estate_id": "42", "reference": "VTA-000001/2"})
+        self.assertEqual(read_audit_details(json.dumps(stored)), stored)
+        for bad in ("private", "VTA-000001/2?email=private", "VTA-000001/2 extra", "VTA-1/0"):
+            self.assertEqual(audit_details({"reference": bad, "estate_id": bad}), {})
+
     def test_bad_history_is_not_echoed(self):
         for raw in (None, "private", "[]", "null", "[1]", "[" * 2000, '{"email":"private"}'):
             self.assertIsNone(read_audit_details(raw))

@@ -73,6 +73,14 @@ def audit_details(details, limit=255, *, include_lender=False):
             snapshot = _module_snapshot(value, include_lender)
             if snapshot and len(snapshot) <= limit:
                 result[key] = snapshot
+        # Activation metrics distinguish property visits and installment bookings.
+        # Keep generated numeric identifiers, never a free-form bank reference.
+        elif key == "estate_id" and re.fullmatch(r"[1-9][0-9]{0,18}", str(value)):
+            if len(str(value)) <= limit:
+                result[key] = str(value)
+        elif key == "reference" and isinstance(value, str):
+            if len(value) <= limit and re.fullmatch(r"VTA-[0-9]{6,19}/[1-9][0-9]{0,2}", value):
+                result[key] = value
         elif key == "path" and isinstance(value, str):
             if re.fullmatch(r"/api/(?:[a-z][a-z0-9_-]*|[0-9]+)(?:/(?:[a-z][a-z0-9_-]*|[0-9]+))*", value):
                 result[key] = value[:limit]
