@@ -10,9 +10,9 @@ Ver [validación](HAPPY_PATHS.md), [operación](OPERATIONS.md) y [revisión téc
 
 | ID | Entrega | Prioridad | Estado | Depende de | Criterio de cierre |
 |---|---|---|---|---|---|
-| OPS-01 | Esperar pruebas antes de publicar | P0 | Activación externa pendiente | CI | Render inicia después del éxito de regression en el mismo commit de main. Verificar horas y versión. |
-| OPS-02 | Proteger main | P0 | Activación externa pendiente | CI | PR obligatorio, rama actualizada, regression obligatorio, sin borrado ni reemplazo forzado. |
-| OPS-03 | Monitorear capacidad y errores | P0 | Implementación en revisión | EV-E1 | Verificar muestra en Render, disco real, errores 5xx y recepción de avisos. |
+| OPS-01 | Esperar pruebas antes de publicar | P0 | Activado · validar primer despliegue | CI | Render inicia después del éxito de regression en el mismo commit de main. Verificar horas y versión. |
+| OPS-02 | Proteger main | P0 | [Activo y verificado](https://github.com/joseluisespinosa111095-droid/bank-assistant-api/settings/rules/30598049) | CI | PR obligatorio, rama actualizada, regression obligatorio, sin borrado ni reemplazo forzado. |
+| OPS-03 | Monitorear capacidad y errores | P0 | PR #35 · disco observado ≈9 % de 1 GB, 26 dic · validar avisos | EV-E1 | Verificar muestra en Render, disco real, errores 5xx y recepción de avisos. |
 | OPS-04 | Corregir recuento sin movimientos nuevos | P0 | Reproducido localmente | PIL-02 | Conservar corte original, motivo y autor al corregir de 100 a 0. Rechazar duplicado exacto. |
 | OPS-05 | Fecha local por negocio | P0 | Reproducido localmente | PIL-02 | Cobro a las 00:30 en Playa del Carmen coincide con corte, agenda y recibo locales. |
 | CAT-05 | Selección y búsqueda paginada | P0 | Reproducido localmente | CAT-01 | Distinguir homónimos por SKU en cotización y venta. Medir 5,000 artículos en el móvil piloto con meta de apertura menor a 2 s. |

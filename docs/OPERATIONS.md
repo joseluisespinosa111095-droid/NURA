@@ -11,7 +11,7 @@ Published baseline `7484149` (#34) · Alembic head `035`. See the [repository co
 
 ### External release controls
 
-The 26 December audit found main unprotected and auto-deploy set to On Commit. A repository change alone cannot activate these controls. Confirm live settings before marking them complete.
+The 26 December audit found main unprotected and auto-deploy set to On Commit. On 26 December 2026 [ruleset 30598049](https://github.com/joseluisespinosa111095-droid/bank-assistant-api/settings/rules/30598049) and After CI Checks Pass were enabled and verified through both APIs. Confirm live settings before marking them complete.
 
 1. In GitHub Settings → Rules → Rulesets, target main with an active branch ruleset. Require a pull request (zero approvals for the single maintainer) and the GitHub Actions check `regression` on an up-to-date branch. Block deletion and force pushes. Keep automatic bypass off. Preserve existing stricter rules.
 2. In Render → nura-crm-oregon → Settings → Auto-Deploy select [After CI Checks Pass](https://render.com/docs/deploys#configuring-auto-deploys). Keep the push trigger in ci.yml and regression unconditional. Render accepts skipped or neutral checks.
