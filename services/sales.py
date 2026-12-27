@@ -3,6 +3,8 @@ from calendar import monthrange
 from collections import defaultdict
 from datetime import date, datetime, timezone
 
+from sqlalchemy import text
+
 from core.utils import get_crm_timezone, next_tenant_sequence
 from models import (CommerceItemModel, CommerceSale, CommercePayment, CustomerModel, LeadModel,
                     CommerceQuoteModel, InteractionModel, FollowUpLogModel)
@@ -87,12 +89,26 @@ def list_sales(db, tenant, customer_id=None, sale_id=None):
     return result
 
 
-def add_payment(db, actor, sale, customer, data, previous):
+def lock_register(db, tenant, *, closing=False):
+    """Separate register snapshots from concurrent movements for one business.
+
+    PostgreSQL transaction locks release on commit/rollback. Payments can run
+    together, but a close must wait for all earlier movements before reading.
+    The two-int key uses a dedicated CASH namespace and the tenant ID.
+    """
+    if db.get_bind().dialect.name == "postgresql":
+        statement = ("SELECT pg_advisory_xact_lock(:scope, :tenant)" if closing else
+                     "SELECT pg_advisory_xact_lock_shared(:scope, :tenant)")
+        db.execute(text(statement), {"scope": 0x43415348, "tenant": tenant})
+
+
+def add_payment(db, actor, sale, customer, data, previous, *, received_at=None):
     tenant = actor.tenant_id
     number = f"REC-{next_tenant_sequence(db, tenant, 'commerce_payments'):06d}"
     payment = CommercePayment(tenant_id=tenant, sale_id=sale.id, actor_id=actor.id,
         number=number, request_key=str(data.key), amount=data.amount, balance=previous-data.amount,
-        method=data.method, customer_name=customer.full_legal_name if customer else "Público general", created_at=datetime.now(timezone.utc))
+        method=data.method, customer_name=customer.full_legal_name if customer else "Público general",
+        created_at=received_at or datetime.now(timezone.utc))
     db.add(payment)
     db.flush()
     record_audit_event(db, "COMMERCE_PAYMENT_RECORDED", "commerce_payment", "SUCCESS",
@@ -105,7 +121,8 @@ def register_sale(db, actor, quote_id, data):
     quote = get_record(db, CommerceQuoteModel, tenant, quote_id, lock=True)
     existing = db.query(CommerceSale).filter_by(tenant_id=tenant, quote_id=quote.id).first()
     if existing:
-        if (existing.deposit, existing.months, existing.first_due) == (data.amount, data.months, data.first_due):
+        if (existing.customer_id, existing.total, existing.deposit, existing.months, existing.first_due) == (
+                data.customer_id, data.expected_total, data.amount, data.months, data.first_due):
             if not data.amount or db.query(CommercePayment.id).filter_by(tenant_id=tenant, sale_id=existing.id,
                     request_key=str(data.key), method=data.method, balance=existing.total-existing.deposit).first():
                 return existing.id
@@ -161,6 +178,7 @@ def direct_sale(db, actor, _, data):
 
 def save_sale(db, actor, customer, data, total, lines, quote=None):
     tenant = actor.tenant_id
+    lock_register(db, tenant)
     if data.months == 0:
         if data.amount != total or data.first_due is not None:
             raise SaleError("El pago de contado debe cubrir el total.", 422)
@@ -174,7 +192,7 @@ def save_sale(db, actor, customer, data, total, lines, quote=None):
     db.add(sale)
     db.flush()
     if data.amount:
-        add_payment(db, actor, sale, customer, data, total)
+        add_payment(db, actor, sale, customer, data, total, received_at=sale.created_at)
     record_audit_event(db, "COMMERCE_SALE_REGISTERED", "commerce_sale", "SUCCESS", actor=actor,
         resource_id=sale.number, details={"quote":quote.quote_number if quote else None, "total_cents":total,
         "deposit_cents":sale.deposit, "months":sale.months}, commit=False)
@@ -194,6 +212,7 @@ def collect(db, actor, sale_id, data):
     balance = list_sales(db, tenant, sale_id=sale.id)[0]['balance']
     if balance != data.expected_balance or not 0 < data.amount <= balance:
         raise SaleError("Saldo distinto o abono excesivo. Actualiza la venta y revisa el importe.")
+    lock_register(db, tenant)
     add_payment(db, actor, sale, customer, data, balance)
     return sale.id
 

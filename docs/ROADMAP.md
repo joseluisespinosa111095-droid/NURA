@@ -25,8 +25,8 @@ EV-E2 mantiene abierta la conciliación de la copia restaurada. Repetir SEG-01 a
 
 | ID | Entrega | Prioridad | Estado | Depende de | Criterio de cierre |
 |---|---|---|---|---|---|
-| PIL-01 | Probar el recorrido dental completo | P0 | Por validar | PR33 | Dos citas vinculadas, asistencia en historial, venta y recibo por el importe correcto. Registrar tiempo y ayuda. |
-| PIL-02 | Validar abonos, caja y traspaso de roles | P0 | Parcial · ver revisión | PIL-01 | Saldo final cero. Recibos únicos. El vendedor no cobra y caja concilia la última versión del día. |
+| PIL-01 | Probar el recorrido dental completo | P0 | Ensayo local aprobado · falta uso real | PR33 | Dos citas vinculadas, asistencia en historial, venta y recibo por el importe correcto. Registrar tiempo y ayuda. |
+| PIL-02 | Validar abonos, caja y traspaso de roles | P0 | [Pruebas locales aprobadas](../tests/test_commerce_concurrency.py) · validar en piloto | PIL-01 | Saldo final cero. Recibos únicos. El vendedor no cobra y caja concilia la última versión del día. |
 | SEG-01 | Aislamiento entre negocios | P0 | [Pruebas locales aprobadas](HAPPY_PATHS.md#seg-01) · validar integraciones reales | PR36 | La segunda no accede a fotos, PDF, notas, conversaciones, importaciones ni cobros de la primera. Repetir por cada integración. |
 | UX-01 | Auditoría móvil y escritorio | P1 | Parcial | PIL-01 | Registrar tiempo, clics y errores de búsqueda, cotización, descarga PDF, impresión, venta y regreso al perfil. Resolver el primer obstáculo repetido. |
 | ONB-01 | Primer uso sin ayuda | P1 | Parcial | PIL-01 | Medir minutos al primer flujo útil y ayuda del fundador. Meta inicial ≤60 min. Probar inicio guiado de cinco minutos por separado. |

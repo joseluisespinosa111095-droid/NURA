@@ -40,6 +40,7 @@ unset MIGRATION_DATABASE_URL
 export DATABASE_URL=sqlite:///:memory:
 DATABASE_URL="$NURA_TEST_POSTGRES_URL" python -m alembic upgrade head
 python -m pytest -q tests/test_stage3_loans.py::test_06_postgres_triggers_and_concurrency
+python -m pytest -q tests/test_commerce_concurrency.py
 bash scripts/restore_drill.sh
 ```
 
