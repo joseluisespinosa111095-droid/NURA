@@ -10,11 +10,11 @@ Ver [validación](HAPPY_PATHS.md), [operación](OPERATIONS.md) y [revisión téc
 
 | ID | Entrega | Prioridad | Estado | Depende de | Criterio de cierre |
 |---|---|---|---|---|---|
-| OPS-01 | Esperar pruebas antes de publicar | P0 | Activado · validar primer despliegue | CI | Render inicia después del éxito de regression en el mismo commit de main. Verificar horas y versión. |
+| OPS-01 | Esperar pruebas antes de publicar | P0 | [Verificado en #35](https://github.com/joseluisespinosa111095-droid/bank-assistant-api/actions/runs/52042892173) · CI 02:18:24 UTC, inicio 02:18:27 UTC | CI | Render inicia después del éxito de regression en el mismo commit de main. Verificar horas y versión. |
 | OPS-02 | Proteger main | P0 | [Activo y verificado](https://github.com/joseluisespinosa111095-droid/bank-assistant-api/settings/rules/30598049) | CI | PR obligatorio, rama actualizada, regression obligatorio, sin borrado ni reemplazo forzado. |
-| OPS-03 | Monitorear capacidad y errores | P0 | PR #35 · disco observado ≈9 % de 1 GB, 26 dic · validar avisos | EV-E1 | Verificar muestra en Render, disco real, errores 5xx y recepción de avisos. |
-| OPS-04 | Corregir recuento sin movimientos nuevos | P0 | Reproducido localmente | PIL-02 | Conservar corte original, motivo y autor al corregir de 100 a 0. Rechazar duplicado exacto. |
-| OPS-05 | Fecha local por negocio | P0 | Reproducido localmente | PIL-02 | Cobro a las 00:30 en Playa del Carmen coincide con corte, agenda y recibo locales. |
+| OPS-03 | Monitorear capacidad y errores | P0 | Activo #35 · disco ≈9 % de 1 GB, base 14.46 MB · validar recepción | EV-E1 | Verificar muestra en Render, disco real, errores 5xx y recepción de avisos. |
+| OPS-04 | Corregir recuento sin movimientos nuevos | P0 | [Implementado · validar piloto](../tests/test_business_day.py) | PIL-02 | Conservar corte original, motivo y autor al corregir de 100 a 0. Rechazar duplicado exacto. |
+| OPS-05 | Fecha local por negocio | P0 | [Implementado · validar piloto](../tests/test_business_day.py) | PIL-02 | Cobro a las 00:30 en Playa del Carmen coincide con corte, agenda y recibo locales. |
 | CAT-05 | Selección y búsqueda paginada | P0 | Reproducido localmente | CAT-01 | Distinguir homónimos por SKU en cotización y venta. Medir 5,000 artículos en el móvil piloto con meta de apertura menor a 2 s. |
 | CAT-06 | Exportación reutilizable | P1 | Reproducido localmente | CAT-04 | Reimportar exportación extensa de 15 sucursales y resolver el límite de 5,001 activos sin perder filas. |
 | OPS-06 | Rendimiento y adopción | P1 | Pendiente | EV-E1 | Medir Tu Día con 50,000 eventos, paginar adopción y distinguir importaciones de actividad comercial. |
@@ -82,7 +82,7 @@ Mantener abiertos EV-E2 para restauración aislada y SEG-01 para permisos. Valid
 | ID | Entrega | Prioridad | Estado | Depende de | Criterio de cierre |
 |---|---|---|---|---|---|
 | EV-E1 | Infraestructura actual y capacidad | P0 | Parcial · ver revisión | A2 | Evidencia vigente de conexiones, red privada, límites, latencia y alertas. Separar la prueba histórica del estado actual. |
-| EV-E2 | Recuperación y bases anteriores | P0 | Por validar | EV-E1 | Registrar ventana recuperable y ensayo aislado con tiempos y responsable. La prueba de CI con datos sintéticos no demuestra el respaldo real. |
+| EV-E2 | Recuperación y bases anteriores | P0 | [Restauración verificada · falta conciliación SQL](OPERATIONS.md#recovery) | EV-E1 | Registrar ventana recuperable y ensayo aislado con tiempos y responsable. La prueba de CI con datos sintéticos no demuestra el respaldo real. |
 | E3-03 | Retención de registros y alertas | P1 | Parcial · ver revisión | EV-E1 | Documentar qué se conserva, durante cuánto y quién atiende. Verificar que no se exponen secretos ni datos de clientes. |
 | T2-REV | Revisar brechas de auditoría antiguas | P1 | Parcial · ver revisión | T2 | Relacionar cada código con evidencia, sustitución o pendiente. Registrar decisión sobre almacenamiento inmutable externo. |
 | T3-P4 | Política de conservación por tipo de dato | P1 | Decisión | E3-03, EV-E4 | Política aprobada con revisión especializada, plazos y excepciones. No ejecutar borrados a partir de borradores. |

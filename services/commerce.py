@@ -17,7 +17,7 @@ from core.config import (
     VALID_COMMERCE_ITEM_TYPES,
     VALID_COMMERCE_QUOTE_STATUSES,
 )
-from core.utils import generate_next_quote_number, get_crm_timezone
+from core.utils import generate_next_quote_number, get_crm_timezone, crm_wall_time_utc
 from models import (
     CommerceItemModel,
     CommerceQuoteItemModel,
@@ -88,7 +88,7 @@ def _parse_iso_datetime_utc(raw_value: Optional[str]) -> Optional[datetime]:
             s = s[:-1] + "+00:00"
         dt = datetime.fromisoformat(s)
         if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=get_crm_timezone())
+            return crm_wall_time_utc(dt)
         return dt.astimezone(timezone.utc)
     except Exception as exc:
         raise CommerceValidationError(f"Invalid datetime format for next_action_at: {raw_value}") from exc

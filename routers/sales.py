@@ -3,11 +3,11 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel, ConfigDict, Field, AwareDatetime
+from pydantic import BaseModel, ConfigDict, Field, AwareDatetime, NaiveDatetime, model_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from core.utils import get_crm_timezone
+from core.utils import get_crm_timezone, crm_wall_time_utc
 from dependencies.auth import require_module, require_roles, verify_csrf
 from dependencies.db import get_db
 from models import CommercePayment, CommerceSale, CommerceQuoteModel, CustomerModel, InteractionModel, UserModel
@@ -58,7 +58,14 @@ class Abono(PaymentInput):
 
 
 class Appointment(BaseModel):
-    at: AwareDatetime
+    at: AwareDatetime | None = None
+    local_at: NaiveDatetime | None = None
+
+    @model_validator(mode="after")
+    def one_timestamp(self):
+        if (self.at is None) == (self.local_at is None):
+            raise ValueError("Provide one appointment time")
+        return self
 
 
 def write(db, user, operation, row_id, payload):
@@ -147,7 +154,10 @@ def appointment(sale_id: int, number: int, data: Appointment,
         raise HTTPException(409, "Ya tiene cita. Puedes reprogramarla desde Agenda.")
     if not row['pending']:
         raise HTTPException(409, "La mensualidad ya está cubierta.")
-    when = data.at.astimezone(timezone.utc)
+    try:
+        when = crm_wall_time_utc(data.local_at) if data.local_at is not None else data.at.astimezone(timezone.utc)
+    except ValueError:
+        raise HTTPException(422, "Hora ambigua o inexistente en la zona del negocio.") from None
     if when <= datetime.now(timezone.utc):
         raise HTTPException(422, "Elige una fecha y hora futuras.")
     _check_calendar_slot(db, tenant, when, customer=customer, warn=True)
@@ -197,6 +207,7 @@ class CashCount(BaseModel):
     revision: int = Field(ge=0, strict=True)
     counted: int = Field(ge=0, le=999999999999, strict=True)
     expected: dict[str, int]
+    correction_reason: Literal["conteo", "captura", "fondo"] | None = None
 
 
 @router.get("/cash-close")

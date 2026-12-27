@@ -299,14 +299,16 @@ def platform_create_tenant(
         # Assign validated modules (CORE first so dependencies are satisfied in order)
         ordered_modules = [CORE_MODULE_CODE] + [m for m in validated_modules if m != CORE_MODULE_CODE]
         for mod_code in ordered_modules:
-            is_lending = mod_code == LENDING_MODULE_CODE
+            config = lending_config if mod_code == LENDING_MODULE_CODE else None
+            if mod_code == CORE_MODULE_CODE and payload.crm_timezone is not None:
+                config = {"crm_timezone": payload.crm_timezone}
             set_tenant_module_state(
                 db,
                 new_tenant.id,
                 mod_code,
                 is_enabled=True,
-                config_json=lending_config if (is_lending and lending_config is not None) else None,
-                update_config=bool(is_lending and lending_config is not None),
+                config_json=config,
+                update_config=config is not None,
                 updated_by_user_id=superadmin.id,
                 tenant_slug=new_tenant.slug,
             )
@@ -337,6 +339,7 @@ def platform_create_tenant(
             details={
                 "slug": new_tenant.slug,
                 "owner_user_id": owner_user.id,
+                **({"crm_timezone": payload.crm_timezone} if payload.crm_timezone else {}),
                 "enabled_modules": ",".join(validated_modules),
             },
             commit=False,
@@ -481,7 +484,12 @@ def platform_update_tenant_modules(
             )
 
         before_detail = get_tenant_modules_detail(db, tenant.id, tenant_slug=tenant.slug)
+        def core_zone(detail):
+            return next(((m["config_json"] or {}).get("crm_timezone")
+                         for m in detail["modules"] if m["module_code"] == CORE_MODULE_CODE), None)
+
         before_snapshot = {
+            **({"crm_timezone": core_zone(before_detail)} if core_zone(before_detail) else {}),
             "enabled_modules": before_detail["enabled_modules"],
             "lending_entity_name": before_detail["lending_entity_name"],
         }
@@ -552,6 +560,7 @@ def platform_update_tenant_modules(
 
         after_detail = get_tenant_modules_detail(db, tenant.id, tenant_slug=tenant.slug)
         after_snapshot = {
+            **({"crm_timezone": core_zone(after_detail)} if core_zone(after_detail) else {}),
             "enabled_modules": after_detail["enabled_modules"],
             "lending_entity_name": after_detail["lending_entity_name"],
         }

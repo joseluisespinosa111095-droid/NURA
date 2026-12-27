@@ -95,21 +95,11 @@
     }
 
     function _localDateTimeFromOffsetDays(days, fixedHour = null) {
-        const d = new Date();
-        d.setDate(d.getDate() + Number(days));
-        if (fixedHour !== null) {
-            d.setHours(fixedHour, 0, 0, 0);
-        }
-        const pad = n => String(n).padStart(2, '0');
-        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+        return crmLocalInput(new Date(), days, fixedHour);
     }
 
     function _isoToLocalInputValue(isoStr) {
-        if (!isoStr) return '';
-        const d = new Date(isoStr);
-        if (Number.isNaN(d.getTime())) return '';
-        const pad = n => String(n).padStart(2, '0');
-        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+        return isoStr && Number.isFinite(Date.parse(isoStr)) ? crmLocalInput(new Date(isoStr)) : '';
     }
 
     function _normalizeWhatsAppPhone(rawPhone) {
@@ -1432,7 +1422,7 @@
 
         const payload = {
             status: 'quoted',
-            next_action_at: new Date(nextActionAt).toISOString(),
+            next_action_at: nextActionAt,
             notes: notes || null,
             valid_until: cq('valid').value || null,
             customer_terms: cq('terms').value.trim() || null,
@@ -1564,7 +1554,7 @@
         };
         const payload = {};
         if (changed('cs-status')) payload.status = status;
-        if (isOpen && changed('cs-next-action-at')) payload.next_action_at = new Date(nextAt).toISOString();
+        if (isOpen && changed('cs-next-action-at')) payload.next_action_at = nextAt;
         if (changed('cs-notes')) payload.notes = notes || null;
         if (changed('cs-valid')) payload.valid_until = document.getElementById('cs-valid').value || null;
         if (changed('cs-terms')) payload.customer_terms = document.getElementById('cs-terms').value.trim() || null;

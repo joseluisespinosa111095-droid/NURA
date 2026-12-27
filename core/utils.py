@@ -4,14 +4,32 @@ import json
 import os
 import re
 from typing import Optional
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from contextvars import ContextVar
 
 from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 
+# Request-local only. FastAPI propagates this context to synchronous route workers.
+request_zone: ContextVar[ZoneInfo | None] = ContextVar("request_zone", default=None)
+
+
+def business_zone(name: str) -> ZoneInfo:
+    if not isinstance(name, str) or len(name) > 64 or not re.fullmatch(
+            r"(?:UTC|(?:America|Europe|Asia|Africa|Australia|Atlantic|Pacific|Indian|Antarctica|Arctic|Etc)/[A-Za-z0-9_+/-]+)", name):
+        raise ValueError("Invalid business time zone")
+    try:
+        return ZoneInfo(name)
+    except (ValueError, ZoneInfoNotFoundError) as exc:
+        raise ValueError("Unknown business time zone") from exc
+
+
 def get_crm_timezone():
+    zone = request_zone.get()
+    if zone is not None:
+        return zone
     tz_name = os.getenv("CRM_TIMEZONE", "America/Los_Angeles")
     try:
         return ZoneInfo(tz_name)
@@ -51,8 +69,13 @@ def parse_optional_datetime_utc(raw_value: Optional[str]) -> Optional[datetime]:
             s = s[:-1] + "+00:00"
         dt = datetime.fromisoformat(s)
         if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=get_crm_timezone())
+            try:
+                return crm_wall_time_utc(dt)
+            except ValueError:
+                raise HTTPException(422, "Horario ambiguo o inexistente por cambio de hora. Elige otra hora.") from None
         return dt.astimezone(timezone.utc)
+    except HTTPException:
+        raise
     except Exception:
         raise HTTPException(status_code=422, detail=f"Invalid datetime format: {raw_value}")
 

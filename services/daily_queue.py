@@ -20,7 +20,7 @@ from core.config import (
     VALID_FOLLOW_UP_CHANNELS,
     VALID_LEAD_STAGES,
 )
-from core.utils import get_crm_timezone, get_local_day_bounds_utc
+from core.utils import get_crm_timezone, get_local_day_bounds_utc, crm_wall_time_utc
 from models import (
     BrokerCaseModel,
     CustomerModel,
@@ -123,7 +123,7 @@ def _parse_iso_datetime_utc(raw_value: Optional[str]) -> Optional[datetime]:
             s = s[:-1] + "+00:00"
         dt = datetime.fromisoformat(s)
         if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=get_crm_timezone())
+            return crm_wall_time_utc(dt)
         return dt.astimezone(timezone.utc)
     except Exception as exc:
         raise DailyQueueValidationError(f"Invalid next_action_at datetime format: {raw_value}") from exc

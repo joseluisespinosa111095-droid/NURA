@@ -1,6 +1,6 @@
 # NURA · Dos recorridos de aceptación para el piloto
 
-Base publicada 034 · candidato [035](../README.md) · 26 de diciembre de 2026. **La validación manual está pendiente.** La guía de inicio mide configuración y primeros registros. La aceptación exige comprobar el resultado y volver a encontrarlo al recargar.
+Base publicada [035](../README.md) · 26 de diciembre de 2026. **La validación manual está pendiente.** La guía de inicio mide configuración y primeros registros. La aceptación exige comprobar el resultado y volver a encontrarlo al recargar.
 
 ## Preparación
 
@@ -118,3 +118,12 @@ Registrar por prueba la fecha, versión, rol, dispositivo, folios ficticios, res
 4. En 035 descargar el ejemplo de Catálogo. Revisar sin confirmar y recargar. No debe haber altas. Repetir y confirmar en un negocio vacío. Ver dos artículos, códigos intactos, una sucursal sin existencias y otra con cuatro unidades. El servicio no muestra stock.
 5. Exportar e importar sin cambios. Exigir cero altas. Cambiar precio, repetir un SKU y comprobar el error por fila. Corregir y volver a revisar. Modificar el artículo desde otra sesión y comprobar que la confirmación anterior se rechaza.
 6. Verificar que el simulador solo muestre una muestra ficticia, cambiar a Manual y comprobar que el otro negocio mantiene su preferencia. El vendedor no puede aplicar archivos.
+
+## Recuento y hora local · OPS-04 y OPS-05
+
+Usar dos negocios de prueba sin movimientos anteriores. En Plataforma, asignar America/Cancun a uno y America/Los_Angeles al otro. Recargar la sesión del equipo con cuentas de caja separadas.
+
+1. Contar $100 por error en un día sin movimientos. Abrir de nuevo Ventas → Corte de caja → Corregir efectivo contado. Elegir Error de captura y guardar $0.
+2. Comprobar dos versiones en Historial, con el mismo total esperado. Solo la última determina la diferencia vigente. Repetirla y confirmar el rechazo. Un vendedor sin permiso de caja no debe acceder.
+3. En el laboratorio, simular un pago de $1,450 MXN a las 05:30 UTC del 26 de diciembre. En Cancún corresponden las 00:30 del 26. En Los Ángeles son las 21:30 del 25. Comprobar recibo, corte y agenda con un teléfono configurado en otra región. No cambiar el reloj de producción.
+4. Verificar la hora local de una cita desde mensualidades y una cotización. En Los Ángeles probar una hora inexistente y una repetida durante el cambio de horario.

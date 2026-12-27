@@ -73,11 +73,23 @@
                 .replace(/'/g, '&#39;');
         }
 
+        // Wall-clock input in the business zone. Arithmetic uses calendar days, even over DST.
+        function crmLocalInput(instant = new Date(), days = 0, fixedHour = null) {
+            const fmt = new Intl.DateTimeFormat('en-CA', {
+                timeZone:currentUser?.crm_timezone || undefined, year:'numeric', month:'2-digit',
+                day:'2-digit', hour:'2-digit', minute:'2-digit', hourCycle:'h23'
+            });
+            const parts = Object.fromEntries(fmt.formatToParts(instant).map(p => [p.type,p.value]));
+            const shifted = new Date(Date.UTC(+parts.year,+parts.month-1,+parts.day+Number(days)));
+            const clock = fixedHour === null ? parts.hour+':'+parts.minute : String(fixedHour).padStart(2,'0')+':00';
+            return shifted.toISOString().slice(0,10)+'T'+clock;
+        }
+
         function formatDateTimeShort(isoStr) {
             if (!isoStr) return '—';
             try {
                 const d = new Date(isoStr);
-                return d.toLocaleString(NuraI18n.getLocale(), { month: 'short', day: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+                return d.toLocaleString(NuraI18n.getLocale(), { timeZone:currentUser?.crm_timezone || undefined, month: 'short', day: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
             } catch (e) {
                 return isoStr;
             }

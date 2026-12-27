@@ -1101,6 +1101,31 @@
             }
         }
 
+        function businessZoneField(prefix, value = '') {
+            const list = document.getElementById(prefix + '-modules-list');
+            if (!list) return;
+            const id = prefix + '-zone';
+            let select = document.getElementById(id);
+            if (!select) {
+                const label = document.createElement('label');
+                label.className = 'block text-xs font-semibold text-slate-700 my-3';
+                label.textContent = 'Zona horaria del negocio';
+                select = document.createElement('select');
+                select.className = 'w-full fintech-input bg-white rounded-xl px-3 py-2 mt-1 text-xs';
+                select.id = id;
+                label.append(select);
+                list.before(label);
+            }
+            select.replaceChildren(new Option('Heredar horario del servicio', ''));
+            const zones = new Set(['America/Cancun','America/Mexico_City','America/Tijuana',
+                'America/Los_Angeles','America/Hermosillo','America/Monterrey','UTC',
+                ...(Intl.supportedValuesOf?.('timeZone') || [])]);
+            if (value) zones.add(value);
+            for (const zone of zones) select.add(new Option(zone, zone));
+            select.value = value;
+            select.dataset.initial = value;
+        }
+
         async function openPlatformCreateOrgModal() {
             if (!isPlatformSuperadmin(currentUser)) return;
             const form = document.getElementById('platform-create-org-form');
@@ -1121,6 +1146,7 @@
             const lenderInput = document.getElementById('plat-create-lending-entity-name');
             if (lenderInput) lenderInput.value = '';
             document.getElementById('plat-create-lending-config-box')?.classList.add('hidden');
+            businessZoneField('plat-create');
             document.getElementById('act-package').value = '';
             const listEl = document.getElementById('plat-create-modules-list');
             if (listEl) listEl.innerHTML = '<p class="text-[11px] text-slate-400 py-2">Loading module catalog...</p>';
@@ -1214,6 +1240,8 @@
                     owner_full_name: ownerFullNameRaw || null,
                     modules: selectedModules
                 };
+                const zone = document.getElementById('plat-create-zone')?.value;
+                if (zone) payload.crm_timezone = zone;
                 if (hasLendingSelected && lendingEntityRaw) {
                     payload.lending_entity_name = lendingEntityRaw;
                 }
@@ -1320,6 +1348,8 @@
                     modSection.classList.add('hidden');
                 } else {
                     modSection.classList.remove('hidden');
+                    const core = detail.modules?.find(m => m.module_code === 'CORE');
+                    businessZoneField('plat-detail', core?.config_json?.crm_timezone || '');
                     const enabledSet = new Set(Array.isArray(detail.enabled_modules) ? detail.enabled_modules : ['CORE']);
                     renderPlatformModuleCheckboxes('plat-detail-modules-list', 'plat-detail', enabledSet, 'togglePlatformDetailLenderField');
 
@@ -1496,6 +1526,13 @@
             if (errBox) errBox.classList.add('hidden');
 
             const moduleUpdates = [];
+            const zone = document.getElementById('plat-detail-zone');
+            if (zone && zone.value !== zone.dataset.initial) {
+                if (!confirm('Cambiar la zona modifica la hora visible de citas y los límites del día. Hazlo fuera de operación. Los cortes guardados se conservan. Pide al equipo recargar NURA.')) return;
+                const core = platformSelectedTenant.modules?.find(m => m.module_code === 'CORE');
+                moduleUpdates.push({module_code:'CORE', is_enabled:true,
+                    config_json:{...core?.config_json, crm_timezone:zone.value || null}});
+            }
             document.querySelectorAll('#plat-detail-modules-list input[type="checkbox"][data-assignable="true"]').forEach(cb => {
                 const code = cb.getAttribute('data-module-code');
                 if (!code || code === 'CORE') return;
