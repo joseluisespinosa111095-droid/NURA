@@ -738,3 +738,22 @@
     #dq-ranked .dq-actions {flex-wrap:wrap}
     #dq-ranked .dq-actions button {white-space:normal;overflow-wrap:anywhere}
 }
+
+/* Bounded catalog results in the workspace, quotes and direct sales. */
+.catalog-pages, .catalog-picker > div {display:flex;align-items:center;gap:8px}
+.catalog-pages {flex-wrap:wrap;min-height:32px;color:#475569;font-size:14px}
+.catalog-pages span {margin-right:auto}
+.catalog-picker [hidden], .catalog-pages [hidden] {display:none!important}
+.catalog-picker input {min-width:0;flex:1;padding:10px;border-radius:10px;font-size:16px}
+.catalog-pages button, .catalog-picker button {min-height:44px;font-size:14px;font-weight:600;color:#075eac;padding:8px 12px;border-radius:10px;background:#eff6ff}
+.catalog-picker > div > button {white-space:nowrap}
+.catalog-picker section {padding-top:6px}
+.catalog-options {max-height:min(35vh,280px);overflow:auto;overscroll-behavior:contain;margin-top:6px;font-size:14px}
+.catalog-options button, #sales-dialog .catalog-options button {display:grid;width:100%;text-align:left;background:white;border:0;border-bottom:1px solid #e2e8f0;border-radius:0;color:#172b46;overflow-wrap:anywhere;gap:3px}
+.catalog-options span {color:#475569;font-weight:400;font-size:13px}
+.catalog-options button:hover, #sales-dialog .catalog-options button:hover {background:#eff6ff}
+#cc-bottom {justify-content:center;margin-top:14px}
+#cc-bottom[hidden] {display:none}
+.catalog-options button, #sales-dialog .catalog-options button {grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.catalog-options button span:first-of-type {grid-column:1}
+.catalog-options button span:last-child {grid-area:1 / 2 / 3 / 3;color:#075eac;font-weight:600}
