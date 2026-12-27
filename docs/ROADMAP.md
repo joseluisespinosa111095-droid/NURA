@@ -19,7 +19,7 @@ Ver [validación](HAPPY_PATHS.md), [operación](OPERATIONS.md) y [revisión téc
 | CAT-06 | Exportación reutilizable | P1 | Reproducido localmente | CAT-04 | Reimportar exportación extensa de 15 sucursales y resolver el límite de 5,001 activos sin perder filas. |
 | OPS-06 | Rendimiento y adopción | P1 | Pendiente | EV-E1 | Medir Tu Día con 50,000 eventos, paginar adopción y distinguir importaciones de actividad comercial. |
 
-Mantener abiertos EV-E2 para restauración aislada y SEG-01 para permisos. Validar conflictos de existencias con la misma fecha en INV-01.
+EV-E2 mantiene abierta la conciliación de la copia restaurada. Repetir SEG-01 al activar cada integración. Validar conflictos de existencias con la misma fecha en INV-01.
 
 ## A · Validación del CRM
 
@@ -27,7 +27,7 @@ Mantener abiertos EV-E2 para restauración aislada y SEG-01 para permisos. Valid
 |---|---|---|---|---|---|
 | PIL-01 | Probar el recorrido dental completo | P0 | Por validar | PR33 | Dos citas vinculadas, asistencia en historial, venta y recibo por el importe correcto. Registrar tiempo y ayuda. |
 | PIL-02 | Validar abonos, caja y traspaso de roles | P0 | Parcial · ver revisión | PIL-01 | Saldo final cero. Recibos únicos. El vendedor no cobra y caja concilia la última versión del día. |
-| SEG-01 | Aislamiento entre negocios | P0 | Parcial · ver revisión | PR33 | La segunda no accede a fotos, PDF, notas, conversaciones, importaciones ni cobros de la primera. Repetir por cada integración. |
+| SEG-01 | Aislamiento entre negocios | P0 | [Pruebas locales aprobadas](HAPPY_PATHS.md#seg-01) · validar integraciones reales | PR36 | La segunda no accede a fotos, PDF, notas, conversaciones, importaciones ni cobros de la primera. Repetir por cada integración. |
 | UX-01 | Auditoría móvil y escritorio | P1 | Parcial | PIL-01 | Registrar tiempo, clics y errores de búsqueda, cotización, descarga PDF, impresión, venta y regreso al perfil. Resolver el primer obstáculo repetido. |
 | ONB-01 | Primer uso sin ayuda | P1 | Parcial | PIL-01 | Medir minutos al primer flujo útil y ayuda del fundador. Meta inicial ≤60 min. Probar inicio guiado de cinco minutos por separado. |
 | ONB-02 | Plantillas de alta por industria | P2 | Propuesto | ONB-01 | El usuario elige ejemplos, los reconoce como ficticios y puede retirarlos sin alterar registros reales. |

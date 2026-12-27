@@ -127,3 +127,20 @@ Usar dos negocios de prueba sin movimientos anteriores. En Plataforma, asignar A
 2. Comprobar dos versiones en Historial, con el mismo total esperado. Solo la última determina la diferencia vigente. Repetirla y confirmar el rechazo. Un vendedor sin permiso de caja no debe acceder.
 3. En el laboratorio, simular un pago de $1,450 MXN a las 05:30 UTC del 26 de diciembre. En Cancún corresponden las 00:30 del 26. En Los Ángeles son las 21:30 del 25. Comprobar recibo, corte y agenda con un teléfono configurado en otra región. No cambiar el reloj de producción.
 4. Verificar la hora local de una cita desde mensualidades y una cotización. En Los Ángeles probar una hora inexistente y una repetida durante el cambio de horario.
+
+## SEG-01
+
+El 26 de diciembre de 2026 se ejecutaron 39 casos dirigidos con datos sintéticos sobre la versión del PR 36, incluidos tres casos nuevos de [permisos comerciales](../tests/test_commerce_permissions.py). La prueba de proveedores externos sigue pendiente.
+
+| Operación dentro del negocio | Dueño | Crédito | Operaciones | Ventas |
+|---|---|---|---|---|
+| Consultar recibos comerciales | Sí | Sí | Sí | Sí |
+| Cobrar, guardar o corregir corte | Sí | Sí | Sí | No |
+| Exportar el catálogo | Sí | No | No | No |
+
+La matriz describe los permisos actuales con COMMERCE activo. Antes del piloto, el dueño debe decidir si Ventas necesita consultar recibos y si Crédito debe poder corregir caja. Las pruebas mantienen las reglas actuales.
+
+1. En dos negocios de prueba con el mismo folio registrar una venta en efectivo y otra con tarjeta. Confirmar que cada total aparece solo en su negocio. Revisar [recibos y PDF](../tests/test_commerce_sales.py), [notas y ficha](../tests/test_directory.py) y [cortes](../tests/test_recovery_and_close.py).
+2. Con cuentas distintas, verificar que Operaciones registra el corte, el dueño lo corrige y Crédito ve ambas versiones. Verificar actor y motivo. Cambiar el rol de prueba, desactivar COMMERCE y reactivarlo. Revisar permisos al siguiente acceso e historial intacto.
+3. Repetir con [documentos](../tests/test_r2a_kyc_documents.py), [fotos](../tests/test_commerce_delivery1.py), [archivos y stock](../tests/test_catalog_files.py), [Inbox](../tests/test_inbox.py) y [conversaciones del asistente](../tests/test_r2a_assistant_http.py).
+4. Para cada integración real usar dos organizaciones de prueba independientes. Verificar la asignación de cuenta, origen, destinatario y estado. Registrar versión, fecha y resultado sin credenciales ni mensajes de clientes. El simulador de Epos Now y las pruebas locales de WhatsApp no cubren la entrega real.
