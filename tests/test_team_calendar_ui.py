@@ -35,6 +35,13 @@ def test_provider_columns_and_duration_picker():
         const blocked=by('#csf-submit-btn').disabled && pick('.ag-note').textContent.includes('10:15');
         await handleCalendarScheduleSubmit();
         if(posts.length)throw Error('Clash submitted');
+        // Changing the theme mid-booking must preserve the selection and conflict.
+        by('#app-sidebar .nura-theme-switch').click();
+        const slotStyle = t=>getComputedStyle(pick('.ag-slots [data-time="'+t+'"]'));
+        const night=by('#csf-submit-btn').disabled &&
+            pick('[data-person="1"]').getAttribute('aria-pressed')==='true' &&
+            slotStyle(600).backgroundColor !== slotStyle(615).backgroundColor &&
+            slotStyle(615).textDecorationLine.includes('line-through');
         pick('[data-person="2"]').click();
         const fits=!by('#csf-submit-btn').disabled && pick('.ag-note').textContent.includes('10:30');
         const short=pick('.ag-slots [data-time="615"]').textContent.includes('Solo 15 min');
@@ -44,10 +51,10 @@ def test_provider_columns_and_duration_picker():
         const again=pick('[data-duration]');
         again.value='30';again.dispatchEvent(new Event('change',{bubbles:true}));
         await handleCalendarScheduleSubmit();
-        return {columns,blocked,fits,short,changed,posts};
+        return {columns,blocked,night,fits,short,changed,posts};
     })()""",viewport_width=390)
     assert out["columns"] == 2
-    assert all(out[k] for k in ("blocked","fits","short","changed")),out
+    assert all(out[k] for k in ("blocked","night","fits","short","changed")),out
     assert len(out["posts"]) == 1
     request = out["posts"][0]
     assert request["customer_id"] == 17 and request["assigned_user_id"] == 2
