@@ -625,7 +625,6 @@
             const email = currentUser?.email || t('common.not_available');
             const displayName = currentUser?.full_name || email.split('@')[0].toUpperCase();
             const roleName = currentUser?.role || 'Standard';
-            const activeLang = NuraI18n.currentLang;
 
             if (closeBtn) {
                 closeBtn.innerText = t('common.close');
@@ -646,26 +645,6 @@
                         <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
                             <p class="text-[10px] font-semibold text-slate-400 uppercase">${escapeHtml(t('profile.personal.role'))}</p>
                             <p class="text-xs font-bold text-blue-700 mt-0.5">${escapeHtml(tEnum(roleName))}</p>
-                        </div>
-
-                        <div class="pt-3 mt-3 border-t border-slate-200/80 space-y-2">
-                            <div>
-                                <p class="text-[10px] font-extrabold text-slate-700 uppercase tracking-wider">${escapeHtml(t('profile.lang.section_title'))}</p>
-                                <p class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(t('profile.lang.section_subtitle'))}</p>
-                            </div>
-                            <div class="grid grid-cols-2 gap-2 pt-1">
-                                <button type="button" onclick="NuraI18n.setLanguage('en', { persist: true })"
-                                    class="py-2.5 px-3 rounded-xl text-xs font-bold border transition flex items-center justify-center gap-1.5 ${activeLang === 'en' ? 'bg-brand-600 text-white border-brand-600 shadow-sm' : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'}">
-                                    <span>English</span>
-                                    ${activeLang === 'en' ? '<span class="text-[10px]">✓</span>' : ''}
-                                </button>
-                                <button type="button" onclick="NuraI18n.setLanguage('es', { persist: true })"
-                                    class="py-2.5 px-3 rounded-xl text-xs font-bold border transition flex items-center justify-center gap-1.5 ${activeLang === 'es' ? 'bg-brand-600 text-white border-brand-600 shadow-sm' : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'}">
-                                    <span>Español</span>
-                                    ${activeLang === 'es' ? '<span class="text-[10px]">✓</span>' : ''}
-                                </button>
-                            </div>
-                            <p id="profile-lang-status" class="hidden text-[11px] font-semibold text-emerald-700 pt-0.5"></p>
                         </div>
                     </div>
                 `;

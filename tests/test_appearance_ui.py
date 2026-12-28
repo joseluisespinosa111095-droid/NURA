@@ -2,15 +2,19 @@
 from tests.test_broker_frontend import _run_cdp_eval
 
 
-def test_mobile_appearance_follows_the_user_between_sign_in_and_the_sidebar():
+def test_mobile_appearance_only_in_settings_and_applies_to_sign_in():
     result = _run_cdp_eval("""(async () => {
         const by = selector => document.querySelector(selector);
         const root = document.documentElement;
         const wall = () => getComputedStyle(by('#nura-wall'), '::before').backgroundImage;
         const card = () => getComputedStyle(by('#auth-view .fintech-card')).backgroundImage;
-        const login = by('#auth-view .nura-glass-switch');
-        const sidebar = by('#app-sidebar .nura-glass-switch');
-        const theme = by('#app-sidebar .nura-theme-switch');
+        const controls = '[data-lang-switch], .nura-glass-switch, .nura-theme-switch';
+        const settings = by('#tab-perfil #profile-appearance');
+        const exclusive = document.querySelectorAll(controls).length === 4 &&
+            settings.querySelectorAll(controls).length === 4 &&
+            !by('#auth-view').querySelector(controls) && !by('#app-sidebar').querySelector(controls);
+        const glass = settings.querySelector('.nura-glass-switch');
+        const theme = settings.querySelector('.nura-theme-switch');
         const email = by('#auth-email');
         email.value = 'test@example.invalid';
         const image = new Image();
@@ -19,27 +23,64 @@ def test_mobile_appearance_follows_the_user_between_sign_in_and_the_sidebar():
         const original = wall().includes('cristal.webp') && card().includes('gradient') &&
             getComputedStyle(by('#auth-submit-btn')).backgroundColor === 'rgb(0, 102, 204)' &&
             by('link[href*="/appearance.css"]').media === 'screen';
-        login.click();
-        const plain = root.dataset.nuraGlass === 'off' && sidebar.getAttribute('aria-checked') === 'false' &&
+        glass.click();
+        const plain = root.dataset.nuraGlass === 'off' && glass.getAttribute('aria-checked') === 'false' &&
             localStorage.getItem('nura_glass') === 'off' && wall() === 'none' && card() === 'none';
         theme.click();
         await Promise.all(email.getAnimations().map(animation => animation.finished));
-        const night = root.dataset.nuraTheme === 'dark' && localStorage.getItem('nura_theme') === 'dark' &&
+        const night = theme.getAttribute('aria-checked') === 'true' && root.dataset.nuraTheme === 'dark' && localStorage.getItem('nura_theme') === 'dark' &&
             getComputedStyle(email).color === 'rgb(248, 250, 252)' && card() === 'none';
-        sidebar.click();
-        const frosted = login.getAttribute('aria-checked') === 'true' && wall().includes('cristal.webp') &&
+        glass.click();
+        const frosted = glass.getAttribute('aria-checked') === 'true' && wall().includes('cristal.webp') &&
             root.dataset.nuraTheme === 'dark' && getComputedStyle(by('#mobile-commercial-nav')).gridAutoFlow === 'column';
-        root.lang = 'en';
-        await Promise.resolve();
-        const translated = login.textContent.trim() === 'Glass' && theme.getAttribute('aria-label') === 'Light mode';
-        root.lang = 'es';
-        by('#auth-view .nura-theme-switch').click();
-        await Promise.resolve();
-        const restored = root.dataset.nuraTheme === 'light' && sidebar.textContent.trim() === 'Cristal' &&
-            theme.getAttribute('aria-label') === 'Modo oscuro' && email.value === 'test@example.invalid';
-        return {original, plain, night, frosted, translated, restored};
+        await NuraI18n.setLanguage('en');
+        const translated = glass.textContent.trim() === 'Glass' && theme.textContent.trim() === 'Dark mode';
+        await NuraI18n.setLanguage('es');
+        theme.click();
+        const restored = root.dataset.nuraTheme === 'light' && glass.textContent.trim() === 'Cristal' &&
+            theme.getAttribute('aria-checked') === 'false' && theme.textContent.trim() === 'Modo oscuro' &&
+            email.value === 'test@example.invalid';
+        return {exclusive, original, plain, night, frosted, translated, restored};
     })()""", viewport_width=390)
     assert all(result.values()), result
+
+
+def test_appearance_reachable_without_admin_permissions_and_language_saved_to_account():
+    result = _run_cdp_eval("""(async () => {
+        const by = selector => document.querySelector(selector);
+        const updates = [];
+        window.fetch = async (url, opts = {}) => {
+            if (url === '/api/auth/me/language' && opts.method === 'PATCH') {
+                const body = JSON.parse(opts.body);
+                updates.push(body.preferred_language);
+                return Response.json(body);
+            }
+            return Response.json({items: [], total: 0});
+        };
+        currentUser = {id: 7, email: 'test@example.invalid', role: 'SALES_AGENT', enabled_modules: ['CORE']};
+        by('#app-view').classList.remove('hidden');
+        await NuraI18n.setLanguage('en');
+        by('#side-btn-perfil').click();
+        const panel = by('#tab-perfil.active #profile-appearance');
+        const reachable = panel.offsetWidth > 0 && by('#appearance-title').textContent === 'Appearance' &&
+            [...panel.querySelectorAll('button')].every(btn => btn.offsetHeight >= 44);
+        const pick = async lang => {
+            const btn = panel.querySelector('[data-lang-switch="' + lang + '"]');
+            btn.click();
+            for (let i = 0; i < 50 && btn.disabled; i++) await new Promise(r => setTimeout(r, 10));
+            return btn.getAttribute('aria-pressed') === 'true' && !btn.disabled &&
+                currentUser.preferred_language === lang && localStorage.getItem('nura_lang') === lang &&
+                by('#profile-lang-status').textContent.includes('✓');
+        };
+        const spanish = await pick('es') && by('#appearance-title').textContent === 'Apariencia' &&
+            by('#appearance-language').textContent === 'Idioma';
+        const english = await pick('en') && by('#appearance-title').textContent === 'Appearance';
+        openProfileSection('personal');
+        const unique = !by('#profile-modal-body button[onclick*="setLanguage"]');
+        return {reachable, spanish, english, unique, updates};
+    })()""")
+    assert result == {"reachable": True, "spanish": True, "english": True,
+                      "unique": True, "updates": ["es", "en"]}
 
 
 def test_reduced_transparency_without_storage_and_saved_choices_on_load():
@@ -50,8 +91,7 @@ def test_reduced_transparency_without_storage_and_saved_choices_on_load():
             document.body.append(frame);
             const win = frame.contentWindow;
             const doc = win.document;
-            doc.body.append(document.querySelector('#nura-appearance-tools').cloneNode(true));
-            doc.body.insertAdjacentHTML('beforeend', '<div class="nura-appearance"></div>');
+            doc.body.append(document.querySelector('#profile-appearance').cloneNode(true));
             win.matchMedia = query => ({
                 matches: query.includes('prefers-reduced-transparency'), addEventListener() {}
             });

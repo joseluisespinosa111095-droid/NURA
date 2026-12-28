@@ -18,7 +18,7 @@
 5. Headless Chrome E2E verification:
    - Complete Spanish (`es`) translation across Dashboard (Core + Broker KPIs, Overdue Calls,
      Upcoming 7d, Recent CRM Activity, Recent Broker Cases), Sidebar (`Broker de Crédito`),
-     and Profile/Language modal (`Idioma y Preferencias Regionales`).
+     and personal details plus language settings under Apariencia.
    - Visual monthly calendar rendering person names inside day cells with distinct `CALL` vs `MEETING` visuals.
    - New Lead modal showing Split Name + mandatory CURP for `INDIVIDUAL` and hiding them for `BUSINESS`.
 """
@@ -993,7 +993,10 @@ def test_05_headless_chrome_spanish_i18n_calendar_and_new_lead_curp_ui():
         const dashCoreHtml = document.getElementById('tab-home')?.innerText || '';
         const dashBrokerHtml = document.getElementById('dash-broker-section')?.innerText || '';
 
-        // Open Profile -> Personal & Language modal and verify Spanish heading
+        // Personal details and appearance have separate Spanish headings.
+        const appearance = document.querySelector('#tab-perfil #profile-appearance');
+        const appearanceLabels = ['#appearance-title', '#appearance-language', '.nura-glass-switch', '.nura-theme-switch']
+            .map(selector => appearance.querySelector(selector).textContent.trim());
         openProfileSection('personal');
         const profileModalText = document.getElementById('profile-detail-modal')?.innerText || '';
         document.getElementById('profile-detail-modal')?.classList.add('hidden');
@@ -1057,6 +1060,7 @@ def test_05_headless_chrome_spanish_i18n_calendar_and_new_lead_curp_ui():
             dashCoreHtml,
             dashBrokerHtml,
             profileModalText,
+            appearanceLabels,
             calText,
             callChips,
             meetingChips,
@@ -1088,8 +1092,10 @@ def test_05_headless_chrome_spanish_i18n_calendar_and_new_lead_curp_ui():
     assert "Expedientes Recientes de Broker" in out["dashBrokerHtml"], out["dashBrokerHtml"]
     assert "Recent Broker Cases" not in out["dashBrokerHtml"]
 
-    assert "idioma y preferencias regionales" in out["profileModalText"].lower(), out["profileModalText"]
-    assert "language & regional preferences" not in out["profileModalText"].lower()
+    assert "Información Personal" in out["profileModalText"], out["profileModalText"]
+    assert "Personal Information" not in out["profileModalText"]
+    assert "idioma" not in out["profileModalText"].lower()
+    assert out["appearanceLabels"] == ["Apariencia", "Idioma", "Cristal", "Modo oscuro"]
 
     # 2. Visual Calendar verification (person names inside day cells + CALL vs MEETING visuals)
     assert len(out["callChips"]) == 1 and "Sofía Ramírez" in out["callChips"][0], out["callChips"]
