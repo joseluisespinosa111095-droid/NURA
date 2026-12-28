@@ -1,0 +1,443 @@
+/* Screen only (see index.html). Keep printed proposals and receipts on the original palette. */
+:root {
+    --nura-link: var(--nura-brand);
+    --glass-edge: #ffffffd9;
+    --glass-glow: #ffffff9c;
+    --glass-frost: linear-gradient(137deg, #ffffffb8 1%, #ffffff6e 29%, #ffffff9e 70%, #ffffff7a);
+    --glass-pill: #ffffffd4;
+    --glass-sheet: #f8fafcef;
+    --glass-top: #fff;
+    --glass-depth: inset 0 1px 1px #fff, inset 0 -1px 2px #fff9, inset 2px 0 4px -1px #fffd,
+        inset -2px -3px 6px -4px #64748b5e, 0 1px 2px #0f172a0b, 0 12px 28px -9px #0f172a20;
+    --glass-bevel: inset 0 1px 1px var(--glass-top), inset 0 -1px 2px #64748b35,
+        0 2px 5px #0f172a16, 0 0 0 .5px var(--glass-edge);
+}
+:root[data-nura-theme="dark"] {
+    color-scheme: dark;
+    --nura-surface: #1e293b;
+    --nura-surface-muted: #0f172a;
+    --nura-brand-soft: #143559;
+    --nura-border: #394960;
+    --nura-border-strong: #5a6b82;
+    --nura-focus-ring: #93c5fd;
+    --nura-text-primary: #f8fafc;
+    --nura-text-secondary: #e2e8f0;
+    --nura-text-muted: #bacbe0;
+    --nura-link: #95caff;
+    --glass-frost: linear-gradient(142deg, #334155a3, #0f172ac4 60%, #1e293bc9);
+    --glass-edge: #f8fafc48;
+    --glass-glow: #ffffff20;
+    --glass-top: #ffffff4d;
+    --glass-sheet: #0f172af2;
+    --glass-pill: #ffffff26;
+    --glass-depth: inset 0 1px 1px #ffffff3d, inset 0 -1px 1px #fff2, inset 1px 0 4px #ffffff0e,
+        0 12px 26px -8px #02061769, 0 1px 3px #0001;
+}
+
+/* Both switchers are outside forms and outside the navigation button sets. */
+.nura-appearance {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+    color: var(--nura-text-primary);
+    font: 650 14px/1.2 'Inter', sans-serif;
+}
+#auth-view .nura-appearance { width: min(100%, 420px); justify-content: flex-end; }
+#app-sidebar .nura-appearance {
+    justify-content: space-between;
+    margin-bottom: 10px;
+    color: white;
+    --nura-surface: #1e293b;
+    --nura-border: #475569;
+    --glass-frost: linear-gradient(122deg, #ffffff2e, #ffffff0d);
+    --glass-edge: #ffffff40;
+    --glass-depth: inset 0 1px 1px #ffffff30, inset 1px 0 3px #ffffff12, 0 4px 10px #02061733;
+}
+.nura-appearance button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    height: 44px;
+    min-width: 44px;
+    border: 1px solid var(--nura-border);
+    border-radius: 999px;
+    background: var(--nura-surface);
+    color: inherit;
+    touch-action: manipulation;
+}
+.nura-glass-switch { padding: 0 12px 0 15px; }
+.nura-glass-switch i {
+    width: 34px;
+    height: 21px;
+    border-radius: 999px;
+    background: #64748b;
+    box-shadow: inset 0 1px 3px #0f172a33;
+}
+.nura-glass-switch i::after {
+    content: "";
+    display: block;
+    margin: 2px;
+    width: 17px;
+    height: 17px;
+    background: white;
+    border-radius: 50%;
+    box-shadow: 0 1px 3px #0f172a55;
+}
+.nura-glass-switch[aria-checked="true"] i { background: var(--nura-brand); }
+.nura-glass-switch[aria-checked="true"] i::after { transform: translateX(13px); }
+:root[data-nura-theme="dark"] .nura-moon,
+:root[data-nura-theme="light"] .nura-sun { display: none; }
+@media (forced-colors: active) {
+    .nura-appearance { display: none; }
+}
+
+/* Night palette for the shared UI kit and utility classes rendered by the CRM. */
+:root[data-nura-theme="dark"] .nura-work { --nura-border: #394960; background: var(--nura-surface-muted); }
+:root[data-nura-theme="dark"] :is(.btn-primary, .nura-btn-primary, .nura-btn-danger, .nura-dialog-btn-primary) {
+    color: white;
+}
+:root[data-nura-theme="dark"] :is(.nura-table-action, .nura-btn-ghost, .nura-btn-secondary, .nav-item.active, .home-line button,
+    .home-report > button, #dash-link-view-agenda, .appt-person:hover strong) { color: var(--nura-link); }
+:root[data-nura-theme="dark"] :is(.bg-white, .bg-white\/95, .bg-white\/90, .bg-white\/80,
+    .chat-msg-executive, .nura-dialog-panel, dialog, .ag-axis, .ag-col > b, .ag-alt button),
+:root[data-nura-theme="dark"] :is(#cal-sched-form button[aria-selected="true"], #cal-sched-form:has(.ag-people) > div:last-child,
+    #cdm-form-view:has(.ag-people) > div:last-child) { background-color: var(--nura-surface); }
+:root[data-nura-theme="dark"] :is(.bg-slate-50, .bg-slate-50\/90, .bg-slate-50\/80, .bg-slate-50\/70,
+    .bg-slate-50\/60, .bg-slate-50\/50, .bg-slate-100, .bg-gray-50, .bg-gray-100) { background-color: #182338; }
+:root[data-nura-theme="dark"] :is(.bg-slate-200, .bg-slate-200\/70, .hover\:bg-slate-50:hover,
+    .hover\:bg-slate-100:hover, .hover\:bg-white:hover, .hover\:bg-slate-200:hover) { background-color: #34435a; }
+:root[data-nura-theme="dark"] :is(.text-slate-900, .text-slate-950, .text-slate-800, .text-slate-700,
+    .text-gray-900, .text-black, .hover\:text-slate-900:hover, .hover\:text-slate-800:hover,
+    .chat-msg-executive, .nura-dialog-panel, dialog) { color: var(--nura-text-primary); }
+:root[data-nura-theme="dark"] :is(.text-slate-600, .text-slate-500, .text-slate-400, .nav-item:not(.active),
+    .text-gray-500, .hover\:text-slate-700:hover) { color: var(--nura-text-muted); }
+:root[data-nura-theme="dark"] :is(.border-slate-100, .border-slate-200, .border-slate-300, .border-slate-200\/80,
+    .border-slate-200\/90, .border-slate-200\/60, .border-slate-200\/70, .chat-msg-executive),
+:root[data-nura-theme="dark"] :is(.divide-slate-100, .divide-slate-200) > :not([hidden]) ~ :not([hidden]) {
+    border-color: var(--nura-border);
+}
+:root[data-nura-theme="dark"] :is(input, textarea)::placeholder { color: #9caec6; }
+:root[data-nura-theme="dark"] :is(input, textarea, select):focus,
+:root[data-nura-theme="dark"] option { background-color: var(--nura-surface); color: var(--nura-text-primary); }
+:root[data-nura-theme="dark"] :is(button, a, select, input, textarea, summary):focus-visible {
+    outline: 3px solid #93c5fd;
+    outline-offset: 2px;
+}
+
+/* Tinted states retain their semantic color, including validation and payment notices. */
+:root[data-nura-theme="dark"] :is(.bg-brand-50, .bg-brand-100, .bg-blue-50, .bg-blue-100, .bg-blue-50\/40,
+    .bg-blue-50\/50, .bg-blue-50\/70, .hover\:bg-blue-50:hover, .hover\:bg-brand-50:hover,
+    .act-next, #home-brief, .nura-next) { background-color: var(--nura-brand-soft); }
+:root[data-nura-theme="dark"] :is(.text-brand-500, .text-brand-600, .text-brand-700, .text-brand-800,
+    .text-blue-500, .text-blue-600, .text-blue-700, .text-blue-800, .text-blue-900, .text-blue-950,
+    .text-blue-700\/80, .hover\:text-brand-700:hover, .hover\:text-blue-700:hover) { color: var(--nura-link); }
+:root[data-nura-theme="dark"] :is(.bg-red-50, .bg-red-100, .bg-red-50\/70, .bg-rose-50, .bg-rose-100,
+    .hover\:bg-red-50:hover, .hover\:bg-rose-50:hover, #sales-error) { background-color: #491f30; }
+:root[data-nura-theme="dark"] :is(.text-red-500, .text-red-600, .text-red-700, .text-red-800, .text-red-900,
+    .text-rose-600, .text-rose-700, .text-rose-800, .text-rose-900, .text-rose-950,
+    .dq-late, #sales-dialog .sale-late, #sales-error, #directory-modal [role="alert"]) { color: #ffb6bf; }
+:root[data-nura-theme="dark"] :is(.bg-emerald-50, .bg-emerald-100, .bg-emerald-50\/50, .bg-emerald-50\/70, .bg-green-50,
+    .hover\:bg-emerald-50:hover, .hover\:bg-emerald-100:hover) { background-color: #103b37; }
+:root[data-nura-theme="dark"] :is(.text-emerald-600, .text-emerald-700, .text-emerald-800, .text-emerald-900,
+    .text-emerald-950, .text-green-700, #sales-dialog .sale-paid, .d360 .d-actions a[target]) { color: #92f4c4; }
+:root[data-nura-theme="dark"] :is(.bg-amber-50, .bg-amber-100, .bg-amber-50\/70, .hover\:bg-amber-50:hover) {
+    background-color: #49301c;
+}
+:root[data-nura-theme="dark"] :is(.text-amber-600, .text-amber-700, .text-amber-800, .text-amber-900,
+    .text-amber-950, .d360 .d-warning) { color: #ffdaa0; }
+:root[data-nura-theme="dark"] :is(.bg-indigo-50, .bg-indigo-100, .bg-violet-50) { background-color: #302c57; }
+:root[data-nura-theme="dark"] :is(.text-indigo-600, .text-indigo-700, .text-indigo-800, .text-indigo-900,
+    .text-indigo-950, .text-violet-700) { color: #d4c8ff; }
+
+/* Components that own a palette outside of Tailwind. */
+:root[data-nura-theme="dark"] :is(#tab-commerce-catalog, #tab-inbox, #tab-estate, #sales-dialog, #wa-dialog,
+    #wa-settings, #cal-sched-form, .d360, .d360 .d-person, [data-today-appt-row], #home-tasks > button, .home-kpis strong,
+    .home-stats strong, .home-kpis span, .home-stats span, .dq-name, #dq-blocks-grid h2, .ib-blank h2,
+    #home-brief, .nura-next) { color: var(--nura-text-primary); }
+:root[data-nura-theme="dark"] :is(.home-caption, .sales-home #dash-main-subtitle, .appt-person span,
+    .activation p, .dq-task, .dq-time:not(.dq-late), .catalog-pages, .catalog-options span, .appt-actions [data-appt-more],
+    #dq-rules, #start-guide .act-next small, .dq-more summary, #sales-dialog .sale-muted,
+    .dq-why button, #cc-filters button, #cc-items-list footer button:last-child, #home-brief p, .nura-next p,
+    #tab-estate :is(p, small), #tab-inbox small, .ib-blank, #ib-list > p, .ib-item span span, .ib-person p,
+    #wa-settings p, #wa-intro, #wa-hint, #wa-history small) { color: var(--nura-text-muted); }
+:root[data-nura-theme="dark"] :is(.home-kpis small, .dq-name button, .act-link, .act-rates strong,
+    .catalog-options button span:last-child, #dq-rules summary, .dq-footer > button, .dq-why span,
+    .dq-why button[aria-pressed="true"], #cc-items-list button, #cc-clear, #ib-external) { color: var(--nura-link); }
+:root[data-nura-theme="dark"] :is(.d-box, .d-profile, .d-switch, .d-switch select, #directory-modal,
+    .ib-frame, #ib-dialog, .ib-log article, #wa-settings, #wa-dialog, #wa-history article, #sales-dialog,
+    #cc-items-list article, .cc-empty, .dq-ranked-row, #dq-rules form, #tab-estate article, #re-filters,
+    #tab-estate dialog, .ag-board) { background: var(--nura-surface); border-color: var(--nura-border); }
+:root[data-nura-theme="dark"] :is(#directory-search, .d360 input, .ag select, .ag input:not([type="checkbox"]),
+    #sales-dialog input, #sales-dialog select, #cc-search, #cc-filters, .ib-log, #wa-history:not(:empty),
+    #sales-dialog .sale-card, .appt-details, #tab-estate :is(input, select, button):not(.primary, [aria-pressed="true"]),
+    #tab-inbox :is(input, textarea, select, button, a):not(.ib-primary)) {
+    background: var(--nura-surface-muted);
+    border-color: var(--nura-border-strong);
+    color: var(--nura-text-secondary);
+}
+:root[data-nura-theme="dark"] :is(.home-shortcut:not(#dash-new-quote),
+    #topbar-commercial-actions > button:not(#top-btn-new-commerce-quote),
+    #dq-filters button:not([aria-pressed="true"]), #sales-dialog button:not(.sale-primary), #sales-dialog a,
+    .catalog-options button, #sales-dialog .catalog-options button, #home-brief button, #cc-filters [aria-pressed="true"],
+    #wa-dialog button:not(#wa-send), #wa-open) {
+    background-color: var(--nura-surface);
+    color: var(--nura-link);
+    border-color: var(--nura-border-strong);
+}
+:root[data-nura-theme="dark"] :is(.d360 .d-person:hover, #csf-results button:is(:hover, :focus-visible),
+    [data-home]:hover, #cc-items-list button:hover, #ib-list .ib-item[aria-current="true"],
+    .ib-log .outgoing, #wa-history .wa-out, #ib-dialog .ib-preview) { background-color: var(--nura-brand-soft); }
+:root[data-nura-theme="dark"] :is(.ib-log .note, .ag .ag-note:not(.ok)) { background: #49301c; color: #ffdaa0; }
+:root[data-nura-theme="dark"] :is(.appt-details [data-outcome="cancelled"], #tab-estate [role="alert"]) { color: #ffb6bf; }
+:root[data-nura-theme="dark"] .d360 {
+    --muted: var(--nura-text-muted);
+    --blue: var(--nura-link);
+    --border: var(--nura-border);
+}
+:root[data-nura-theme="dark"] #tab-inbox { --ib-line: var(--nura-border); }
+:root[data-nura-theme="dark"] #tab-estate b:not(.AVAILABLE, .ON_HOLD) { color: #17243d; }
+:root[data-nura-theme="dark"] :is(#home-tasks > button, .dq-info, .dq-why, #cc-items-list footer,
+    #comm-quotes-tbody tr, #sales-dialog .sale-top, .ag-col > span, .ag-col > button) { border-color: var(--nura-border); }
+
+/* Keep availability, the selected slot and each provider distinguishable in the dark. */
+:root[data-nura-theme="dark"] .ag {
+    --ink: var(--nura-text-primary);
+    --dim: var(--nura-text-muted);
+    --rule: var(--nura-border);
+    --wash: #162237;
+    --tint: var(--nura-brand-soft);
+    --accent: var(--nura-link);
+}
+:root[data-nura-theme="dark"] .ag .teal { --tint: #113f40; --accent: #9ce9d9; }
+:root[data-nura-theme="dark"] .ag .violet { --tint: #392f60; --accent: #d8c7ff; }
+:root[data-nura-theme="dark"] .ag .blue { --tint: #173a65; --accent: #b1d5ff; }
+:root[data-nura-theme="dark"] .ag .rose { --tint: #52273f; --accent: #ffc7de; }
+:root[data-nura-theme="dark"] .ag button:not(.ag-visit, .ag-primary, .ag-person, .ag-space,
+    .ag-slots button, .ag-toggle button) { color: var(--nura-link); }
+:root[data-nura-theme="dark"] .ag-person[aria-pressed="true"] i { color: #0f172a; }
+:root[data-nura-theme="dark"] .ag .ag-bad,
+:root[data-nura-theme="dark"] .ag-settings footer p:not(:empty) { color: #ffdaa0; }
+:root[data-nura-theme="dark"] .ag-toggle button[aria-pressed="true"],
+:root[data-nura-theme="dark"] .ag-note.ok { color: var(--nura-link); background: var(--nura-brand-soft); }
+:root[data-nura-theme="dark"] .ag-slots .free:not([aria-pressed="true"]) {
+    background: var(--nura-surface);
+    border-color: var(--nura-border-strong);
+    color: var(--nura-text-primary);
+}
+:root[data-nura-theme="dark"] .ag-slots .busy { color: #a1b1c9; background: #152134; }
+:root[data-nura-theme="dark"] .ag-slots :is(.short, .busy[aria-pressed="true"]) {
+    background: #49301c;
+    border-color: #b88759;
+    color: #ffdaa0;
+}
+:root[data-nura-theme="dark"] .ag-block { background: repeating-linear-gradient(135deg, #172338, #172338 5px, #25324a 5px, #25324a 6px); }
+
+/* Fixed, non-interactive layer. No filter is applied to the app, its photos or its popovers. */
+:root[data-nura-glass="on"] { background: var(--nura-surface-muted); }
+:root[data-nura-glass="on"] :is(body, #app-view) { background: transparent; }
+:root[data-nura-glass="on"] #nura-wall {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: -1;
+    background: var(--nura-surface-muted);
+    overflow: hidden;
+    isolation: isolate;
+}
+:root[data-nura-glass="on"] #nura-wall::before,
+:root[data-nura-glass="on"] #nura-wall::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+}
+:root[data-nura-glass="on"] #nura-wall::before {
+    inset: -25% 0 0;
+    background: url("../img/cristal.webp") center 79% / cover no-repeat;
+    filter: grayscale(1) contrast(1.17) brightness(1.03);
+    opacity: .47;
+    mix-blend-mode: luminosity;
+}
+:root[data-nura-glass="on"] #nura-wall::after {
+    background: linear-gradient(108deg, #f8fafcdf, transparent 57%, #f8fafc42),
+        linear-gradient(0deg, #f8fafcaa, transparent 65%);
+}
+@media (max-width: 560px) {
+    :root[data-nura-glass="on"] #nura-wall::before { inset: -23% 0 0; background-size: auto 100%; background-position: 50% 0; }
+    :root[data-nura-glass="on"] #nura-wall::after { background: linear-gradient(147deg, #f8fafc90, transparent 24%, #f8fafc78 80%); }
+}
+:root[data-nura-glass="on"][data-nura-theme="dark"] #nura-wall::before {
+    filter: grayscale(1) brightness(.53) contrast(1.32);
+    opacity: .63;
+}
+:root[data-nura-glass="on"][data-nura-theme="dark"] #nura-wall::after {
+    background: linear-gradient(115deg, #0f172abc, transparent 72%, #0f172a40),
+        linear-gradient(0deg, #0f172aae, transparent 60%);
+}
+
+/* A fine top reflection follows the pointer without adding overlay elements to cards.
+   Limit blur to the shell and major surfaces, not every table row, slot or catalogue item. */
+:root[data-nura-glass="on"] :is(.fintech-card:not(:where(#lead-converted-banner, #bcd-commission-card)),
+    .nura-work .tab-content .rounded-2xl.bg-white.border:not(button, input, select),
+    .d360 .d-box, .d360 .d-profile, .ag-board, #cc-items-list article, .dq-ranked-row,
+    #tab-estate article, #re-filters, #wa-settings, .ib-frame, .nura-appearance button) {
+    background: radial-gradient(ellipse 42% 22px at var(--nura-glint, 18%) 0, var(--glass-glow), transparent),
+        var(--glass-frost);
+    border-color: var(--glass-edge);
+    border-radius: clamp(22px, 2.3vw, 32px);
+    box-shadow: var(--glass-depth);
+}
+:root[data-nura-glass="on"] :is(#auth-view, #app-sidebar) .nura-appearance button { border-radius: 999px; }
+:root[data-nura-glass="on"] #auth-view .fintech-card { border-radius: 32px; }
+:root[data-nura-glass="on"] #auth-view .fintech-input { font-size: 16px; border-radius: 16px; }
+:root[data-nura-glass="on"] #auth-view .btn-primary { font-size: 15px; }
+:root[data-nura-glass="on"] .sales-home #dash-today-appointments-card { border-top: 1px solid var(--glass-edge); }
+:root[data-nura-glass="on"] #home-day > .fintech-card { border-radius: clamp(27px, 3vw, 32px); }
+:root[data-nura-glass="on"] :is(#auth-view > .fintech-card, .nura-appearance button,
+    #home-day > .fintech-card, .home-kpis button, .home-report, .d360 .d-box, .ag-board) {
+    -webkit-backdrop-filter: blur(15px) saturate(108%);
+    backdrop-filter: blur(15px) saturate(108%);
+}
+:root[data-nura-glass="on"] :is(.fintech-input:not(:focus), #directory-search, #cc-search, .d360 input:not(:focus)) {
+    background-color: var(--glass-pill);
+    border-color: var(--nura-border-strong);
+    box-shadow: inset 0 1px 2px #0f172a09, 0 1px 0 var(--glass-top);
+}
+:root[data-nura-glass="on"] :is(#app-view header.sticky, #mobile-commercial-nav, #mobile-platform-nav) {
+    background: var(--glass-sheet);
+    border-color: var(--glass-edge);
+    box-shadow: var(--glass-depth);
+}
+:root[data-nura-glass="on"] #app-sidebar {
+    background: linear-gradient(154deg, #25354ce8, #0f172af7 58%, #101d32f7);
+    border-color: #ffffff2b;
+    box-shadow: inset -1px 0 1px #ffffff1a;
+}
+:root[data-nura-glass="on"] #app-sidebar .side-nav-item { border-radius: 16px; }
+:root[data-nura-glass="on"] #app-sidebar .side-nav-item.active {
+    background: linear-gradient(154deg, #ffffff25, transparent 75%), var(--nura-brand);
+    box-shadow: inset 0 1px 1px #ffffff7a, 0 4px 12px #02061740;
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    :root[data-nura-glass="on"] :is(#app-view header.sticky, #app-sidebar, #mobile-commercial-nav, #mobile-platform-nav) {
+        -webkit-backdrop-filter: blur(19px) saturate(135%);
+        backdrop-filter: blur(19px) saturate(135%);
+    }
+    :root[data-nura-glass="on"] :is(#app-view header.sticky, #mobile-commercial-nav, #mobile-platform-nav) {
+        background: var(--glass-frost), linear-gradient(var(--glass-glow), var(--glass-glow));
+    }
+}
+
+/* Use the existing role-dependent nav buttons. No duplicate tab or permission logic. */
+@media (max-width: 1023px) {
+    :root[data-nura-glass="on"] :is(#mobile-commercial-nav, #mobile-platform-nav) {
+        width: min(510px, calc(100% - 20px));
+        margin-inline: auto;
+        bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+        padding: 5px;
+        grid-template-columns: none;
+        grid-auto-flow: column;
+        grid-auto-columns: minmax(0, 1fr);
+        border-radius: 36px;
+        border: 1px solid var(--glass-edge);
+        box-shadow: var(--glass-depth), inset 0 0 8px #ffffff24, 0 6px 17px #0f172a13;
+    }
+    :root[data-nura-glass="on"] :is(#mobile-commercial-nav, #mobile-platform-nav) .nav-item {
+        min-height: 50px;
+        min-width: 0;
+        justify-content: center;
+        border-radius: 30px;
+    }
+    :root[data-nura-glass="on"] .nav-item span { max-width: 100%; font-weight: 600; }
+    :root[data-nura-glass="on"] .nav-item.active {
+        color: var(--nura-link);
+        background: linear-gradient(122deg, var(--glass-glow), transparent 45%), var(--glass-pill);
+        box-shadow: var(--glass-bevel);
+    }
+    :root[data-nura-glass="on"] #app-view main { padding-bottom: env(safe-area-inset-bottom, 0px); }
+}
+@media (max-width: 374px) {
+    :root[data-nura-glass="on"] :is(#mobile-commercial-nav, #mobile-platform-nav) { width: calc(100% - 10px); }
+    :root[data-nura-glass="on"] .nav-item span { font-size: 9px; }
+}
+
+/* Sheets stay nearly opaque so that text from the underlying workspace never shows through. */
+:root[data-nura-glass="on"] :is([role="dialog"][aria-modal="true"] > .bg-white, .nura-dialog-panel,
+    #sales-dialog, #directory-modal, #tab-estate dialog, #wa-dialog, #ib-dialog, .ag-settings) {
+    background: var(--glass-frost), var(--glass-sheet);
+    border-color: var(--glass-edge);
+    box-shadow: var(--glass-depth), 0 24px 80px #0f172a33;
+}
+:root[data-nura-glass="on"] :is(.nura-btn-secondary, .home-shortcut:not(#dash-new-quote),
+    #topbar-commercial-actions > button:not(#top-btn-new-commerce-quote), #directory-search,
+    .ag-actions > button:not(.ag-primary), .ag-alt button, #mobile-drawer-open-btn) {
+    background: var(--glass-pill);
+    color: var(--nura-link);
+    border-color: var(--glass-edge);
+    box-shadow: var(--glass-bevel);
+    border-radius: 999px;
+}
+:root[data-nura-glass="on"] :is(.btn-primary, .nura-btn-primary, .nura-dialog-btn-primary,
+    #topbar-commercial-actions #top-btn-new-commerce-quote, #dash-new-quote, #sales-dialog .sale-primary,
+    .d360 .d-primary, .ag button.ag-primary, #tab-estate .primary, #tab-inbox .ib-primary, #wa-dialog #wa-send) {
+    border-radius: 999px;
+    background-color: var(--nura-brand);
+    color: white;
+    border-color: #fff5;
+}
+:root[data-nura-glass="on"] :is(.btn-primary, .nura-btn-primary, .nura-dialog-btn-primary,
+    #topbar-commercial-actions #top-btn-new-commerce-quote, #dash-new-quote, #sales-dialog .sale-primary,
+    .d360 .d-primary, .ag button.ag-primary, .ag-slots .free[aria-pressed="true"],
+    #tab-estate .primary, #tab-inbox .ib-primary, #wa-dialog #wa-send) {
+    background-image: radial-gradient(ellipse 74% 44% at var(--nura-glint, 34%) -4%, #ffffff8f, transparent 92%),
+        linear-gradient(#ffffff21, transparent 39%, transparent 72%, #0052a32b 89%, #ffffff33);
+    box-shadow: inset 0 1px 2px #ffffff90, inset 0 -4px 7px -2px #0052a3cc, 0 3px 8px #0066cc22, 0 1px 1px #0f172a14;
+}
+:root[data-nura-glass="on"] :is(.btn-primary, .nura-btn-primary, #dash-new-quote, .ag-primary,
+    .d-primary, #sales-dialog .sale-primary, #topbar-commercial-actions #top-btn-new-commerce-quote):enabled:hover { background-color: var(--nura-brand-hover); }
+:root[data-nura-glass="on"] :is(.ag-toggle button, #cc-filters button)[aria-pressed="true"] { box-shadow: var(--glass-bevel); }
+:root[data-nura-glass="on"] :is(.ag-toggle, .ag-toggle button, #cc-filters, #cc-filters button) { border-radius: 999px; }
+:root[data-nura-glass="on"] .ag-person[aria-pressed="true"] { box-shadow: inset 0 1px 2px var(--glass-top), 0 0 0 1px var(--stripe); }
+
+/* Catch light on a thin rim. The mask is decorative and never receives pointer events. */
+@supports ((-webkit-mask-composite: xor) or (mask-composite: exclude)) {
+    :root[data-nura-glass="on"] :is(.nura-appearance button, #auth-view > .fintech-card,
+        #home-day > .fintech-card, .home-kpis button, .home-report, .ag-primary, .d-primary, .home-shortcut) {
+        position: relative;
+    }
+    :root[data-nura-glass="on"] :is(.nura-appearance button, #auth-view > .fintech-card,
+        #home-day > .fintech-card, .home-kpis button, .home-report, .ag-primary, .d-primary, .home-shortcut,
+        #mobile-commercial-nav, #mobile-platform-nav)::after {
+        content: "";
+        position: absolute;
+        inset: -1px;
+        padding: 1.65px;
+        border-radius: inherit;
+        pointer-events: none;
+        background: radial-gradient(ellipse 29% 100% at var(--nura-glint, 26%) 0, white, transparent 96%),
+            linear-gradient(129deg, #fffe, #fff5 28%, #cbd5e175 46%, #fff 61%, #ffffff42 78%, #fffe);
+        -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+        -webkit-mask-composite: xor;
+        mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+        mask-composite: exclude;
+        opacity: var(--nura-rim, 1);
+    }
+    :root[data-nura-theme="dark"], #app-sidebar { --nura-rim: .45; }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .nura-glass-switch i::after { transition: transform .18s ease-out; }
+    :root[data-nura-glass="on"] .nav-item { transition: color .16s, box-shadow .22s, background-color .22s; }
+    :root[data-nura-glass="on"] :is(.nura-appearance button, .home-shortcut, .ag-primary, .d-primary, .home-kpis button) {
+        transition: transform .16s, background-color .16s, box-shadow .18s;
+    }
+    :root[data-nura-glass="on"] :is(.nura-appearance button, .home-shortcut, .ag-primary, .d-primary, .home-kpis button):enabled:active {
+        transform: scale(.97);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    :root[data-nura-glass="on"] :is(.btn-primary, .nura-btn-primary, .nura-appearance button, .nav-item) {
+        transition: none;
+        transform: none;
+    }
+}
