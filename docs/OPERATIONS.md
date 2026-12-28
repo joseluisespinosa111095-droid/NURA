@@ -1,6 +1,6 @@
 # NURA operations guide
 
-Published baseline `7484149` (#34) · Alembic head `035`. See the [repository contract](../README.md) and [pilot acceptance checklist](HAPPY_PATHS.md). Verify the actual deployed commit and database revision separately.
+Published baseline `ff5922e` (#41) · Alembic head `036`. See the [repository contract](../README.md) and [pilot acceptance checklist](HAPPY_PATHS.md). Verify the actual deployed commit and database revision separately.
 
 ## Release and rollback
 
@@ -78,3 +78,11 @@ The on-call maintainer should review Render logs for `nura_http_5xx` and `nura_d
 Review [current observations](REVISION_035.md). On a disposable copy at 034, migrate to 035 and verify legacy items have manual origin, null codes and no stock. Check uniqueness per organization and the admin import flow. Confirm the health check, schema guard and previous sales after release. No POS credentials or connection are required.
 
 For rollback, stop imports, preserve catalog metadata and snapshots, and validate a compatible forward fix first. The previous binary expects 034 and cannot start unchanged on 035. Downgrading removes identifiers, stock, origin and connector preferences. Never run a destructive downgrade against production without an approved recovery plan.
+
+### Health schedule and audit metadata
+
+At the end of each health run, compare the current time to the preceding completed automatic run. Ignore manual triggers, the current run, cancellations and queued jobs. A previous failed check still counts as a run. A gap of 90 minutes or more or inaccessible history fails the schedule step separately from the HTTP probe. This is retrospective. If Actions never resumes, detection requires an independent monitor. Verify several scheduled starts on main and receipt by the intended maintainer before relying on notifications. For a non-delivery simulation use the boundary and API error cases in tests/test_health_schedule.py.
+
+The same metadata allowlist applies when recording audit details and returning tenant or platform history. Extend services/audit_details.py and its tests when adding operational fields. Free-text reasons are represented by a flag. Cash correction codes, the previous close ID, amounts and module codes remain available. Platform module changes retain the legal entity name in the database for the administrative record and omit it from API audit details. Historical database rows are unchanged. This policy covers details_json only. Review access to IP addresses, actor and resource identifiers and backups separately.
+
+Calendar audit details retain numeric assignee IDs, the duration in minutes, and counts for the team and appointments requiring review. On rescheduling, follow previous_interaction_id to the preceding event. The actor is the operator who made the change. The assigned user is the team member scheduled to provide the service. The audit trail does not establish who physically performed it. Client names, service labels and notes are excluded from these details.

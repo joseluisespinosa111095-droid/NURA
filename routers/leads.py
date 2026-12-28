@@ -930,6 +930,7 @@ def create_calendar_activity(
                 ip_address=ip,
                 details={
                     "contact_type": "lead",
+                    "interaction_id": interaction.id,
                     **link,
                     "activity_type": act_type,
                     "scheduled_at": local_dt.isoformat(),
@@ -1000,6 +1001,7 @@ def create_calendar_activity(
             ip_address=ip,
             details={
                 "contact_type": "customer",
+                "interaction_id": interaction.id,
                 **link,
                 "activity_type": act_type,
                 "scheduled_at": local_dt.isoformat(),
@@ -1348,6 +1350,9 @@ def record_calendar_activity_disposition(
                 "contact_id": payload.contact_id,
                 "activity_type": resolved_type,
                 "outcome": outcome,
+                "interaction_id": log_interaction.id,
+                "previous_interaction_id": previous.id if previous else None,
+                "previous_assigned_user_id": original.get("assigned_user_id"),
                 "assigned_user_id": booking.get("assigned_user_id"),
                 "duration_minutes": booking.get("duration_minutes"),
                 "rescheduled_at": new_sched_local.isoformat() if new_sched_local else None,

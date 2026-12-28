@@ -1,6 +1,6 @@
 # NURA · Dos recorridos de aceptación para el piloto
 
-Base publicada [035](../README.md) · 26 de diciembre de 2026. **La validación manual está pendiente.** La guía de inicio mide configuración y primeros registros. La aceptación exige comprobar el resultado y volver a encontrarlo al recargar.
+Base publicada [036](../README.md) · 27 de diciembre de 2026. **La validación manual está pendiente.** La guía de inicio mide configuración y primeros registros. La aceptación exige comprobar el resultado y volver a encontrarlo al recargar.
 
 ## Preparación
 
@@ -160,3 +160,13 @@ La matriz describe los permisos actuales con COMMERCE activo. Antes del piloto, 
 2. Con cuentas distintas, verificar que Operaciones registra el corte, el dueño lo corrige y Crédito ve ambas versiones. Verificar actor y motivo. Cambiar el rol de prueba, desactivar COMMERCE y reactivarlo. Revisar permisos al siguiente acceso e historial intacto.
 3. Repetir con [documentos](../tests/test_r2a_kyc_documents.py), [fotos](../tests/test_commerce_delivery1.py), [archivos y stock](../tests/test_catalog_files.py), [Inbox](../tests/test_inbox.py) y [conversaciones del asistente](../tests/test_r2a_assistant_http.py).
 4. Para cada integración real usar dos organizaciones de prueba independientes. Verificar la asignación de cuenta, origen, destinatario y estado. Registrar versión, fecha y resultado sin credenciales ni mensajes de clientes. El simulador de Epos Now y las pruebas locales de WhatsApp no cubren la entrega real.
+
+### Permisos de equipo con sesiones abiertas
+
+Con una cuenta de prueba de Operaciones, mantener la sesión abierta mientras el dueño cambia el rol a Crédito y después a Ventas. Verificar que el empleado no puede administrar usuarios, consultar auditoría ni exportar el catálogo. En Ventas, intentar un abono y comprobar que no se registra. Restaurar Operaciones y registrar el abono una sola vez. Desactivar y reactivar la cuenta. La sesión anterior debe seguir cerrada y el acceso requiere iniciar sesión de nuevo. Revisar el evento de denegación con el dueño.
+
+### Agenda de equipo y auditoría · revisión 036
+
+1. Usar dos negocios ficticios. Con el dueño del primero activar dos integrantes y definir una pausa. Con Ventas agendar para otro integrante a las 10:15. Probar una segunda cita de 30 minutos a las 10:00 con el mismo integrante. Debe rechazarse sin crear un contacto. Comprobar la alternativa con otro integrante y otro cliente.
+2. Reasignar la cita desde la cuenta del dueño. Revisar la bitácora del negocio. Los identificadores de actividad enlazan la reserva y su cambio. Distinguir al operador del responsable anterior y del nuevo. Comprobar la duración y la ausencia de notas y nombres de servicios en los detalles. Ventas y el otro negocio no deben acceder a estos eventos.
+3. Desactivar al segundo integrante sin cerrar su sesión. Comprobar que no puede consultar ni crear citas y que deja de estar disponible para nuevas reservas. Revisar las citas ya asignadas. Al reactivarlo, exigir un inicio de sesión nuevo.

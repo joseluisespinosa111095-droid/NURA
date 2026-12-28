@@ -164,3 +164,65 @@ def test_adopt_previous_lead_only_reminder_in_place(dq_env):
         outcome="rescheduled",assigned_user_id=second,duration_minutes=30,next_action_at=DAY+"T11:30"))
     assert result.status_code==200,result.text
     assert c.post(API,json=visit(dq_env["u_c"],"11:30","5511111161"),headers=h).status_code==201
+
+
+def test_booking_audit_distinguishes_operator_from_provider(dq_env):
+    from models import AuditLogModel
+
+    owner, headers, settings, second = setup(dq_env)
+    first = dq_env["u_c"]
+    staff, sh = _login("staff@tenantc.com")
+    other, _ = _login("owner@tenantb.com")
+    audit = "/api/admin/audit-logs"
+    assert owner.post(SETTINGS, json=settings, headers=headers).status_code == 200
+    secret = "private-test-detail"
+    data = dict(visit(first, "10:15", "5511111191"), service_name=secret, notes=secret)
+    result = staff.post(API, json=data, headers=sh)
+    assert result.status_code == 201, result.text
+    created = result.json()
+    change = dict(contact_type="lead", contact_id=created["lead_id"],
+                  interaction_id=created["interaction_id"], outcome="rescheduled",
+                  assigned_user_id=second, duration_minutes=45, next_action_at=DAY+"T11:30",
+                  note=secret)
+    moved = owner.post(API+"/disposition", json=change, headers=headers)
+    assert moved.status_code == 200, moved.text
+    assert staff.get(audit).status_code == 403
+    assert not any(row["event_type"].startswith("CALENDAR_") for row in other.get(audit).json())
+    logs = owner.get(audit)
+    assert logs.status_code == 200 and secret not in logs.text
+    events = {row["event_type"]: row for row in logs.json()}
+    config = events["CALENDAR_SETTINGS_UPDATED"]["details"]
+    assert config["provider_count"] == "2" and config["review_count"] == "0"
+    before = events["CALENDAR_ACTIVITY_SCHEDULED"]
+    after = events["CALENDAR_ACTIVITY_DISPOSITION"]
+    assert (before["actor_user_id"], after["actor_user_id"]) == (second, first)
+    start, end = before["details"], after["details"]
+    assert start["interaction_id"] == end["previous_interaction_id"] == str(created["interaction_id"])
+    assert end["interaction_id"] == str(moved.json()["interaction_id"])
+    assert start["assigned_user_id"] == end["previous_assigned_user_id"] == str(first)
+    assert end["assigned_user_id"] == str(second)
+    assert (start["duration_minutes"], end["duration_minutes"]) == ("30", "45")
+    with dq_env["SessionLocal"]() as db:
+        for event in (before, after):
+            raw = db.get(AuditLogModel, event["id"]).details_json
+            assert all(value not in raw for value in (secret, "5511111191", "Persona", "Equipo B"))
+
+
+def test_disabled_staff_session_cannot_read_or_write_calendar(dq_env):
+    owner, headers, settings, second = setup(dq_env)
+    staff, _ = _login("staff@tenantc.com")
+    writer, writer_headers = _login("staff@tenantc.com")
+    path = f"/api/admin/users/{second}"
+    slots = API + "/slots?day=" + DAY
+    assert owner.post(SETTINGS, json=settings, headers=headers).status_code == 200
+    assert staff.get(slots).status_code == 200
+    assert owner.post(API, json=visit(second, "11:30", "5511111192"), headers=headers).status_code == 201
+    assert owner.patch(path, json={"is_active": False}, headers=headers).status_code == 200
+    assert staff.get(slots).status_code == 401
+    assert writer.post(API, json=visit(dq_env["u_c"], "11:30", "5511111193"), headers=writer_headers).status_code == 401
+    assert owner.post(API, json=visit(second, "12:00", "5511111194"), headers=headers).status_code == 409
+    assert owner.patch(path, json={"is_active": True}, headers=headers).status_code == 200
+    assert staff.get(slots).status_code == 401
+    fresh, _ = _login("staff@tenantc.com")
+    events = fresh.get(API + "?month=5&year=2032").json()["events"]
+    assert [e["assigned_user_id"] for e in events if e["time"] == "11:30"] == [second]
