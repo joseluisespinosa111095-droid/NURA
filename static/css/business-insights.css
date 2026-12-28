@@ -1,0 +1,59 @@
+/* Scoped to the owner's private panel. Existing glass and dark-mode tokens apply. */
+#business-insights[hidden] { display: none !important; }
+#business-insights {
+    margin-bottom: 18px;
+    padding: clamp(14px, 2vw, 21px);
+    color: var(--nura-text-primary);
+}
+#business-insights header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    margin-bottom: 12px;
+}
+#insights-title { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -.02em; }
+#insights-mode, #insights-answer small {
+    display: block;
+    color: var(--nura-text-secondary);
+    font-size: 12px;
+    line-height: 1.55;
+}
+#insights-questions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+#business-insights button {
+    min-height: 44px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.4;
+    cursor: pointer;
+    color: var(--nura-link);
+    padding: 11px 13px;
+    border: 1px solid var(--nura-border);
+    border-radius: 12px;
+    background: var(--nura-surface-muted);
+    text-align: left;
+}
+#business-insights button:hover, #business-insights button[aria-pressed="true"] {
+    border-color: var(--nura-link);
+    background: var(--nura-brand-soft);
+}
+#business-insights button:focus-visible { outline: 2px solid var(--nura-link); outline-offset: 2px; }
+#insights-answer:not(:empty) {
+    font-size: 14px;
+    line-height: 1.55;
+    margin-top: 16px;
+    border-top: 1px solid var(--nura-border);
+    padding-top: 14px;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+}
+#insights-answer strong { display: block; font-size: 16px; font-weight: 600; }
+#insights-answer p, #insights-answer small { margin: 6px 0 0; }
+#insights-answer button { margin-top: 10px; background: var(--nura-brand); border-color: var(--nura-brand); color: white; }
+#insights-answer button:hover { background: var(--nura-brand-hover); color: white; }
+@media (max-width: 760px) {
+    #insights-questions { grid-template-columns: minmax(0, 1fr); }
+    #insights-answer button { width: 100%; text-align: center; }
+}

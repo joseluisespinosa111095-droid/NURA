@@ -264,9 +264,11 @@
 
         async function checkAuthStatus() {
             try {
+                const sessionCsrf = getCookie('csrf_token');
                 const res = await fetch('/api/auth/me');
                 if (res.ok) {
                     const data = await res.json();
+                    window.BusinessInsights?.configure(data, sessionCsrf);
                     currentUser = data;
                     const accountLang = (data.preferred_language === 'es') ? 'es' : 'en';
                     await NuraI18n.setLanguage(accountLang, { persist: false });
@@ -337,6 +339,7 @@
         }
 
         function mostrarAuthView() {
+            window.BusinessInsights?.configure(null);
             Inbox.configure(null);
             Directory.configure(null);
             Activation.reset();
@@ -380,6 +383,7 @@
         }
 
         async function cerrarSesion() {
+            window.BusinessInsights?.reset();
             try {
                 await fetch('/api/auth/logout', {
                     method: 'POST',
@@ -482,6 +486,7 @@
 
             targetTab.classList.add('active');
             Inbox.navigate(tabId);
+            window.BusinessInsights?.navigate(tabId);
             Directory.navigate(tabId);
             Activation.navigate(tabId);
             if (returningHome && !platformMode && hasModule('COMMERCE')) loadDashboardSummary();

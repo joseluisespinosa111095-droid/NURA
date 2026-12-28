@@ -448,15 +448,16 @@ def test_a1_superadmin_receives_403_on_all_commercial_routes_without_mutations(p
             ("GET", "/api/commerce/quotes", {}),
             ("POST", "/api/commerce/quotes", {"json": {"customer_id": cust_id, "items": [{"description": "Test", "quantity": 1, "unit_price": 100.0}]}}),
             ("PATCH", "/api/commerce/quotes/1", {"json": {"status": "closed_lost"}}),
-            # Dashboard & conversations / assistant (6)
+            # Dashboard, conversations and owner insights (7)
             ("GET", "/api/dashboard/summary", {}),
             ("GET", "/api/conversations", {}),
             ("POST", "/api/conversations", {"json": {"title": "Super Conv"}}),
             ("GET", f"/api/conversations/{conv_id}/messages", {}),
             ("DELETE", f"/api/conversations/{conv_id}", {}),
             ("POST", "/chat-ejecutivo", {"json": {"mensaje": "Hola"}}),
+            ("POST", "/api/intelligence/ask", {"json": {"intent": "sales_mtd"}}),
         ]
-        assert len(commercial_calls) == 77
+        assert len(commercial_calls) == 78
 
         for method, path, kwargs in commercial_calls:
             req_kwargs = dict(kwargs)
@@ -748,6 +749,7 @@ def test_c_fastapi_route_inventory_and_effective_dependency_coverage(p3_env):
         ("GET", "/api/conversations/{conv_id}/messages"),
         ("DELETE", "/api/conversations/{conv_id}"),
         ("POST", "/chat-ejecutivo"),
+        ("POST", "/api/intelligence/ask"),
     }
 
     all_expected = PUBLIC_ROUTES | AUTH_OWN_ACCOUNT_ROUTES | PLATFORM_ROUTES | COMMERCIAL_ROUTES
