@@ -1,0 +1,84 @@
+"""Owner-only, read-only answers. No chat history, provider calls or model-generated queries."""
+from datetime import datetime, timezone
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import BigInteger, cast, func
+
+from models import CommerceQuoteModel as Quote
+from services.intelligence import accepted_candidates
+from services.sales import period_totals
+
+Intent = Literal["sales_mtd", "receipts_mtd", "accepted_unconverted"]
+
+
+class BusinessQuestion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    intent: Intent
+    locale: Literal["es", "en"] = "es"
+
+
+class BusinessAnswer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    intent: Intent
+    source: Literal["commerce_sales", "commerce_payments", "accepted_quotes"]
+    scope: Literal["month_to_date", "current"]
+    start_utc: datetime | None
+    as_of_utc: datetime
+    timezone: str
+    currency: Literal["MXN"] = "MXN"
+    count: int = Field(ge=0)
+    amount_cents: int = Field(ge=0)
+    ticket_cents: int | None = Field(default=None, ge=0)
+    prior_sales_cents: int | None = Field(default=None, ge=0)
+    references: list[str] = Field(default_factory=list, max_length=5)
+    answer: str
+    action: Literal["sales", "receipts", "quotes_to_review"]
+    engine: Literal["local"] = "local"
+
+
+def _money(cents):
+    return f"${cents // 100:,}.{cents % 100:02d} MXN"
+
+
+def business_answer(db, tenant, question, now):
+    """One SQL statement per answer. Quotes are current, never historical snapshots."""
+    if now.tzinfo is None:
+        raise ValueError("Missing business timezone")
+    intent = question.intent
+    es = question.locale == "es"
+    common = dict(intent=intent, as_of_utc=now.astimezone(timezone.utc),
+                  timezone=getattr(now.tzinfo, "key", "UTC" if not now.utcoffset() else "Etc/GMT+7"))
+    if intent == "accepted_unconverted":
+        # Quotes store decimal pesos. Window totals include every eligible quote,
+        # even though only the first five folios are returned to the owner.
+        cents = cast(func.round(Quote.total_amount * 100), BigInteger)
+        rows = accepted_candidates(
+            db, tenant, Quote.quote_number, func.count(Quote.id).over(), func.sum(cents).over()
+        ).order_by(Quote.id).limit(5).all()
+        n, total = (rows[0][1], int(rows[0][2])) if rows else (0, 0)
+        answer = (f"Cotizaciones aceptadas sin venta: {n}. Valor potencial: {_money(total)}."
+                  if es else f"Accepted quotes without a sale: {n}. Potential value: {_money(total)}.")
+        return BusinessAnswer(**common, scope="current", start_utc=None, source="accepted_quotes",
+                              count=n, amount_cents=total, references=[r[0] for r in rows],
+                              answer=answer, action="quotes_to_review")
+
+    receipts = intent == "receipts_mtd"
+    stats = period_totals(db, tenant, now, receipts=receipts, split_prior=receipts)
+    n, amount = stats.month_count, _money(stats.month)
+    common.update(scope="month_to_date", start_utc=stats.start_utc, count=n, amount_cents=stats.month)
+    if receipts:
+        prior = _money(stats.prior_sales)
+        answer = (f"Este mes cobraste {amount}. Recibos: {n}. De ventas anteriores: {prior}."
+                  if es else f"This month you collected {amount}. Receipts: {n}. From earlier sales: {prior}.")
+        return BusinessAnswer(**common, source="commerce_payments", action="receipts",
+                              prior_sales_cents=stats.prior_sales, answer=answer)
+
+    # Round half a cent up using only integer operations. No ticket when n == 0.
+    ticket = (2 * stats.month + n) // (2 * n) if n else None
+    answer = (f"Este mes vendiste {amount}. Ventas registradas: {n}."
+              if es else f"This month you sold {amount}. Sales recorded: {n}.")
+    if ticket is not None:
+        answer += (f" Ticket promedio de {_money(ticket)}." if es else f" Average sale of {_money(ticket)}.")
+    return BusinessAnswer(**common, source="commerce_sales", action="sales",
+                          ticket_cents=ticket, answer=answer)

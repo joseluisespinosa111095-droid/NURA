@@ -247,3 +247,29 @@ def test_team_calendar_locks_empty_interval_before_insert(register):
             future.result(timeout=5)
         assert err.value.status_code == 409
         assert db.query(InteractionModel).filter_by(tenant_id=tenant, assigned_user_id=actors[0]).count() == 1
+
+
+def test_postgres_owner_insights_share_commercial_metrics(register):
+    from datetime import datetime, timezone
+    from decimal import Decimal
+    from models import CommerceQuoteModel, CommerceSale
+    from services.business_insights import BusinessQuestion, business_answer
+    from services.sales import sales_summary
+
+    sessions, tenant, actors, sale = register
+    with sessions() as db:
+        record = db.get(CommerceSale, sale)
+        db.add(CommerceQuoteModel(tenant_id=tenant, customer_id=record.customer_id,
+                                  quote_number="COT-PG", status="closed_won", total_amount=Decimal("95.09")))
+        db.flush()
+        now = record.created_at.astimezone(timezone.utc)
+        def metric(intent):
+            return business_answer(db, tenant, BusinessQuestion(intent=intent), now)
+
+        sold, paid = metric("sales_mtd"), metric("receipts_mtd")
+        summary = sales_summary(db, tenant, now)
+        assert sold.amount_cents == sold.ticket_cents == summary["sold_month"] == 600000
+        assert paid.amount_cents == summary["received_month"] == 150000
+        assert paid.prior_sales_cents == 0 and paid.count == 1
+        pending = metric("accepted_unconverted")
+        assert pending.amount_cents == 9509 and pending.references == ["COT-PG"]

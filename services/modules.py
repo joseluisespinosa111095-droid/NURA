@@ -1,3 +1,4 @@
+import os
 from datetime import datetime, timezone
 from typing import Iterable, Optional
 
@@ -20,6 +21,17 @@ REAL_ESTATE_MODULE_CODE = "REAL_ESTATE"
 COMMERCE_MODULE_CODE = "COMMERCE"
 LENDING_ENTITY_NAME_KEY = "lending_entity_name"
 MAX_LENDING_ENTITY_NAME_LEN = 200
+
+
+def business_insights_enabled(user, modules) -> bool:
+    """Pilot allowlist is managed on the server, independently of plan names."""
+    if (not user.is_active or user.is_superadmin or user.role != "OWNER_ADMIN"
+            or not user.tenant or not user.tenant.is_active or user.tenant.slug == PLATFORM_TENANT_SLUG
+            or not {CORE_MODULE_CODE, COMMERCE_MODULE_CODE}.issubset(modules)):
+        return False
+    tenants = os.getenv("NURA_INTELLIGENCE_TENANTS", "").split(",")
+    return str(user.tenant_id) in {item.strip() for item in tenants if item.strip().isdecimal()}
+
 
 MODULE_SEQUENCE_ENTITIES: dict[str, tuple[str, ...]] = {
     CORE_MODULE_CODE: ("customers", "leads"),

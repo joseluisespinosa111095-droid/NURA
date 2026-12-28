@@ -31,6 +31,7 @@
     <link rel="stylesheet" href="/static/css/app.css?v=cat05">
     <link rel="stylesheet" href="/static/css/team-calendar.css?v=1">
     <link rel="stylesheet" href="/static/css/real-estate.css?v=re041">
+    <link rel="stylesheet" href="/static/css/business-insights.css?v=1" media="screen">
     <link rel="stylesheet" href="/static/css/appearance.css?v=appearance-2" media="screen">
     <script src="/static/js/appearance.js?v=appearance-2"></script>
 </head>
@@ -2776,6 +2777,14 @@
                     <!-- PRESERVED MODULE: NURA ASSISTANT (#tab-ia)                -->
                     <!-- ========================================================= -->
                     <section id="tab-ia" class="tab-content">
+                        <section id="business-insights" class="fintech-card" aria-labelledby="insights-title" hidden>
+                            <header>
+                                <h2 id="insights-title"></h2>
+                                <span id="insights-mode"></span>
+                            </header>
+                            <div id="insights-questions" role="group" aria-labelledby="insights-title"></div>
+                            <div id="insights-answer" aria-live="polite" aria-atomic="true"></div>
+                        </section>
                         <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
                             <div class="lg:col-span-4 fintech-card p-4 bg-white space-y-4">
                                 <div class="flex items-center justify-between pb-3 border-b border-slate-100">
@@ -5393,20 +5402,21 @@
     <script src="/static/js/20-integrations.js?v=1"></script>
     <script src="/static/js/19-inbox.js?v=wa1"></script>
     <script src="/static/js/18-directory.js?v=team-1"></script>
-    <script src="/static/js/03-core-auth.js?v=inbox1"></script>
+    <script src="/static/js/03-core-auth.js?v=insights-1"></script>
     <script src="/static/js/04-platform.js?v=inbox1"></script>
     <script src="/static/js/16-activation.js?v=focus-1"></script>
                         <script src="/static/js/15-home.js?v=focus-1"></script>
     <script src="/static/js/05-dashboard-customers.js?v=360-20"></script>
     <script src="/static/js/06-leads.js?v=360-6"></script>
     <script src="/static/js/07-loans-payments.js?v=360-6"></script>
+    <script src="/static/js/business-insights.js?v=1"></script>
     <script src="/static/js/08-team-assistant.js?v=appearance-2"></script>
     <script src="/static/js/09-extensions.js?v=035"></script>
     <script src="/static/js/09b-lending-extensions.js?v=20261128-uxd"></script>
     <script src="/static/js/10-broker.js?v=360-6"></script>
     <script src="/static/js/team-calendar.js?v=1"></script>
     <script src="/static/js/11-calendar.js?v=team-1"></script>
-    <script src="/static/js/12-daily-queue.js?v=team-1"></script>
+    <script src="/static/js/12-daily-queue.js?v=insights-1"></script>
     <script src="/static/js/13-catalog.js?v=cat05"></script>
     <script src="/static/js/14-sales.js?v=cat05"></script>
     <script src="/static/js/13-commerce.js?v=cat05"></script>

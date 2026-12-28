@@ -1,21 +1,55 @@
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 
 from core.config import logger
 from core.security import get_client_ip
-from dependencies.auth import require_commercial_tenant, require_module, verify_csrf
+from core.utils import get_crm_timezone
+from dependencies.auth import (
+    request_module_codes, require_commercial_tenant, require_module, require_roles, verify_csrf,
+)
 from dependencies.db import get_db
 from models import ChatMessageModel, ConversationModel, UserModel
 from schemas.core_crm import ChatRequest
 from services.audit import record_audit_event
 from services.external import AIService
-from services.modules import get_enabled_module_codes
+from services.business_insights import BusinessAnswer, BusinessQuestion, business_answer
+from services.modules import business_insights_enabled, get_enabled_module_codes
 
 router = APIRouter()
 require_core_module = require_module("CORE")
+
+
+@router.post("/api/intelligence/ask", response_model=BusinessAnswer,
+             dependencies=[Depends(verify_csrf), Depends(require_core_module), Depends(require_module("COMMERCE"))])
+def ask_business(
+    question: BusinessQuestion, request: Request, response: Response,
+    user: UserModel = Depends(require_roles("OWNER_ADMIN")),
+    db: Session = Depends(get_db),
+):
+    if request.query_params:
+        raise HTTPException(422, "Unexpected query parameters")
+    headers = {"Cache-Control": "private, no-store"}
+
+    def audit(outcome):
+        record_audit_event(db, "BUSINESS_QUERY", "intelligence", outcome,
+                           actor=user, resource_id=question.intent)
+
+    if not business_insights_enabled(user, request_module_codes(request, user, db)):
+        audit("DENIED")
+        raise HTTPException(403, "Business insights disabled", headers=headers)
+    try:
+        result = business_answer(db, user.tenant_id, question, datetime.now(get_crm_timezone()))
+    except Exception as error:
+        db.rollback()
+        logger.error("Business query unavailable (%s)", type(error).__name__)
+        audit("ERROR")
+        raise HTTPException(503, "Business data unavailable", headers=headers) from None
+    audit("SUCCESS")
+    response.headers.update(headers)
+    return result
 
 
 # --- CONVERSATIONS & NURA ASSISTANT ---

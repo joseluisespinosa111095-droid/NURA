@@ -43,15 +43,21 @@ def payment(due, today):
     return priority(reason, due)
 
 
-def accepted_quotes(db, tenant, now, contact=None):
-    """Only a matching quote reference can attribute attendance to this sale."""
+def accepted_candidates(db, tenant, *columns):
+    """The same eligibility and tenant-scoped joins power My Day and owner metrics."""
     cid = func.coalesce(Quote.customer_id, Lead.converted_customer_id)
-    rows = db.query(Quote, Customer.full_legal_name, Lead.full_name, cid).select_from(Quote).outerjoin(
+    return db.query(*columns).select_from(Quote).outerjoin(
         Lead, (Lead.tenant_id == tenant) & (Lead.id == Quote.lead_id)
     ).outerjoin(Customer, (Customer.tenant_id == tenant) & (Customer.id == cid)
     ).outerjoin(Sale, (Sale.tenant_id == tenant) & (Sale.quote_id == Quote.id)
     ).filter(Quote.tenant_id == tenant, Quote.status == 'closed_won', Sale.id.is_(None),
              or_(Customer.status == 'ACTIVE', (cid.is_(None)) & Lead.stage.notin_(['LOST','CONVERTED'])))
+
+
+def accepted_quotes(db, tenant, now, contact=None):
+    """Only a matching quote reference can attribute attendance to this sale."""
+    cid = func.coalesce(Quote.customer_id, Lead.converted_customer_id)
+    rows = accepted_candidates(db, tenant, Quote, Customer.full_legal_name, Lead.full_name, cid)
     if contact:
         kind, key = contact
         rows = rows.filter(cid == key if kind == 'customer' else Quote.lead_id == key)

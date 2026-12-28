@@ -361,12 +361,14 @@
             document.getElementById(id).replaceChildren();
         const labels=_isEs()?{all:'Prioridades',due:'Citas y seguimientos',quotes:'Cotizaciones',recover:'Retomar contacto',collections:'Cobranza',cooling:'Sin contacto'}:
             {all:'Priorities',due:'Follow-ups',quotes:'Quotes',recover:'Reconnect',collections:'Collections',cooling:'Inactive'};
-        const match=(r,key)=>key==='all'||(r.segment||r.group)===key;
+        // Keep the dedicated owner drill-down separate from expiry and follow-ups.
+        if (dqState.filter==='accepted') labels.accepted=_isEs()?'Aceptadas sin venta':'Accepted without sale';
+        const match=(r,key)=>key==='accepted' ? r.item.entity_type==='accepted' : key==='all'||(r.segment||r.group)===key;
         for (const r of rows) {
             if (!r.segment && r.group==='suggestion') r.segment=['expiry','accepted'].includes(r.item.entity_type)?'quotes':'recover';
         }
         const id=r=>r.key+'@'+r.at;
-        if (!rows.some(r=>match(r,dqState.filter))) dqState.filter='all';
+        if (dqState.filter!=='accepted' && !rows.some(r=>match(r,dqState.filter))) dqState.filter='all';
         const draw=()=>{
             for (const b of filters.children) b.setAttribute('aria-pressed',String(b.dataset.filter===dqState.filter));
             const shown=rows.filter(r=>match(r,dqState.filter))
@@ -379,6 +381,9 @@
                     <button type="button" data-defer="${i}" aria-pressed="${delayed}">${label}</button></div>
                     ${_renderCard(r.item,r.group)}</section>`;
             }).join('');
+            if (dqState.filter==='accepted' && shown.length===0) {
+                list.textContent=_isEs()?'Ya no hay cotizaciones aceptadas sin venta.':'No accepted quotes are awaiting a sale.';
+            }
             list.onclick=e=>{
                 const btn=e.target.closest('[data-defer]');
                 if (!btn) return;
@@ -391,7 +396,7 @@
         filters.replaceChildren();
         for (const [key,label] of Object.entries(labels)) {
             const count=rows.filter(r=>match(r,key)).length;
-            if (!count) continue;
+            if (!count && key!=='accepted') continue;
             const b=document.createElement('button');
             b.type='button';
             b.dataset.filter=key;
