@@ -35,7 +35,7 @@ def verify_database_schema_compatibility(db_engine):
         tables = set(inspector.get_table_names())
         base_required_tables = {
             "wa_pilot_messages", "inbox_threads", "inbox_messages", "inbox_templates",
-            "tenants", "tenant_sequences",
+            "tenants", "tenant_sequences", "calendar_settings",
             "platform_modules", "platform_module_dependencies", "tenant_modules",
             "re_media",
             "re_opportunities",
@@ -54,6 +54,10 @@ def verify_database_schema_compatibility(db_engine):
         if not base_required_tables.issubset(tables):
             missing = base_required_tables - tables
             raise RuntimeError(f"Database schema is missing required tables: {missing}")
+
+        booking = {"assigned_user_id", "duration_minutes", "service_name", "original_booking"}
+        if booking - {c["name"] for c in inspector.get_columns("interactions")}:
+            raise RuntimeError("Missing team calendar columns")
 
         catalog_cols = {c["name"] for c in inspector.get_columns("commerce_items")}
         required = {"sku", "barcode", "brand", "category", "attributes", "external_id", "origin", "stock_snapshot"}

@@ -23,6 +23,7 @@
         scheduleContactKind: 'lead', // 'lead' | 'customer'
         contactLoadSeq: 0,
         mobileGrid: false,
+        day: null, booking: null, showMonth:false, requestId:0,
     };
 
     const MONTHS_EN = [
@@ -192,7 +193,7 @@
                     <span class="appt-time">${_esc(timeLabel)}</span>
                     <button type="button" class="appt-person" ${clickHandler ? `onclick="${clickHandler}"` : 'disabled'}>
                         <strong>${name}</strong>
-                        <span><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" role="img" aria-label="${typeLabel}">${icon}</svg>${_esc(notesClean || typeLabel)}</span>
+                        <span><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" role="img" aria-label="${typeLabel}">${icon}</svg>${_esc(ev.provider_name ? [ev.provider_name,ev.service_name,ev.duration_minutes+' min'].filter(Boolean).join(' · ') : notesClean || typeLabel)}</span>
                     </button>
                     <div class="appt-actions">
                         ${waUrl ? `<a href="${_esc(waUrl)}" target="_blank" rel="noopener noreferrer"><svg class="w-3.5 h-3.5 shrink-0" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.03 2C6.5 2 2 6.49 2 12c0 1.77.46 3.49 1.34 5.01L2 22l5.13-1.34A9.97 9.97 0 0 0 12.03 22C17.56 22 22 17.51 22 12S17.56 2 12.03 2Zm5.82 14.18c-.25.7-1.45 1.33-2.01 1.42-.52.08-1.18.11-1.91-.12-.44-.14-1-.33-1.72-.64-3.03-1.31-5-4.38-5.15-4.58-.15-.2-1.23-1.64-1.23-3.13 0-1.49.78-2.22 1.06-2.52.28-.3.61-.38.81-.38.2 0 .41 0 .59.01.19.01.44-.07.69.53.25.6.86 2.09.93 2.24.08.15.13.33.03.53-.1.2-.15.33-.3.5-.15.18-.32.4-.45.53-.15.15-.31.31-.13.61.18.3.79 1.3 1.7 2.1 1.17 1.04 2.15 1.37 2.45 1.52.3.15.48.13.66-.08.18-.2.75-.88.95-1.18.2-.3.41-.25.68-.15.28.1 1.77.83 2.07.98.3.15.5.23.58.35.07.13.07.73-.18 1.43Z"/></svg> WhatsApp</a>` : ''}
@@ -259,7 +260,13 @@
             calState.year = Number(today.slice(0,4));
             calState.month = Number(today.slice(5,7));
             calState.events = [];
+            calState.booking = null;
+            calState.day = today;
+            calState.showMonth = false;
+            calState.eventsByKey.clear();
         }
+        const requestId=++calState.requestId, viewer=currentUser;
+        const current=()=>requestId===calState.requestId && viewer===currentUser;
         calState.loading = true;
         renderAllMountedCalendars();
 
@@ -271,6 +278,8 @@
             }
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
+            if (!current()) return;
+            calState.booking=data.booking || null;
             const past = Array.isArray(data.history) ? data.history : [];
             const scheduled = Array.isArray(data.events) ? data.events : [];
             calState.events = [...scheduled, ...past].sort((a,b)=>String(a.time).localeCompare(String(b.time)));
@@ -286,6 +295,8 @@
                 renderDashboardTodayAppointments();
             }
         } catch (err) {
+            if (!current()) return;
+            calState.booking=null;
             console.error('Calendar load error:', err);
             calState.events = [];
             calState.counts = { total: 0, calls: 0, meetings: 0 };
@@ -293,6 +304,7 @@
                 NuraUI.toast(_isEs() ? 'No se pudo cargar el calendario' : 'Could not load calendar', { type: 'error' });
             }
         } finally {
+            if (!current()) return;
             calState.loading = false;
             renderAllMountedCalendars();
         }
@@ -310,6 +322,9 @@
 
     function renderCalendarInto(rootEl) {
         const isEs = _isEs();
+        if (calState.booking?.revision && !calState.showMonth) {
+            return TeamAgenda.board(rootEl,calState,_registerCalEvent,renderAllMountedCalendars,loadCrmCalendar);
+        }
         const monthLabel = `${(isEs ? MONTHS_ES : MONTHS_EN)[calState.month - 1]} ${calState.year}`;
         const weekdays = isEs ? WEEKDAYS_ES : WEEKDAYS_EN;
         const todayIso = _todayLocalIso();
@@ -363,6 +378,7 @@
                     return `<button type="button" data-cal-history="true" onclick="${clickHandler}"
                         class="w-full text-left p-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700">
                         <span class="block truncate">${_esc(ev.time)} · ${_esc(ev.person_name)}</span>
+                        <span class="block truncate">${_esc(ev.provider_name)}</span>
                         <strong class="${ev.outcome==='ATTENDED'?'text-emerald-700':'text-slate-600'}">${_esc(status)}</strong>
                     </button>`;
                 }
@@ -376,6 +392,7 @@
                             <span class="font-bold truncate">${_esc(ev.person_name)}</span>
                             <span class="ml-auto font-mono text-[10px] opacity-75 shrink-0">${_esc(ev.time)}</span>
                         </button>
+                        ${ev.provider_name?'<strong>'+_esc(ev.provider_name)+' · '+ev.duration_minutes+' min</strong>':''}
                         <div class="flex items-center justify-between gap-1 min-w-0">
                             <span class="text-[9px] font-semibold px-1.5 py-px rounded shrink-0 ${contactBadgeCls}">${_esc(contactLabel)}</span>
                             ${canDisp ? `<button type="button" data-cal-registrar-btn="true" onclick="openCalendarDispositionModal('${_esc(evKey)}')" class="text-[9px] font-semibold px-1.5 py-px rounded bg-white/85 hover:bg-white text-slate-700 border border-slate-300/70 transition shrink-0" title="${isEs ? 'Registrar resultado de cita' : 'Record outcome'}">✓ ${isEs ? 'Registrar' : 'Record'}</button>` : (ev.record_number ? `<span class="font-mono text-[9px] opacity-65 truncate">${_esc(ev.record_number)}</span>` : '')}
@@ -424,6 +441,10 @@
                     </div>
                 </div>
 
+                <div class="ag ag-actions">
+                    ${calState.booking?.revision?'<button type="button" data-team-day>'+(isEs?'Ver día por persona':'Day by provider')+'</button>':''}
+                    ${currentUser?.role==='OWNER_ADMIN'?'<button type="button" data-settings>'+(isEs?'Horario y equipo':'Hours and team')+'</button>':''}
+                </div>
                 <!-- Legend -->
                 <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
                     <div class="flex items-center gap-3 flex-wrap">
@@ -458,6 +479,15 @@
                 </div>
             </div>
         `;
+        const settings=rootEl.querySelector('[data-settings]');
+        if (settings) settings.onclick=TeamAgenda.settings;
+        const day=rootEl.querySelector('[data-team-day]');
+        if (day) day.onclick=()=>{
+            const prefix=calState.year+'-'+_pad2(calState.month)+'-';
+            if (!calState.day?.startsWith(prefix)) calState.day=prefix+'01';
+            calState.showMonth=false;
+            renderAllMountedCalendars();
+        };
         rootEl.querySelector('.cal-switch').onclick = () => {
             calState.mobileGrid = !calState.mobileGrid;
             renderAllMountedCalendars();
@@ -495,7 +525,16 @@
     const scheduleModal = document.getElementById('calendar-schedule-modal');
     const scheduleForm = document.getElementById('cal-sched-form');
     let searchTimer, selectedContact, scheduleOpener;
-    let saving = false;
+    let saving = false, picker=null, movePicker=null, bookingDay=null;
+    function startPicker(slot) {
+        picker?.close();
+        picker=null;
+        if (field('activity-type').value==='MEETING') {
+            picker=TeamAgenda.picker({input:field('datetime'),submit:field('submit-btn'),
+                day:bookingDay,contact:()=>selectedContact,slot});
+        }
+    }
+    field('activity-type').onchange=()=>{clearFeedback();startPicker();};
 
     function canCreateLead() {
         return typeof currentUser !== 'undefined' &&
@@ -528,6 +567,7 @@
         clearTimeout(searchTimer);
         ++calState.contactLoadSeq;
         selectedContact = contact;
+        picker?.reload();
         field('picker').hidden = mode !== 'search';
         field('selected').hidden = mode !== 'selected';
         field('create').hidden = field('create').disabled = mode !== 'new';
@@ -613,11 +653,14 @@
     }
 
     let linkedQuote = null, linkedEstate = null, onReturn = null, fromQueue = false;
-    function openCalendarScheduleModal(prefillDateIso = null, defaultKind = 'lead', quote = null, returnToBuyer = null) {
+    function openCalendarScheduleModal(prefillDateIso = null, defaultKind = 'lead', quote = null, returnToBuyer = null, slot = null) {
         if (!scheduleModal || saving || !_canAccessCalendar()) return;
+        picker?.close();picker=null;
         scheduleOpener = document.activeElement;
         scheduleForm.reset();
-        field('datetime').value = (prefillDateIso || _todayLocalIso()) + 'T10:00';
+        bookingDay=prefillDateIso || _todayLocalIso();
+        field('datetime').value=bookingDay+'T10:00';
+        field('activity-type').value='MEETING';
         scheduleModal.classList.remove('hidden');
         scheduleModal.firstElementChild.scrollTop = 0;
         fromQueue = quote?.fromDailyQueue === true;
@@ -633,20 +676,25 @@
         const linked = !!(person || fromQueue || linkedEstate || linkedQuote);
         field('activity-type').disabled = linked;
         field('change').hidden = linked;
-        if (!linked) return scheduleMode('search');
+        if (!linked) {
+            const contacts = scheduleMode('search');
+            startPicker(slot);
+            return contacts;
+        }
         const customer = person ? (person.kind==='customer' && person.id) : quote.customer_id || quote.converted_customer_id;
         calState.scheduleContactKind = customer ? 'customer' : 'lead';
         scheduleMode('selected', {id:customer || person?.id || quote.lead_id, contact_type:calState.scheduleContactKind,
             name:person ? person.name : quote.contact_name+' · '+quote.quote_number});
         field('activity-type').value = 'MEETING';
         field('datetime').value = '';
-        field('datetime').focus();
+        startPicker(slot);
     }
 
     function closeCalendarScheduleModal() {
         if (saving) return;
         clearTimeout(searchTimer);
         ++calState.contactLoadSeq;
+        picker?.close(); picker=null;
         scheduleModal.classList.add('hidden');
         scheduleForm.reset();
         field('results').replaceChildren();
@@ -661,10 +709,13 @@
 
     async function handleCalendarScheduleSubmit(e, confirmed = false) {
         e?.preventDefault();
-        if (saving || !scheduleForm.reportValidity()) return;
+        if (saving) return;
+        const assignment=picker?await picker.value():{};
+        if (!assignment || saving || scheduleModal.classList.contains('hidden') || !scheduleForm.reportValidity()) return;
         clearFeedback();
         const dt = field('datetime').value;
         const payload = {
+            ...assignment,
             activity_type: field('activity-type').value,
             scheduled_at: dt,
             notes: field('notes').value.trim() || null,
@@ -710,10 +761,11 @@
                     return offerAction('Este teléfono pertenece a ' + existing.name + ' (' + existing.code + ').',
                         'Usar este cliente', () => chooseContact(existing));
                 }
-                if (res.status === 409 && detail?.code === 'SLOT_OCCUPIED') {
+                if (!assignment.assigned_user_id && res.status === 409 && detail?.code === 'SLOT_OCCUPIED') {
                     return offerAction('Ya hay otra actividad a esa hora. Revisa la disponibilidad.',
                         'Agendar de todos modos', () => handleCalendarScheduleSubmit(null, true));
                 }
+                if (res.status===409 && assignment.assigned_user_id) picker?.reload();
                 if (!res.ok) return scheduleError(typeof detail === 'string' ? detail : 'Revisa los datos de la cita.');
                 saved = true;
             });
@@ -727,6 +779,7 @@
         closeCalendarScheduleModal();
         Activation.refresh();
         calState.viewer = currentUser;
+        calState.day=dt.slice(0,10);
         calState.year = Number(dt.slice(0, 4));
         calState.month = Number(dt.slice(5, 7));
         NuraUI.toast(payload.new_lead ? 'Cliente creado y cita agendada' : 'Actividad agendada', { type: 'success' });
@@ -768,6 +821,15 @@
         const resInput = document.getElementById('cdm-next-action-at');
         const isResched = chosen === 'rescheduled';
         if (resWrap) resWrap.classList.toggle('hidden', !isResched);
+        movePicker?.close();movePicker=null;
+        const target=calState.dispositionTarget;
+        if (isResched && target?.activity_type==='MEETING') {
+            movePicker=TeamAgenda.picker({
+                input:resInput, submit:document.getElementById('cdm-submit-btn'), previous:target,
+                day:target.date>=_todayLocalIso()?target.date:_tomorrowLocalDateTime(10).slice(0,10),
+                contact:()=>({id:target.contact_id,contact_type:target.contact_type}),
+            });
+        }
         if (resInput) {
             resInput.required = isResched;
             if (isResched && !resInput.value) {
@@ -788,6 +850,7 @@
         if (!Number.isSafeInteger(contactId) || contactId <= 0) return;
 
         calState.dispositionTarget = {
+            assigned_user_id:ev.assigned_user_id, duration_minutes:ev.duration_minutes, service_name:ev.service_name,
             contact_type: contactType,
             contact_id: contactId,
             interaction_id: ev.interaction_id ? Number(ev.interaction_id) : null,
@@ -817,7 +880,7 @@
                 ? (isEs ? 'Cita en Persona' : 'In-Person')
                 : (isEs ? 'Llamada' : 'Call');
             const timeLbl = _formatTime12h(ev.time, isEs);
-            metaEl.innerText = `${typeLbl} · ${timeLbl}${ev.date ? ` · ${ev.date}` : ''}`;
+            metaEl.innerText = [ev.provider_name,ev.service_name||typeLbl,timeLbl,ev.duration_minutes && ev.duration_minutes+' min',ev.date].filter(Boolean).join(' · ');
         }
 
         if (noteEl) noteEl.value = '';
@@ -833,6 +896,7 @@
 
     function closeCalendarDispositionModal() {
         document.getElementById('calendar-disposition-modal')?.classList.add('hidden');
+        movePicker?.close();movePicker=null;
         calState.dispositionTarget = null;
     }
 
@@ -855,6 +919,8 @@
 
         const outcome = calState.dispositionOutcome || 'attended';
         const note = (document.getElementById('cdm-note')?.value || '').trim();
+        const assignment=movePicker?await movePicker.value():{};
+        if (!assignment || target!==calState.dispositionTarget || btn.disabled) return;
         const nextActionAt = (document.getElementById('cdm-next-action-at')?.value || '').trim();
 
         if (outcome === 'rescheduled' && !nextActionAt) {
@@ -866,6 +932,7 @@
         }
 
         const payload = {
+            ...assignment,
             contact_type: target.contact_type,
             contact_id: target.contact_id,
             outcome,
@@ -887,9 +954,14 @@
                 });
                 const data = await res.json().catch(() => ({}));
                 if (!res.ok) {
+                    if (res.status===409) movePicker?.reload();
                     throw new Error(typeof data.detail === 'string' ? data.detail : 'No se pudo registrar el resultado.');
                 }
 
+                if (outcome==='rescheduled' && assignment.assigned_user_id) {
+                    calState.day=nextActionAt.slice(0,10);
+                    calState.year=+calState.day.slice(0,4);calState.month=+calState.day.slice(5,7);
+                }
                 target.quoteCustomerId = data.quote_customer_id;
                 if (target !== calState.dispositionTarget) return;
                 Directory.refreshProfile();

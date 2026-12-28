@@ -39,6 +39,16 @@ FastAPI serves a Tailwind CSS and vanilla JavaScript SPA. SQLAlchemy and Alembic
 
 PLATFORM is an administrative context outside the assignable module catalog. FINANCING remains unassignable. COMMERCE installments belong to sales and work independently of LENDING. Enabling REAL_ESTATE is a per-organization decision. Server-side tenant, module and role checks determine access, even when an action is hidden in the UI.
 
+### Agenda por integrante
+
+1. En **Perfil y Equipo → Gestión de Equipo y Accesos**, crea una cuenta individual por integrante dentro del negocio. Define su rol según el acceso que necesita. Los permisos del rol siguen vigentes en toda la aplicación.
+2. En **Agenda → Horario y equipo**, el administrador selecciona quién atiende, los días abiertos, la apertura, el cierre y las pausas. Guarda para activar la agenda del equipo. Las horas sugeridas se pueden editar antes de guardar. Revisa la zona horaria. Los negocios sin configurar conservan su flujo previo.
+3. Selecciona una columna y una hora o pulsa **Agendar**. Busca un cliente existente o crea uno si tu rol lo permite. Elige servicio, duración de 15 a 120 minutos y responsable. La disponibilidad se calcula en la zona del negocio. La agenda continúa compartida entre el equipo con acceso a CORE.
+4. Una cita que termina justo al inicio de otra es válida. La agenda permite simultaneidad entre integrantes con clientes distintos. Una cita anterior sin responsable se reserva por 30 minutos para todos hasta que se asigne en **Reprogramar**. Cambiar horarios o excluir a un integrante conserva las citas pendientes, que deben revisarse.
+5. Las llamadas siguen el flujo de seguimiento existente. Para cambiar una cita usa **Reprogramar**. Al cancelar o registrar un resultado se libera el espacio y se conserva la visita en el historial.
+
+For configured businesses, the calendar API requires an active assigned_user_id and duration_minutes on new meetings. service_name is optional. POST /api/leads/calendar/settings is owner-only, uses revision and requires CSRF. GET /api/leads/calendar/slots accepts day, contact and an optional ignore_id for rescheduling. The server rechecks the full interval under a tenant row lock before committing. Revision 036 does not infer staff from appointment creators. Downgrading removes assignments and settings.
+
 ### Commercial follow-up
 
 **Inicio** shows appointments and a daily summary. **Tu Día** orders tasks by urgency, explains the recommendation and lets the team narrow the list to quotes, outreach, collections or scheduled work. Moving an item to the end affects the current session only. **Resultados** includes recent CRM activity.
@@ -140,7 +150,7 @@ Owners, sales agents and credit advisors can manage items. Operations officers h
 |---|---|
 | [main.py](main.py), [index.html](index.html) | Application assembly and router registration, SPA markup and authoritative script loading order |
 | [core](core), [dependencies](dependencies), [schemas](schemas) | Configuration, security, schema checks, session, permissions and request contracts |
-| [db_config.py](db_config.py), [models.py](models.py), [alembic/versions](alembic/versions) | Connection settings, ORM and migrations 001–035 |
+| [db_config.py](db_config.py), [models.py](models.py), [alembic/versions](alembic/versions) | Connection settings, ORM and migrations 001–036 |
 | [routers](routers) | HTTP endpoints. Calendar lives in leads, sales under /api/commerce |
 | [services](services), [services/external](services/external) | Domain rules, serializers, audit and provider adapters |
 | [static/css](static/css), [static/js](static/js) | app.css and real-estate.css, directory.css, inbox.css, integrations.css, scripts 00–20 including 09b |
@@ -163,10 +173,11 @@ Names below are file stems. A row groups related code for navigation. It does no
 
 ### Schema and documentation precedence
 
-The single expected head is **035**. Check [core/config.py](core/config.py), [core/schema_guard.py](core/schema_guard.py) and [the migration chain](alembic/versions) together. Back up the database and verify restoration before a downgrade.
+The single expected head is **036**. Check [core/config.py](core/config.py), [core/schema_guard.py](core/schema_guard.py) and [the migration chain](alembic/versions) together. Back up the database and verify restoration before a downgrade.
 
 | Revision | Change | Data removed on downgrade |
 |---|---|---|
+| [036](alembic/versions/036_team_calendar.py) | Team calendars, service, duration and original booking | Schedule settings and assignment metadata |
 | [035](alembic/versions/035_catalog.py) | Optional identifiers, inventory snapshots and sandbox preference | Catalog metadata and connection preferences |
 | [034](alembic/versions/034_follow_up_rules.py) | Per-business reminder settings | Saved preferences |
 | [033](alembic/versions/033_cash_closes.py) | Quote validity and commercial cash closes | Validity dates and close history |

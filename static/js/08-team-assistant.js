@@ -15,6 +15,12 @@
         }
 
         async function openTeamModal() {
+            const es = NuraI18n.currentLang === 'es';
+            const hours = document.getElementById('team-booking-settings');
+            hours.hidden = currentUser?.role !== 'OWNER_ADMIN' || !hasModule('CORE');
+            hours.textContent = es ? 'Horario y equipo · Elegir quién atiende citas' : 'Hours and team · Choose who takes appointments';
+            hours.onclick = () => { closeTeamModal(); TeamAgenda.settings(); };
+            document.querySelector('#new-member-role option[value=""]').textContent = es ? 'Selecciona el rol' : 'Select a role';
             document.getElementById('team-form-msg').classList.add('hidden');
             dismissTeamResetLinkBox();
             document.getElementById('team-modal').classList.remove('hidden');

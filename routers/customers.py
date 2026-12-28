@@ -34,6 +34,7 @@ from dependencies.auth import require_module, require_roles, resolve_tenant_owne
 from dependencies.db import get_db
 from models import CustomerDocumentModel, CustomerModel, InteractionModel, UserModel
 from schemas.core_crm import CustomerCreateRequest, CustomerUpdateRequest, InteractionCreateRequest
+from services.team_calendar import guard_manual
 from services.audit import record_audit_event
 from services.customer_detail import get_customer_detail_payload
 from services.serializers_core import (
@@ -602,6 +603,7 @@ def create_customer_interaction(
         follow_up_type = ft
     elif follow_up_utc is not None:
         follow_up_type = "MEETING" if itype == "MEETING" else "CALL"
+    guard_manual(db, current_user.tenant_id, follow_up_utc, follow_up_type)
 
     try:
         interaction = InteractionModel(

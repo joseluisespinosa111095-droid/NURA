@@ -131,7 +131,13 @@ class CalendarNewLead(BaseModel):
     phone_primary: str = Field(min_length=10, max_length=25)
 
 
-class CalendarActivityCreateRequest(BaseModel):
+class AppointmentFields(BaseModel):
+    assigned_user_id: Optional[int] = Field(None, strict=True, gt=0)
+    duration_minutes: Optional[int] = Field(None, strict=True, ge=15, le=120, multiple_of=15)
+    service_name: Optional[str] = Field(None, max_length=80)
+
+
+class CalendarActivityCreateRequest(AppointmentFields):
     from_daily_queue: bool = Field(False, strict=True)
     estate_id: Optional[int] = Field(default=None, gt=0, strict=True)
     quote_id: Optional[int] = Field(default=None, gt=0, strict=True)
@@ -144,7 +150,7 @@ class CalendarActivityCreateRequest(BaseModel):
     notes: Optional[str] = Field(default=None, max_length=2500)
 
 
-class CalendarActivityDispositionRequest(BaseModel):
+class CalendarActivityDispositionRequest(AppointmentFields):
     contact_type: str = Field(..., min_length=4, max_length=20)
     contact_id: int = Field(..., ge=1)
     outcome: str = Field(..., min_length=3, max_length=32)

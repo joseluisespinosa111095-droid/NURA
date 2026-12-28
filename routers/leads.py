@@ -1,6 +1,6 @@
 import calendar
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 from urllib.parse import quote
 
@@ -48,6 +48,8 @@ from schemas.core_crm import (
     LeadCreateRequest,
     LeadUpdateRequest,
 )
+from models import CalendarSettingsModel
+from services import team_calendar as agenda
 from services.audit import record_audit_event
 from services.modules import LENDING_MODULE_CODE, is_module_enabled
 from services.whatsapp_helper import build_no_show_whatsapp
@@ -341,6 +343,8 @@ def _create_lead(payload: LeadCreateRequest, request: Request, current_user: Use
     elif follow_up_utc is not None:
         follow_up_type = "CALL"
 
+    agenda.guard_manual(db, current_user.tenant_id, follow_up_utc, follow_up_type)
+
     # Cross-table phone deduplication within the same tenant (active leads + customers).
     # NOTE (concurrency residual limitation, Entrega 1 zero-migrations):
     # `customers` has DB-level `uq_customers_tenant_phone_primary`, whereas `leads` does NOT
@@ -467,6 +471,51 @@ def _create_lead(payload: LeadCreateRequest, request: Request, current_user: Use
         db.rollback()
         logger.exception("Failed to create lead")
         raise HTTPException(status_code=500, detail="Could not create lead.")
+
+
+calendar_reader = require_roles("OWNER_ADMIN", "SALES_AGENT", "CREDIT_ADVISOR", "OPERATIONS_OFFICER")
+
+
+@router.get("/api/leads/calendar/settings", dependencies=[Depends(require_core_module)])
+def calendar_settings(current_user: UserModel = Depends(require_roles("OWNER_ADMIN")), db: Session = Depends(get_db)):
+    tenant = current_user.tenant_id
+    return agenda.public_config(db, tenant, db.get(CalendarSettingsModel, tenant), admin=True)
+
+
+@router.post("/api/leads/calendar/settings", dependencies=[Depends(verify_csrf), Depends(require_core_module)])
+def save_calendar_settings(payload: agenda.CalendarSettings, request: Request,
+                           current_user: UserModel = Depends(require_roles("OWNER_ADMIN")),
+                           db: Session = Depends(get_db)):
+    tenant = current_user.tenant_id
+    try:
+        row, affected = agenda.change_settings(db, tenant, payload)
+        record_audit_event(db, "CALENDAR_SETTINGS_UPDATED", "calendar", "SUCCESS", actor=current_user,
+                           resource_id=str(tenant), ip_address=get_client_ip(request), commit=False,
+                           details={"revision": row.revision, "provider_count": len(row.provider_ids),
+                                    "review_count": affected})
+        result = agenda.public_config(db, tenant, row)
+        db.commit()
+        return result
+    except Exception:
+        db.rollback()
+        raise
+
+
+@router.get("/api/leads/calendar/slots", dependencies=[Depends(require_core_module)])
+def calendar_slots(day: date, lead_id: int | None = Query(None, gt=0),
+                   customer_id: int | None = Query(None, gt=0), ignore_id: int | None = Query(None, gt=0),
+                   moving_reminder: bool = False,
+                   current_user: UserModel = Depends(calendar_reader), db: Session = Depends(get_db)):
+    if not 2020 <= day.year <= 2100 or (lead_id and customer_id):
+        raise HTTPException(422, "Revisa la fecha o el contacto.")
+    tenant = current_user.tenant_id
+    row = db.get(CalendarSettingsModel, tenant)
+    if not row:
+        return {"revision": 0}
+    result = agenda.public_config(db, tenant, row)
+    result["blocks"] = agenda.blocked(db, tenant, day, lead_id, customer_id, ignore_id,
+                                      moving_reminder=moving_reminder and not ignore_id)
+    return result
 
 
 @router.get("/api/leads/calendar", dependencies=[Depends(require_core_module)])
@@ -634,6 +683,15 @@ def get_leads_calendar(
                     "notes": inter.content,
                 })
 
+    people = agenda.names(db, current_user.tenant_id)
+    config = db.get(CalendarSettingsModel, current_user.tenant_id)
+    by_id = {row.id: row for row in inter_rows}
+    for entry in events:
+        item = by_id.get(entry["interaction_id"])
+        entry.update(agenda.describe(agenda.assignment(item), people))
+        if entry.get("assigned_user_id"):
+            entry["activity_type"] = "MEETING"
+
     # History never participates in the pending queue or the dashboard counts.
     history = []
     if include_history:
@@ -648,7 +706,9 @@ def get_leads_calendar(
             if not client and not prospect:
                 continue
             local = _to_local_dt(item.appointment_at)
+            original = item.original_booking if item.original_booking is not None else agenda.assignment(item)
             history.append(dict(id=f"result-{item.id}", outcome=item.outcome,
+                                **agenda.describe(original, people),
                                 date=local.date().isoformat(), time=local.strftime("%H:%M"),
                                 activity_type="MEETING", contact_type="customer" if client else "lead",
                                 customer_id=item.customer_id, lead_id=item.lead_id,
@@ -661,6 +721,7 @@ def get_leads_calendar(
         "year": year,
         "month": month,
         "timezone": str(crm_tz),
+        "booking": agenda.public_config(db, current_user.tenant_id, config),
         "counts": {
             "total": len(events),
             "calls": calls_count,
@@ -749,6 +810,9 @@ def create_calendar_activity(
     day_iso = local_dt.date().isoformat()
     time_hm = local_dt.strftime("%H:%M")
 
+    if act_type != "MEETING" and (payload.assigned_user_id or payload.duration_minutes or payload.service_name):
+        raise HTTPException(422, "Solo las citas admiten una persona asignada y duración.")
+    settings = agenda.acquire(db, current_user.tenant_id) if act_type == "MEETING" else None
     quote_ref, link = None, {}
     if payload.estate_id is not None:
         require_module("REAL_ESTATE")(request=request, user=current_user, db=db)
@@ -784,6 +848,16 @@ def create_calendar_activity(
         if payload.from_daily_queue and quote.status not in ("quoted", "follow_up"):
             raise HTTPException(409, "Esta cotización ya se cerró. Actualiza Tu Día.")
 
+    def validate_slot(lead=None, customer=None):
+        fields = {}
+        if act_type == "MEETING":
+            fields = agenda.reserve(db, current_user.tenant_id, settings, sched_utc, payload, lead, customer)
+        _check_calendar_slot(db, current_user.tenant_id, sched_utc, lead=lead, customer=customer,
+                             warn=payload.check_conflicts and not fields)
+        if fields:
+            link.update(assigned_user_id=fields["assigned_user_id"], duration_minutes=fields["duration_minutes"])
+        return fields
+
     def sync_quote_reminder():
         # Same transaction as the appointment. Keep the quote open and its private notes intact.
         if payload.from_daily_queue and payload.quote_id:
@@ -816,9 +890,9 @@ def create_calendar_activity(
                     detail="Cannot schedule a new lead activity on a CONVERTED or LOST lead.",
                 )
 
-            _check_calendar_slot(db, current_user.tenant_id, sched_utc, lead=lead,
-                                 warn=payload.check_conflicts)
+            booking = validate_slot(lead=lead)
             interaction = InteractionModel(
+                **booking,
                 calendar_ref=quote_ref,
                 tenant_id=current_user.tenant_id,
                 lead_id=lead.id,
@@ -856,6 +930,7 @@ def create_calendar_activity(
                 ip_address=ip,
                 details={
                     "contact_type": "lead",
+                    "interaction_id": interaction.id,
                     **link,
                     "activity_type": act_type,
                     "scheduled_at": local_dt.isoformat(),
@@ -882,6 +957,7 @@ def create_calendar_activity(
                 "stage": lead.stage,
                 "product_interest": lead.product_interest,
                 "notes": interaction.content,
+                **booking,
             }
 
         customer = (
@@ -895,9 +971,9 @@ def create_calendar_activity(
 
         if customer.status != "ACTIVE":
             raise HTTPException(status_code=409, detail="El cliente ya no está activo.")
-        _check_calendar_slot(db, current_user.tenant_id, sched_utc, customer=customer,
-                             warn=payload.check_conflicts)
+        booking = validate_slot(customer=customer)
         interaction = InteractionModel(
+            **booking,
             calendar_ref=quote_ref,
             tenant_id=current_user.tenant_id,
             lead_id=None,
@@ -925,6 +1001,7 @@ def create_calendar_activity(
             ip_address=ip,
             details={
                 "contact_type": "customer",
+                "interaction_id": interaction.id,
                 **link,
                 "activity_type": act_type,
                 "scheduled_at": local_dt.isoformat(),
@@ -951,6 +1028,7 @@ def create_calendar_activity(
             "stage": customer.status,
             "product_interest": None,
             "notes": interaction.content,
+            **booking,
         }
     except HTTPException:
         db.rollback()
@@ -1010,6 +1088,7 @@ def record_calendar_activity_disposition(
     new_sched_local = new_sched_utc.astimezone(crm_tz) if new_sched_utc else None
 
     try:
+        settings = agenda.acquire(db, current_user.tenant_id)
         lead: Optional[LeadModel] = None
         customer: Optional[CustomerModel] = None
         target_interactions: list[InteractionModel] = []
@@ -1132,7 +1211,8 @@ def record_calendar_activity_disposition(
             if outcome == "rescheduled":
                 if new_sched_utc <= now_utc:
                     raise HTTPException(422, "Selecciona una fecha futura.")
-                _check_calendar_slot(db, current_user.tenant_id, new_sched_utc, lead=lead, customer=customer)
+                if not settings:
+                    _check_calendar_slot(db, current_user.tenant_id, new_sched_utc, lead=lead, customer=customer)
         # Determine effective activity type (MEETING vs CALL)
         explicit_type = (payload.activity_type or "").strip().upper()
         if explicit_type in VALID_FOLLOW_UP_TYPES:
@@ -1145,6 +1225,22 @@ def record_calendar_activity_disposition(
             resolved_type = (lead.next_follow_up_type or "CALL").upper()
         else:
             resolved_type = "CALL"
+
+        previous = target_interactions[0] if target_interactions else None
+        original = agenda.assignment(previous)
+        booking = original
+        if settings:
+            recorded = ((previous.next_follow_up_type or previous.interaction_type) if previous
+                        else lead.next_follow_up_type if lead else None)
+            if recorded in VALID_FOLLOW_UP_TYPES:
+                resolved_type = recorded
+            if not original_slot:
+                raise HTTPException(409, "Selecciona una actividad pendiente.")
+        if outcome == "rescheduled" and resolved_type == "MEETING":
+            booking = agenda.reserve(db, current_user.tenant_id, settings, new_sched_utc, payload,
+                                     lead, customer, previous, moving=True)
+        elif payload.assigned_user_id or payload.duration_minutes or payload.service_name:
+            raise HTTPException(422, "Solo puedes reasignar al reprogramar una cita.")
 
         # Clear scheduled timestamp on resolved target interaction(s)
         for ti in target_interactions:
@@ -1174,6 +1270,8 @@ def record_calendar_activity_disposition(
         if estate_targets and outcome == "rescheduled":
             history_content = f"{estate_targets[0].content.split(' · ')[0]} · {history_content}"[:2500]
         log_interaction = InteractionModel(
+            **booking,
+            original_booking=original if booking != original else None,
             calendar_ref=target_interactions[0].calendar_ref if len(target_interactions) == 1 else None,
             tenant_id=current_user.tenant_id,
             lead_id=lead.id if lead is not None else None,
@@ -1252,6 +1350,11 @@ def record_calendar_activity_disposition(
                 "contact_id": payload.contact_id,
                 "activity_type": resolved_type,
                 "outcome": outcome,
+                "interaction_id": log_interaction.id,
+                "previous_interaction_id": previous.id if previous else None,
+                "previous_assigned_user_id": original.get("assigned_user_id"),
+                "assigned_user_id": booking.get("assigned_user_id"),
+                "duration_minutes": booking.get("duration_minutes"),
                 "rescheduled_at": new_sched_local.isoformat() if new_sched_local else None,
             },
             commit=False,
@@ -1375,6 +1478,7 @@ def update_lead(
                 detail="Converted leads are locked. Manage this borrower in the Customers module."
             )
 
+        before_followup = (lead.next_follow_up_at, lead.next_follow_up_type)
         updated_fields = []
         old_stage = lead.stage
 
@@ -1546,6 +1650,9 @@ def update_lead(
             lead.next_follow_up_type = ft or None
             updated_fields.append("next_follow_up_type")
 
+        if before_followup != (lead.next_follow_up_at, lead.next_follow_up_type):
+            agenda.guard_manual(db, current_user.tenant_id, lead.next_follow_up_at, lead.next_follow_up_type)
+
         if payload.summary_notes is not None:
             lead.summary_notes = payload.summary_notes.strip() or None
             updated_fields.append("summary_notes")
@@ -1672,6 +1779,7 @@ def create_lead_interaction(
             follow_up_type = ft
         elif follow_up_utc is not None:
             follow_up_type = "MEETING" if itype == "MEETING" else "CALL"
+        agenda.guard_manual(db, current_user.tenant_id, follow_up_utc, follow_up_type)
 
         now_utc = datetime.now(timezone.utc)
 

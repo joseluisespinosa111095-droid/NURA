@@ -331,7 +331,7 @@ const Directory = (() => {
             .sort((a,b)=>Date.parse(b.appointment_at||b.at)-Date.parse(a.appointment_at||a.at))
             .map(a=>line(a.appointment_at ? date(a.appointment_at) :
                 tr('Resultado registrado el ','Outcome recorded on ')+date(a.at),
-                [a.text,a.author].filter(Boolean).join(' · '),outcomeLabel(a.outcome))).join('');
+                [a.previous_provider || a.provider_name,a.text,a.author].filter(Boolean).join(' · '),outcomeLabel(a.outcome))).join('');
         const next = appointments.find(a=>Date.parse(a.follow)>=Date.now());
         const activity = p.activity.map(a=>line(a.text,[a.author,date(a.at)].filter(Boolean).join(' · ')));
         const contact = detail(tr('Teléfono','Phone'),p.phone)+detail(tr('Otro teléfono','Other phone'),p.secondary)+
@@ -361,7 +361,7 @@ const Directory = (() => {
                 box(tr('Resumen','Summary'),summary)+'</div>'+box(recent,activity.slice(0,3).join('')||empty)],
             [tr('Historial','History'),box(tr('Interacciones del equipo','Team interactions'),activity.join('')||empty)],
             [tr('Citas','Appointments'),box(tr('Citas programadas','Scheduled appointments'),appointments.map((a,i)=>
-                line(date(a.follow),a.text||'')+
+                line(date(a.follow),[a.provider_name,a.service_name,a.duration_minutes && a.duration_minutes+' min',a.text].filter(Boolean).join(' · '))+
                 (a.interaction_id ? '<div class="d-actions">'+
                     button('result'+i,tr('Registrar resultado','Record outcome'))+
                     button('move'+i,tr('Reprogramar','Reschedule'))+

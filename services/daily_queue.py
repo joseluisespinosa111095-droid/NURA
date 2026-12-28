@@ -11,7 +11,7 @@ and the "zero orphan leads" rule on active follow-up results.
 from datetime import datetime, time, timedelta, timezone
 from typing import Optional
 
-from sqlalchemy import desc
+from sqlalchemy import desc, func
 from sqlalchemy.orm import Session
 
 from core.config import (
@@ -33,6 +33,7 @@ from models import (
     TenantModel,
     UserModel,
 )
+from services import team_calendar as agenda
 from services.commerce import (
     CommerceNotFoundError,
     CommerceValidationError,
@@ -157,10 +158,21 @@ def get_daily_queue(db: Session, *, tenant_id: int, viewer=None, enabled_modules
     crm_tz = get_crm_timezone()
 
     latest_logs = _fetch_latest_logs_map(db, tenant_id)
+    # Only project the assigned name alongside each task, never fetch a staff directory.
+    people = {}
+    provider_join = ((UserModel.tenant_id == InteractionModel.tenant_id)
+                     & (UserModel.id == InteractionModel.assigned_user_id))
 
     # 1. CORE open leads -> feed due_today and cooling_down
     open_leads = (
-        db.query(LeadModel)
+        db.query(LeadModel, InteractionModel, UserModel.full_name)
+        .select_from(LeadModel)
+        .outerjoin(InteractionModel, (InteractionModel.tenant_id == LeadModel.tenant_id)
+                   & (InteractionModel.lead_id == LeadModel.id)
+                   & InteractionModel.assigned_user_id.isnot(None)
+                   & (InteractionModel.next_follow_up_at == func.coalesce(
+                       LeadModel.next_action_at, LeadModel.next_follow_up_at)))
+        .outerjoin(UserModel, provider_join)
         .filter(
             LeadModel.tenant_id == tenant_id,
             LeadModel.stage.notin_(list(CLOSED_LEAD_STAGES)),
@@ -171,7 +183,7 @@ def get_daily_queue(db: Session, *, tenant_id: int, viewer=None, enabled_modules
     due_today_entries: list[tuple[datetime, dict]] = []
     cooling_entries: list[tuple[datetime, dict]] = []
 
-    for lead in open_leads:
+    for lead, appointment, provider in open_leads:
         effective_next = _as_utc(lead.next_action_at) or _as_utc(lead.next_follow_up_at)
         effective_last_contact = (
             _as_utc(lead.last_contact_at)
@@ -213,6 +225,10 @@ def get_daily_queue(db: Session, *, tenant_id: int, viewer=None, enabled_modules
             "due_date": None,
         }
 
+        if appointment and lead_activity_type == "MEETING":
+            people[appointment.assigned_user_id] = provider or f"Usuario {appointment.assigned_user_id}"
+            base_item.update(agenda.describe(agenda.assignment(appointment), people), interaction_id=appointment.id)
+
         if effective_next is not None and effective_next <= today_end_utc:
             item_due = dict(base_item)
             item_due["urgency_label"] = "Atrasado" if effective_next < today_start_utc else "Vence hoy"
@@ -227,7 +243,9 @@ def get_daily_queue(db: Session, *, tenant_id: int, viewer=None, enabled_modules
 
     # 1B. CORE scheduled calls & in-person appointments for Customers due today or overdue
     cust_inter_rows = (
-        db.query(InteractionModel, CustomerModel)
+        db.query(InteractionModel, CustomerModel, UserModel.full_name)
+        .select_from(InteractionModel)
+        .outerjoin(UserModel, provider_join)
         .join(
             CustomerModel,
             (InteractionModel.tenant_id == CustomerModel.tenant_id)
@@ -244,7 +262,9 @@ def get_daily_queue(db: Session, *, tenant_id: int, viewer=None, enabled_modules
         .all()
     )
     grouped_cust_appts: dict[int, dict] = {}
-    for inter, customer in cust_inter_rows:
+    for inter, customer, provider in cust_inter_rows:
+        if inter.assigned_user_id:
+            people[inter.assigned_user_id] = provider or f"Usuario {inter.assigned_user_id}"
         inter_utc = _as_utc(inter.next_follow_up_at)
         if inter_utc is None:
             continue
@@ -283,6 +303,7 @@ def get_daily_queue(db: Session, *, tenant_id: int, viewer=None, enabled_modules
             act_title = f"{act_title} (+{pending_count - 1} más)"
 
         cust_item = {
+            **agenda.describe(agenda.assignment(inter), people),
             "source_module": CORE_MODULE_CODE,
             "entity_type": "customer",
             "entity_id": customer.id,
@@ -854,6 +875,8 @@ def record_follow_up_result(
         if not lead:
             raise DailyQueueNotFoundError("Lead not found.")
 
+        if lead.next_follow_up_type == "MEETING" and lead.next_follow_up_at:
+            agenda.guard_manual(db, tenant_id, lead.next_follow_up_at, "MEETING")
         old_stage = lead.stage
         target_stage = old_stage
         if stage is not None and stage.strip():
@@ -938,6 +961,8 @@ def record_follow_up_result(
             pending_rows = pending_q.filter(InteractionModel.next_follow_up_at <= today_end_utc).all()
 
         for row in pending_rows:
+            if row.assigned_user_id:
+                raise DailyQueueValidationError("Registra el resultado de la cita desde Agenda.")
             if prev_type is None and (row.next_follow_up_type or "").upper() in ("CALL", "MEETING"):
                 prev_type = row.next_follow_up_type.upper()
             row.next_follow_up_at = None
@@ -949,6 +974,7 @@ def record_follow_up_result(
         if parsed_next_action is not None:
             final_next_action_utc = parsed_next_action
             next_ft = "MEETING" if (channel_clean == "meeting" or prev_type == "MEETING") else "CALL"
+            agenda.guard_manual(db, tenant_id, parsed_next_action, next_ft)
             final_next_action_note = (next_action_note or "").strip() or note_clean
 
         result_inter = InteractionModel(

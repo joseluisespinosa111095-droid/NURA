@@ -200,3 +200,50 @@ def test_sale_waits_for_close_in_its_own_business_only(register):
         assert history(db, tenant) == [saved]
         assert saved["amounts"]["cash"] == 150000
         assert snapshot(db, tenant, day)["cash"] == 160000
+
+
+def test_team_calendar_locks_empty_interval_before_insert(register):
+    """Two receptionists try overlapping starts for different clients on one calendar."""
+    from models import CalendarSettingsModel, InteractionModel
+    from schemas.core_crm import CalendarActivityCreateRequest
+    from services.team_calendar import acquire, reserve
+    from core.utils import parse_optional_datetime_utc
+
+    sessions, tenant, actors, _ = register
+    with sessions.begin() as db:
+        db.add(CalendarSettingsModel(tenant_id=tenant, revision=1, provider_ids=actors,
+            week=[dict(open=True, start=540, end=1080)]*7))
+        customer = db.query(CustomerModel).filter_by(tenant_id=tenant).one()
+        cid = customer.id
+        second = CustomerModel(tenant_id=tenant, customer_number="CUST-00002", first_name="Otra",
+            last_name="Demo", full_legal_name="Otra Demo", phone_primary="5550000001",
+            phone_primary_normalized="5550000001", status="ACTIVE", owner_user_id=actors[0],
+            created_by_user_id=actors[0])
+        db.add(second)
+        db.flush()
+        cid2 = second.id
+
+    def book(db, contact, clock):
+        request = CalendarActivityCreateRequest(customer_id=contact, activity_type="MEETING",
+            assigned_user_id=actors[0], duration_minutes=30, scheduled_at="2032-05-10T"+clock)
+        at = parse_optional_datetime_utc(request.scheduled_at)
+        row = acquire(db, tenant)
+        booking = reserve(db, tenant, row, at, request, customer=db.get(CustomerModel, contact))
+        db.add(InteractionModel(tenant_id=tenant, customer_id=contact, created_by_user_id=actors[1],
+            interaction_type="MEETING", next_follow_up_type="MEETING", content="Test",
+            next_follow_up_at=at, **booking))
+        db.flush()
+
+    def competing():
+        with sessions.begin() as other:
+            book(other, cid2, "10:00")
+
+    with ThreadPoolExecutor(max_workers=1) as pool, sessions() as db:
+        book(db, cid, "10:15")
+        future = pool.submit(competing)
+        wait_for_blocked_writer(db, future)
+        db.commit()
+        with pytest.raises(HTTPException) as err:
+            future.result(timeout=5)
+        assert err.value.status_code == 409
+        assert db.query(InteractionModel).filter_by(tenant_id=tenant, assigned_user_id=actors[0]).count() == 1

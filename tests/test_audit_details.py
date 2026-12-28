@@ -43,6 +43,18 @@ class AuditDetailsTest(unittest.TestCase):
         for bad in ("private", "VTA-000001/2?email=private", "VTA-000001/2 extra", "VTA-1/0"):
             self.assertEqual(audit_details({"reference": bad, "estate_id": bad}), {})
 
+    def test_calendar_metadata_rejects_free_text_and_partial_ids(self):
+        fields = dict(assigned_user_id=23, previous_assigned_user_id=42, previous_interaction_id=51,
+                      duration_minutes=45, provider_count=2, review_count=0)
+        expected = {key: str(value) for key, value in fields.items()}
+        stored = audit_details(dict(fields, service_name="private", provider_name="private",
+                                    original_booking=fields, notes="private"))
+        self.assertEqual(stored, expected)
+        self.assertEqual(read_audit_details(json.dumps(stored)), expected)
+        for bad in ("private", "12abc", "007", False, -1, 2.5, [], {}, None):
+            self.assertEqual(audit_details(dict.fromkeys(fields, bad)), {})
+        self.assertEqual(audit_details(dict(assigned_user_id=1024, duration_minutes=35), 3), {})
+
     def test_bad_history_is_not_echoed(self):
         for raw in (None, "private", "[]", "null", "[1]", "[" * 2000, '{"email":"private"}'):
             self.assertIsNone(read_audit_details(raw))

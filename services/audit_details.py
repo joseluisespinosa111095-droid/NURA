@@ -36,6 +36,14 @@ updated_fields user_id version visibility zone reason_provided
 """.split())
 CODE = re.compile(r"[A-Za-z0-9_.,:/+\-]+")
 MODULE = re.compile(r"[A-Z][A-Z0-9_]{0,49}")
+CALENDAR_VALUES = {
+    "assigned_user_id": re.compile(r"[1-9][0-9]{0,18}"),
+    "previous_assigned_user_id": re.compile(r"[1-9][0-9]{0,18}"),
+    "previous_interaction_id": re.compile(r"[1-9][0-9]{0,18}"),
+    "duration_minutes": re.compile(r"15|30|45|60|75|90|105|120"),
+    "provider_count": re.compile(r"[1-9][0-9]{0,9}"),
+    "review_count": re.compile(r"0|[1-9][0-9]{0,9}"),
+}
 
 
 def _object(raw):
@@ -69,7 +77,11 @@ def audit_details(details, limit=255, *, include_lender=False):
     for key, value in details.items():
         if str(key).lower() in SENSITIVE_AUDIT_KEYS:
             continue
-        if key in ("before", "after"):
+        if key in CALENDAR_VALUES:
+            # Both the original integer and its audited string must round-trip.
+            if type(value) in (int, str) and len(str(value)) <= limit and CALENDAR_VALUES[key].fullmatch(str(value)):
+                result[key] = str(value)
+        elif key in ("before", "after"):
             snapshot = _module_snapshot(value, include_lender)
             if snapshot and len(snapshot) <= limit:
                 result[key] = snapshot
