@@ -31,7 +31,7 @@
                     "section.simulator": "Loan Simulator",
                     "section.broker": "Credit Broker",
                     "section.commerce": "Quotes",
-                    "section.perfil": "Profile & Team",
+                    "section.perfil": "Settings",
                     "section.ia": "NURA Assistant",
                     "section.platform-orgs": "Organizations",
                     "section.platform-audit": "Platform Audit",
@@ -43,7 +43,7 @@
                     "nav.side.customers": "Customers",
                     "nav.side.loans": "Loans",
                     "nav.side.simulator": "Loan Simulator",
-                    "nav.side.perfil": "Profile & Team",
+                    "nav.side.perfil": "Settings",
                     "nav.ai_copilot": "AI Advisory",
                     "nav.side.ia": "NURA Assistant",
                     "nav.sign_out": "Sign Out",
@@ -684,8 +684,8 @@
                     "sim.table.tfoot_total": "Total Reconciled Schedule ({count} Installments):",
 
                     // --- Module 6: Profile & Team (Including Language & Regional Preferences) ---
-                    "profile.title": "Profile, Team & Security Audit",
-                    "profile.subtitle": "Manage your personal details, team member accounts, RBAC roles, and system audit logs",
+                    "profile.title": "Settings",
+                    "profile.subtitle": "Manage your account, appearance and team access",
                     "profile.signout_btn": "Secure Sign Out",
                     "profile.admin_header": "Account, Team & Security Administration",
                     "profile.team.title": "Team & Access Management",
@@ -693,12 +693,14 @@
                     "profile.audit.title": "Security Audit Trail (Append-Only)",
                     "profile.audit.desc": "Inspect real-time authentication, lead, customer, and administrative events",
                     "profile.personal.title": "Personal Information",
-                    "profile.personal.desc": "Name, email address, assigned CRM role, and language preferences",
+                    "profile.personal.desc": "Name, email address, and assigned CRM role",
                     "profile.personal.email": "Email",
                     "profile.personal.name": "Name",
                     "profile.personal.role": "Role",
-                    "profile.lang.section_title": "Language & Regional Preferences",
-                    "profile.lang.section_subtitle": "Select your interface language. Saved individually to your user account.",
+                    "profile.appearance.title": "Appearance",
+                    "profile.appearance.glass": "Glass",
+                    "profile.appearance.dark": "Dark mode",
+                    "profile.lang.section_title": "Language",
                     "profile.lang.saved_feedback": "✓ Language preference saved to your account.",
                     "profile.lang.save_error": "Could not save language preference to server.",
                     "profile.security.title": "Security & Privacy",
@@ -764,7 +766,7 @@
                     "section.simulator": "Simulador de Crédito",
                     "section.broker": "Broker de Crédito",
                     "section.commerce": "Cotizaciones",
-                    "section.perfil": "Perfil y Equipo",
+                    "section.perfil": "Configuración",
                     "section.ia": "Asistente NURA",
                     "section.platform-orgs": "Organizaciones",
                     "section.platform-audit": "Auditoría de Plataforma",
@@ -776,7 +778,7 @@
                     "nav.side.customers": "Clientes",
                     "nav.side.loans": "Préstamos",
                     "nav.side.simulator": "Simulador de Crédito",
-                    "nav.side.perfil": "Perfil y Equipo",
+                    "nav.side.perfil": "Configuración",
                     "nav.ai_copilot": "Asesoría IA",
                     "nav.side.ia": "Asistente NURA",
                     "nav.sign_out": "Cerrar Sesión",
@@ -1417,8 +1419,8 @@
                     "sim.table.tfoot_total": "Total Conciliado del Calendario ({count} Cuotas):",
 
                     // --- Module 6: Profile & Team (Including Language & Regional Preferences) ---
-                    "profile.title": "Perfil, Equipo y Auditoría de Seguridad",
-                    "profile.subtitle": "Administra tus datos personales, cuentas del equipo, roles RBAC y bitácoras de auditoría",
+                    "profile.title": "Configuración",
+                    "profile.subtitle": "Administra tu cuenta, la apariencia y los accesos del equipo",
                     "profile.signout_btn": "Cerrar Sesión de Forma Segura",
                     "profile.admin_header": "Administración de Cuenta, Equipo y Seguridad",
                     "profile.team.title": "Gestión de Equipo y Accesos",
@@ -1426,12 +1428,14 @@
                     "profile.audit.title": "Bitácora de Auditoría de Seguridad (Inmutable)",
                     "profile.audit.desc": "Inspeccionar eventos en tiempo real de autenticación, prospectos, clientes y administración",
                     "profile.personal.title": "Información Personal",
-                    "profile.personal.desc": "Nombre, correo electrónico, rol asignado en el CRM y preferencias de idioma",
+                    "profile.personal.desc": "Nombre, correo electrónico y rol asignado en el CRM",
                     "profile.personal.email": "Correo Electrónico",
                     "profile.personal.name": "Nombre",
                     "profile.personal.role": "Rol",
-                    "profile.lang.section_title": "Idioma y Preferencias Regionales",
-                    "profile.lang.section_subtitle": "Selecciona el idioma de la aplicación. Se guarda individualmente en tu cuenta.",
+                    "profile.appearance.title": "Apariencia",
+                    "profile.appearance.glass": "Cristal",
+                    "profile.appearance.dark": "Modo oscuro",
+                    "profile.lang.section_title": "Idioma",
                     "profile.lang.saved_feedback": "✓ Preferencia de idioma guardada en tu cuenta.",
                     "profile.lang.save_error": "No se pudo guardar la preferencia de idioma en el servidor.",
                     "profile.security.title": "Seguridad y Privacidad",
@@ -2448,16 +2452,6 @@
                     const lang = btn.getAttribute('data-lang-switch');
                     const active = (lang === current);
                     btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-                    const isSidebar = Boolean(btn.closest('#app-sidebar'));
-                    if (active) {
-                        btn.className = isSidebar
-                            ? 'px-2 py-0.5 rounded-md bg-brand-600 text-white transition'
-                            : 'px-2.5 py-1 rounded-md bg-brand-600 text-white transition';
-                    } else {
-                        btn.className = isSidebar
-                            ? 'px-2 py-0.5 rounded-md text-slate-300 hover:text-white transition'
-                            : 'px-2.5 py-1 rounded-md text-slate-500 hover:text-slate-800 transition';
-                    }
                 });
             },
 
@@ -2642,11 +2636,14 @@
                 } catch (_) {}
 
                 this.applyStaticTranslations();
-                this.syncLanguageSwitchers();
                 this.refreshDynamicViewsOnLanguageChange();
 
+                const statusEl = document.getElementById('profile-lang-status');
+                if (statusEl) statusEl.textContent = '';
                 if (options && options.persist === true && currentUser) {
-                    const statusEl = document.getElementById('profile-lang-status');
+                    const account = currentUser;
+                    const buttons = document.querySelectorAll('[data-lang-switch]');
+                    buttons.forEach(btn => { btn.disabled = true; });
                     try {
                         const res = await fetch('/api/auth/me/language', {
                             method: 'PATCH',
@@ -2658,18 +2655,21 @@
                         });
                         if (!res.ok) throw new Error('HTTP ' + res.status);
                         const data = await res.json();
-                        currentUser.preferred_language = data.preferred_language || normalized;
+                        if (currentUser !== account) return;
+                        account.preferred_language = data.preferred_language || normalized;
                         if (statusEl) {
                             statusEl.className = 'text-[11px] font-semibold text-emerald-700 pt-0.5';
                             statusEl.innerText = this.t('profile.lang.saved_feedback');
                             statusEl.classList.remove('hidden');
                         }
                     } catch (err) {
-                        if (statusEl) {
+                        if (statusEl && currentUser === account) {
                             statusEl.className = 'text-[11px] font-semibold text-red-600 pt-0.5';
                             statusEl.innerText = this.t('profile.lang.save_error');
                             statusEl.classList.remove('hidden');
                         }
+                    } finally {
+                        buttons.forEach(btn => { btn.disabled = false; });
                     }
                 }
             }

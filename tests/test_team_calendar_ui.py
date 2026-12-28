@@ -36,7 +36,7 @@ def test_provider_columns_and_duration_picker():
         await handleCalendarScheduleSubmit();
         if(posts.length)throw Error('Clash submitted');
         // Changing the theme mid-booking must preserve the selection and conflict.
-        by('#app-sidebar .nura-theme-switch').click();
+        by('#profile-appearance .nura-theme-switch').click();
         const slotStyle = t=>getComputedStyle(pick('.ag-slots [data-time="'+t+'"]'));
         const night=by('#csf-submit-btn').disabled &&
             pick('[data-person="1"]').getAttribute('aria-pressed')==='true' &&
