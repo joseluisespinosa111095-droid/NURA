@@ -253,7 +253,7 @@
         const title = String(item.entity_type === 'lead' && typeof tEnum === 'function'
             ? tEnum(item.title || '') : item.title || '').trim();
         const subject = title.replace(/^(cotización|quote)\s*·\s*/i, '');
-        const task = [activity || label, subject && !/^general$/i.test(subject) ? subject : '']
+        const task = [activity || label, item.provider_name, subject && !/^general$/i.test(subject) ? subject : '']
             .filter(Boolean).join(' · ');
         const phone = item.phone ? (typeof renderPhoneLink === 'function'
             ? renderPhoneLink(item.phone) : _esc(item.phone)) : (isEs ? 'Sin teléfono registrado' : 'No phone on file');
@@ -879,6 +879,12 @@
     function openDailyQueueResultModal(entityType, entityId) {
         const key = `${entityType}:${entityId}`;
         const item = dqState.itemsByKey.get(key);
+        if (item?.assigned_user_id && item.interaction_id && item.activity_type === 'MEETING') {
+            const stamp = crmLocalInput(new Date(item.next_action_at));
+            return manageProfileAppointment({...item, [entityType + '_id']:entityId,
+                date:stamp.slice(0,10), time:stamp.slice(11,16), person_name:item.client_name,
+                phone_primary:item.phone}, 'attended');
+        }
         const modal = document.getElementById('daily-queue-result-modal');
         if (!modal) return;
 

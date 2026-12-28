@@ -386,10 +386,28 @@ class LeadStageHistoryModel(Base):
     )
 
 
+class CalendarSettingsModel(Base):
+    __tablename__ = "calendar_settings"
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="RESTRICT"), primary_key=True)
+    revision = Column(Integer, nullable=False)
+    week = Column(JSON, nullable=False)
+    provider_ids = Column(JSON, nullable=False)
+
+
 class InteractionModel(Base):
+    assigned_user_id = Column(Integer)
+    duration_minutes = Column(Integer)
+    service_name = Column(String(80))
+    original_booking = Column(JSON(none_as_null=True))
     calendar_ref = Column(String(64))
     __tablename__ = "interactions"
     __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "assigned_user_id"], ["users.tenant_id", "users.id"],
+                             name="fk_calendar_provider", ondelete="RESTRICT"),
+        CheckConstraint("(assigned_user_id IS NULL AND duration_minutes IS NULL) OR "
+                        "(assigned_user_id IS NOT NULL AND duration_minutes IS NOT NULL AND "
+                        "duration_minutes IN (15,30,45,60,75,90,105,120))", name="ck_calendar_duration"),
+        Index("ix_calendar_pending", "tenant_id", "next_follow_up_at"),
         Index("ix_interaction_calendar_ref", "tenant_id", "calendar_ref"),
         Index("ix_interactions_appointment", "tenant_id", "appointment_at"),
         CheckConstraint("lead_id IS NOT NULL OR customer_id IS NOT NULL", name="ck_interactions_target_present"),
