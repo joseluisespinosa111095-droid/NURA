@@ -2,8 +2,9 @@
 from calendar import monthrange
 from collections import defaultdict
 from datetime import date, datetime, timezone
+from typing import NamedTuple
 
-from sqlalchemy import text
+from sqlalchemy import case, func, text
 
 from core.utils import get_crm_timezone, next_tenant_sequence
 from models import (CommerceItemModel, CommerceSale, CommercePayment, CustomerModel, LeadModel,
@@ -255,26 +256,51 @@ def history(db, tenant, cid):
     return dict(customer=customer.full_legal_name, sales=sales, events=sorted(events, key=lambda e:e["at"], reverse=True))
 
 
-def sales_summary(db, tenant, now):
-    """Commercial receipts only. The caller supplies a CRM-local clock."""
-    from sqlalchemy import case, func
+class PeriodTotals(NamedTuple):
+    start_utc: datetime
+    today: int
+    today_count: int
+    month: int
+    month_count: int
+    prior_sales: int | None
 
+
+def period_totals(db, tenant, now, *, receipts=False, split_prior=False):
+    """Use the business-local clock. Count each sale or payment once."""
+    if now.tzinfo is None:
+        raise ValueError("A localized cutoff is required")
     start = now.replace(hour=0, minute=0, second=0, microsecond=0)
     day = start.astimezone(timezone.utc)
     month = start.replace(day=1).astimezone(timezone.utc)
-    end = now.astimezone(timezone.utc)
+    model, field = ((CommercePayment, CommercePayment.amount) if receipts
+                    else (CommerceSale, CommerceSale.total))
+    timestamp = model.created_at
+    query = db.query(
+        func.sum(case((timestamp >= day, field), else_=0)),
+        func.count(case((timestamp >= day, 1))),
+        func.sum(field), func.count(model.id),
+    ).select_from(model).filter(
+        model.tenant_id == tenant, timestamp >= month, timestamp <= now.astimezone(timezone.utc))
+    if split_prior:
+        if not receipts:
+            raise ValueError("Only receipts can be split by sale date")
+        query = query.outerjoin(CommerceSale, (CommerceSale.tenant_id == tenant) &
+                                (CommerceSale.id == CommercePayment.sale_id)).add_columns(
+            func.sum(case((CommerceSale.created_at < month, field), else_=0)),
+            func.count(CommerceSale.id))
+    today, count, monthly, n, *extra = query.one()
+    prior = None
+    if split_prior:
+        prior = int(extra[0] or 0)
+        if extra[1] != n or not 0 <= prior <= (monthly or 0):
+            raise ValueError("Cannot reconcile commercial receipts")
+    return PeriodTotals(month, int(today or 0), count, int(monthly or 0), n, prior)
 
-    def period(model, field):
-        timestamp = model.created_at
-        today, count, monthly = db.query(
-            func.sum(case((timestamp >= day, field), else_=0)),
-            func.count(case((timestamp >= day, 1))),
-            func.sum(field),
-        ).filter(model.tenant_id == tenant, timestamp >= month, timestamp <= end).one()
-        return int(today or 0), count, int(monthly or 0)
 
-    received, count, received_month = period(CommercePayment, CommercePayment.amount)
-    sold, _, sold_month = period(CommerceSale, CommerceSale.total)
+def sales_summary(db, tenant, now):
+    """Commercial receipts only. The caller supplies a CRM-local clock."""
+    payments = period_totals(db, tenant, now, receipts=True)
+    sales = period_totals(db, tenant, now)
     # Group before joining so a sale with multiple receipts is counted once.
     totals = db.query(
         CommercePayment.sale_id, func.sum(CommercePayment.amount).label('paid')
@@ -297,8 +323,8 @@ def sales_summary(db, tenant, now):
                     late += row['pending']
                     late_count += 1
                     late_customers.add(sale.customer_id)
-    return dict(received_today=received, payments_today=count, received_month=received_month,
-                sold_today=sold, sold_month=sold_month, balance=balance, customers=len(customers),
+    return dict(received_today=payments.today, payments_today=payments.today_count, received_month=payments.month,
+                sold_today=sales.today, sold_month=sales.month, balance=balance, customers=len(customers),
                 overdue=late, overdue_customers=len(late_customers), overdue_installments=late_count)
 
 

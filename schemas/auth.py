@@ -62,6 +62,7 @@ class AuthLoginResponse(BaseModel):
 
 
 class AuthMeResponse(BaseModel):
+    business_insights: bool = False
     crm_timezone: str
     id: int
     tenant_id: int

@@ -44,6 +44,7 @@ from services.audit import record_audit_event
 from services.external import EmailDeliveryService, GENERIC_PASSWORD_RESET_MESSAGE
 from services.modules import (
     LENDING_MODULE_CODE,
+    business_insights_enabled,
     get_enabled_module_codes,
     get_lending_entity_name,
 )
@@ -497,6 +498,8 @@ def get_me(
             is_superadmin=bool(current_user.is_superadmin),
             tenant_slug=tenant_slug,
         )
+    if business_insights_enabled(current_user, enabled_modules):
+        me_payload["business_insights"] = True
     return AuthMeResponse(**me_payload)
 
 
