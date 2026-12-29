@@ -27,7 +27,10 @@ const Inbox = (() => {
     let viewer, version=0, listToken=0, paneToken=0, timer, target, patterns, page=1;
     const allowed = () => !!viewer && ['OWNER_ADMIN','OPERATIONS_OFFICER','SALES_AGENT','CREDIT_ADVISOR'].includes(viewer.role);
     const owner = () => viewer?.role==='OWNER_ADMIN';
+    const sameSession=()=>viewer===currentUser && session===getCookie('csrf_token');
     function configure(user) {
+        // Do not mount a partial Inbox while the shell is switching accounts.
+        if(user!==currentUser) user=null;
         Integrations.configure(user);
         const token=getCookie('csrf_token');
         if(viewer!==user || token!==session) drafts.clear();
@@ -44,7 +47,7 @@ const Inbox = (() => {
         const v=version;
         const checkSession=()=>{
             if(v!==version) throw Error('stale');
-            if(viewer!==currentUser || session!==getCookie('csrf_token')){
+            if(!sameSession()){
                 configure(null);
                 throw Error('stale');
             }
@@ -70,6 +73,10 @@ const Inbox = (() => {
         switchTab('inbox');
     }
     function navigate(tab) {
+        if(allowed() && !sameSession()){
+            configure(null);
+            return;
+        }
         team?.clearView();
         InboxReplies.discard();
         stopReview?.();
@@ -386,5 +393,8 @@ const Inbox = (() => {
             bind('delete',()=>change(true));
         }catch(e){error(e);}
     }
+    document.addEventListener('visibilitychange',()=>{
+        if(!document.hidden && allowed() && !sameSession()) configure(null);
+    });
     return {configure,allowed,navigate,contact};
 })();

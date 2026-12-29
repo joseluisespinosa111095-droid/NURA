@@ -155,6 +155,11 @@ def test_mobile_integrations_and_session_reset():
         Inbox.configure({role:'SALES_AGENT',enabled_modules:['CORE']});
         checks.clean=!get('wa-dialog').open&&!get('wa-history').textContent&&!get('wa-message').value;
         checks.restricted=get('wa-settings').hidden&&!get('ib-integrations');
+        checks.stale=!Inbox.allowed()&&!get('tab-inbox').textContent;
+        currentUser={role:'SALES_AGENT',enabled_modules:['CORE']};
+        Inbox.configure(currentUser);
+        await wait();
+        checks.reopened=Inbox.allowed()&&!!get('ib-list')&&!get('ib-integrations');
         return checks;
     })()""",viewport_width=390)
     assert result and all(result.values()),result
