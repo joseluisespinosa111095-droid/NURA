@@ -112,89 +112,173 @@
 }
 @media (max-width: 345px) { .insight-summary {grid-template-columns: 1fr;} }
 
-/* Owner-only summary. The full agenda and sales panels retain their existing actions. */
-#executive-day[hidden], #executive-day:not([hidden]) ~ #home-brief { display: none !important; }
-#executive-day {
-    color: var(--nura-text-primary);
-    border-top: 3px solid var(--nura-brand);
-    padding: clamp(14px, 1.5vw, 22px);
-    font-variant-numeric: tabular-nums;
-    overflow-wrap: anywhere;
+/* The agenda always precedes both the pilot and the ordinary My Day view.
+   Keep the standard controls available if Intelligence fails or is disabled. */
+#executive-day[hidden], #executive-sales[hidden], #executive-sales [hidden],
+#executive-day:is([aria-busy],[data-ready]) ~ #home-tasks,
+#home-day:has(#executive-day:not([hidden])) ~ #home-brief,
+#home-day:has(#executive-day:is([aria-busy],[data-ready])) ~ #dash-commerce-section {
+    display: none !important;
 }
-#executive-day :is(header,footer) {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 12px;
-    align-items: center;
-    justify-content: space-between;
+@media screen and (min-width:1024px) {
+    .sales-home #home-day:has(#executive-day:not([hidden])) {
+        grid-template-columns: minmax(0,1.45fr) minmax(330px,1fr);
+    }
+    #executive-day:not([hidden]) ~ #home-tasks:not(:empty) { grid-column: 1/-1; }
 }
-#executive-day h2 { font-size: 20px; letter-spacing: -.03em; line-height: 1.25; font-weight: 750; }
-#executive-day :is(small,footer, .day-trend) {
-    display: block;
-    color: var(--nura-text-secondary);
-    font-size: 13px;
-    font-weight: 450;
-    line-height: 1.35;
+:is(#executive-day,#executive-sales) {
+    color:var(--nura-text-primary);
+    padding:clamp(15px,1.5vw,22px);
+    font-variant-numeric:tabular-nums;
+    overflow-wrap:anywhere;
 }
-#executive-day small { margin-top: 3px; }
-#executive-day button {
-    min-height: 44px;
-    color: var(--nura-link);
-    font-weight: 600;
-    font-size: 14px;
-    text-align: left;
-    border-radius: 12px;
+:is(#executive-day,#executive-sales) :is(header,footer) {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    flex-wrap:wrap;
+    gap:4px 10px;
 }
-#executive-day button:focus-visible { outline: 2px solid var(--nura-focus-ring); outline-offset: 2px; }
-#executive-day :is(.day-figures,.day-focus) {
-    display: grid;
-    grid-template-columns: repeat(4,minmax(0,1fr));
-    gap: 8px;
-    margin-top: 12px;
+:is(#executive-day,#executive-sales) h2 {
+    font-size:clamp(17px,1.6vw,21px);
+    letter-spacing:-.03em;
+    font-weight:750;
+    line-height:1.3;
 }
-#executive-day .day-figures button {
-    background: var(--nura-surface-muted);
-    color: var(--nura-text-primary);
-    padding: 11px 13px;
-    font-weight: 500;
-    min-width: 0;
-    line-height: 1.3;
+#executive-day h2 span {
+    display:inline-block;
+    margin-left:10px;
+    font-size:12px;
+    font-weight:650;
+    letter-spacing:0;
+    color:var(--nura-link);
 }
-#executive-day .day-figures strong {
-    display: block;
-    font-size: clamp(16px, 2vw, 22px);
-    font-weight: 750;
-    letter-spacing: -.03em;
-    margin-top: 3px;
+:is(#executive-day,#executive-sales) :is(button,summary) {
+    min-height:44px;
+    border-radius:12px;
+    font-size:14px;
+    font-weight:600;
+    color:var(--nura-link);
+    text-align:left;
+    cursor:pointer;
 }
-#executive-day .day-trend { margin: 9px 0 0; }
-#executive-day .day-focus { grid-template-columns: repeat(auto-fit,minmax(min(240px,100%),1fr)); }
+:is(#executive-day,#executive-sales) :is(button,summary):focus-visible {
+    outline:2px solid var(--nura-focus-ring);
+    outline-offset:2px;
+}
+:is(#executive-day,#executive-sales) small {
+    display:block;
+    color:var(--nura-text-secondary);
+    font-size:13px;
+    font-weight:450;
+    line-height:1.35;
+}
+#executive-day header {margin-top:-6px}
+#executive-day .day-focus p {color:var(--nura-text-secondary);font-size:14px;margin:3px 0}
+#executive-day .day-focus small {margin-top:3px}
 #executive-day .day-focus button {
-    display: grid;
-    grid-template-columns: 26px minmax(0,1fr) 10px;
-    gap: 10px;
-    align-items: center;
-    padding: 10px;
-    border: 1px solid var(--nura-border);
-    line-height: 1.25;
+    width:100%;
+    display:grid;
+    grid-template-columns:26px minmax(0,1fr) 10px;
+    gap:10px;
+    align-items:center;
+    padding:11px 0;
+    border-top:1px solid var(--nura-border);
+    border-radius:0;
+    line-height:1.3;
 }
+#executive-day .day-focus strong {color:var(--nura-text-primary)}
 #executive-day .day-focus b {
-    background: var(--nura-brand-soft);
-    border-radius: 50%;
-    text-align: center;
-    line-height: 26px;
+    background:var(--nura-brand-soft);
+    border-radius:50%;
+    text-align:center;
+    line-height:26px;
 }
-#executive-day .day-focus button > span:last-child { font-size: 20px; }
-#executive-day :is(.day-focus,.day-figures) button:hover { background: var(--nura-brand-soft); }
-#executive-day footer { margin: 6px 0 -7px; }
-@media (max-width: 760px) {
-    #executive-day .day-figures { grid-template-columns: repeat(2,minmax(0,1fr)); }
-    #executive-day .day-figures button { padding: 9px; font-size: 13px; }
-    #executive-day .day-focus { grid-template-columns: minmax(0,1fr); gap: 5px; }
-    #executive-day .day-focus button { padding: 8px; }
-    #executive-day :is(header,footer) { gap: 0 6px; }
-    #executive-day header > div { flex: 1 1 165px; }
-    #executive-day :is(small,footer,.day-trend) { font-size: 12px; }
+#executive-sales .day-toggle {
+    display:flex;
+    background:var(--nura-surface-muted);
+    border-radius:24px;
+    padding:2px;
+}
+#executive-sales .day-toggle button {
+    padding:0 11px;
+    font-size:13px;
+    border-radius:24px;
+    color:var(--nura-text-secondary);
+}
+#executive-sales .day-toggle [aria-pressed="true"] {
+    color:var(--nura-link);
+    background:var(--nura-surface);
+    box-shadow:0 1px 5px #10244a1c;
+}
+#executive-sales .day-figures {
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:8px;
+    margin:12px 0;
+}
+#executive-sales .day-figures button {
+    min-width:0;
+    color:var(--nura-text-secondary);
+    font-size:13px;
+    font-weight:500;
+    line-height:1.3;
+    padding:4px 0;
+}
+#executive-sales .day-figures button + button {
+    border-radius:0;
+    padding-left:14px;
+    border-left:1px solid var(--nura-border);
+}
+#executive-sales .day-figures strong {
+    display:block;
+    color:var(--nura-text-primary);
+    font-size:clamp(19px,2.2vw,27px);
+    font-weight:750;
+    letter-spacing:-.03em;
+    margin-top:4px;
+}
+#executive-sales .day-trend {
+    border-radius:12px;
+    background:var(--nura-brand-soft);
+    color:var(--nura-link);
+    font-size:13px;
+    margin-bottom:14px;
+    padding:9px 12px;
+}
+#executive-sales :is(h3,details,footer) {border-top:1px solid var(--nura-border)}
+#executive-sales h3 {padding-top:12px;font-size:13px;color:var(--nura-text-secondary);font-weight:650}
+#executive-sales .day-row {
+    width:100%;
+    display:grid;
+    grid-template-columns:minmax(0,1fr) auto 10px;
+    align-items:center;
+    gap:6px;
+    color:var(--nura-text-primary);
+    font-weight:500;
+}
+#executive-sales .day-row strong {max-width:min(36vw,230px);text-align:right}
+#executive-sales .day-row.day-overdue {font-size:13px;color:#994307}
+:root[data-nura-theme="dark"] #executive-sales .day-row.day-overdue {color:#ffc382}
+#executive-sales summary {line-height:1.3;padding:14px 0}
+#executive-sales footer {margin-bottom:-8px}
+#executive-sales footer small {font-size:12px}
+#executive-sales .day-row span:last-child, #executive-day .day-focus button > span:last-child {
+    font-size:20px;
+    color:var(--nura-link);
+}
+@media (hover:hover) {
+    :is(#executive-day,#executive-sales) :is(button,summary):hover {background:var(--nura-brand-soft)}
+}
+@media (max-width:400px) {
+    #executive-sales h2 {font-size:16px}
+    #executive-sales .day-toggle button {font-size:12px;padding:0 9px}
+    #executive-day h2 span {font-size:11px}
+}
+@media (max-width:365px) {
+    #executive-day h2 span {display:block;margin:3px 0}
+    #executive-sales .day-toggle {width:100%}
+    #executive-sales .day-toggle button {flex:1;text-align:center}
 }
 
 /* INT-16 is shared by the owner panel, transient chat replies and the contact profile. */

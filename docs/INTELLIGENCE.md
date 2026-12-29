@@ -43,6 +43,8 @@ Exact results stay outside the conversation tables, persistent client storage an
 
 On Home, the owner pilot requests `daily_brief` through the same authenticated, CSRF-protected endpoint in place of the ordinary short queue read. “¿Qué tengo pendiente hoy?” and “What are my priorities today?” also return the briefing as a transient chat reply. The standard queue remains available for everyone with its existing permissions.
 
+For pilot owners the first card below the sale and quote shortcuts is always today's agenda. My Day shows up to three actions or a short empty state. One sales overview switches between today and month to date. Current balances and open quotes stay independent of that switch. Overdue money is a subset of the outstanding balance, and a prior-month comparison requires a positive baseline. The expandable breakdown keeps accepted quotes lacking a sale separate from quotes accepted this month. The ordinary commercial view remains available on brief failure and for other users.
+
 The CRM calculates sales and commercial receipts today and month to date, compares sales with the matching local cutoff last month, and shows total outstanding and its overdue subset. Accepted quotes without linked sales are shown as potential revenue. Appointments and follow-ups count queue items, which can group several interactions.
 
 Up to three priorities follow the existing My Day order. The first item in each category determines its action and reason. Accepted and open quotes share one priority slot. A reason count covers only tasks matching that reason. A button opens the corresponding live filter. Collection tasks can include enabled lending accounts, while the MXN totals cover commercial sales only.

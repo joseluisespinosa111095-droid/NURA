@@ -183,6 +183,7 @@ window.NuraHome = (() => {
         if (!viewer || !hasModule('COMMERCE',viewer)) return;
         cache = {core,data};
         greeting(data.local_time);
+        window.NuraDaily?.updateDetails();
         const s = data.sales || {};
         const task = (type,key,label,n) => `<button type="button" data-home="${key}">${icon(type)}<span>${label}</span><b>${Number.isInteger(n)?n:'—'}</b>›</button>`;
         tasks.innerHTML = `<div class="home-line"><h2>${tr('Tu Día','My Day')}</h2><button data-home="queue">${tr('Ver Tu Día','View tasks')} →</button></div>`
@@ -219,5 +220,18 @@ window.NuraHome = (() => {
         selector.onchange = update;
         update();
     }
-    return {configure,loading,render,showBrief};
+    // Only the breakdown needs these extra counts. Never return customer or quote records.
+    function breakdown() {
+        if (!cache || viewer !== currentUser || !window.BusinessInsights?.onHome()) return null;
+        const {core,data} = cache;
+        return {
+            active:core.active_customers, leads:core.open_leads, today:core.call_list_today,
+            late:core.call_list_overdue, quotes:data.follow_ups_due, open:data.open_quotes_count,
+            pipeline:data.open_pipeline_amount, won:data.won_month_amount,
+            payments:data.sales?.payments_today, received:data.sales?.received_today,
+            balance:data.sales?.balance, customers:data.sales?.customers, overdue:data.sales?.overdue,
+            overdueCustomers:data.sales?.overdue_customers, installments:data.sales?.overdue_installments
+        };
+    }
+    return {configure,loading,render,showBrief,breakdown,openQuotes};
 })();
