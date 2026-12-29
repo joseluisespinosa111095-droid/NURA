@@ -207,7 +207,8 @@ def test_chat_ejecutivo_releases_db_transaction_during_gemini_call(tmp_path):
 
         with patch.object(assistant_router.AIService, "generate_reply", side_effect=_fake_generate_reply):
             result = assistant_router.chat_ejecutivo(
-                req=ChatRequest(mensaje="Hola Nura"),
+                # Greetings use local help. Exercise an actual generation request here.
+                req=ChatRequest(mensaje="Redacta un correo de seguimiento para una cita."),
                 request=fake_request,
                 current_user=user,
                 db=db,

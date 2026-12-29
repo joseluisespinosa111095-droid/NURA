@@ -3,20 +3,33 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import BigInteger, case, cast, func
+from sqlalchemy import BigInteger, case, cast, func, select
 
-from models import CommerceQuoteModel as Quote, CustomerModel
+from models import CommerceQuoteModel as Quote, CustomerModel, LeadModel
 from services.intelligence import accepted_candidates
 from services.sales import period_totals
 
 MoneyIntent = Literal["sales_mtd", "receipts_mtd", "accepted_unconverted"]
-Intent = MoneyIntent | Literal["recent_customers"]
+Intent = MoneyIntent | Literal["recent_customers", "total_customers"]
 
 
 class BusinessQuestion(BaseModel):
     model_config = ConfigDict(extra="forbid")
     intent: Intent
     locale: Literal["es", "en"] = "es"
+
+
+class DirectoryCountAnswer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    intent: Literal["total_customers"]
+    source: Literal["directory"] = "directory"
+    scope: Literal["all_records"] = "all_records"
+    as_of_utc: datetime
+    timezone: str
+    count: int = Field(ge=0)
+    answer: str
+    action: Literal["customers"] = "customers"
+    engine: Literal["local"] = "local"
 
 
 class RecentCustomersAnswer(BaseModel):
@@ -65,6 +78,20 @@ def business_answer(db, tenant, question, now):
     es = question.locale == "es"
     common = dict(intent=intent, as_of_utc=now.astimezone(timezone.utc),
                   timezone=getattr(now.tzinfo, "key", "UTC" if not now.utcoffset() else "Etc/GMT+7"))
+    if intent == "total_customers":
+        # Mirror /api/directory without paging or fetching any personal fields.
+        # One snapshot ensures a conversion cannot be counted twice.
+        customers = select(func.count(CustomerModel.id)).where(CustomerModel.tenant_id == tenant)
+        unlinked = select(func.count(LeadModel.id)).where(
+            LeadModel.tenant_id == tenant, LeadModel.converted_customer_id.is_(None))
+        count = db.scalar(select(customers.scalar_subquery() + unlinked.scalar_subquery()))
+        if es:
+            answer = ("Tienes 1 cliente registrado." if count == 1
+                      else f"Tienes {count} clientes registrados.")
+        else:
+            answer = ("You have 1 registered customer." if count == 1
+                      else f"You have {count} registered customers.")
+        return DirectoryCountAnswer(**common, count=count, answer=answer)
     if intent == "recent_customers":
         start = (now - timedelta(days=6)).replace(hour=0, minute=0, second=0, microsecond=0)
         start = start.astimezone(timezone.utc)

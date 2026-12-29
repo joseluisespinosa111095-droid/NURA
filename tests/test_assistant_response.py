@@ -27,7 +27,7 @@ def test_missing_model_shares_deadline_and_disables_sdk_retries(monkeypatch):
     calls = client.models.generate_content.call_args_list
     options = [c.kwargs["config"].http_options for c in calls]
     assert [c.kwargs["model"] for c in calls] == ["missing", "replacement"]
-    assert [o.timeout for o in options] == [12000, 7000]
+    assert [o.timeout for o in options] == [7000, 7000]
     assert all(o.retry_options.attempts == 1 for o in options)
 
 
@@ -47,6 +47,7 @@ def test_no_fake_replies_or_duplicate_history_on_failure(d1_env):
     payload = {"conversation_id":cid, "mensaje":"Can you help?"}
     sdk = Mock()
     sdk.models.generate_content.side_effect = [TimeoutError("private debug information"),
+                                               TimeoutError("private backup information"),
                                                SimpleNamespace(text=" "), SimpleNamespace(text="Yes")]
     with patch.object(gemini, "get_gemini_client", return_value=sdk):
         for _ in range(2):
@@ -55,7 +56,7 @@ def test_no_fake_replies_or_duplicate_history_on_failure(d1_env):
             assert client.get(f"/api/conversations/{cid}/messages").json() == []
         r = client.post("/chat-ejecutivo", headers=headers, json=payload)
         assert r.json() == {"conversation_id":cid, "respuesta":"Yes"}
-        assert sdk.models.generate_content.call_count == 3
+        assert sdk.models.generate_content.call_count == 4
     with d1_env["SessionLocal"]() as db:
         assert db.query(ChatMessageModel).filter_by(conversation_id=cid).count() == 2
         logs = db.query(AuditLogModel).filter_by(event_type="AI_CHAT_REQUEST").order_by(AuditLogModel.id)

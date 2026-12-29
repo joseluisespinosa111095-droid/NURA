@@ -208,7 +208,7 @@ def test_02_google_genai_service_and_zero_deprecated_imports():
         assert ctor_kwargs["http_options"].api_version == "v1beta"
         mock_client.models.generate_content.assert_called_once()
         call_kwargs = mock_client.models.generate_content.call_args.kwargs
-        assert call_kwargs["model"] == "gemini-3.8-flash"
+        assert call_kwargs["model"] == "gemini-3.5-flash-lite"
         options = call_kwargs["config"].http_options
         assert 0 < options.timeout <= 12000
         assert options.retry_options.attempts == 1

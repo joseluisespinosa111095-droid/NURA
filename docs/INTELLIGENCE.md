@@ -1,6 +1,6 @@
 # My business · owner pilot
 
-The assistant tab has a separate read-only section called **Mi negocio** or **My business**. The regular chat keeps its existing access policy and never receives the results of these queries. The new section uses four predefined questions, without a generative model or automatic business actions.
+The assistant tab has a separate read-only section called **Mi negocio** or **My business**. Its four shortcuts work without a generative model or automatic business actions. The chat can show a temporary directory count to the same authorized owners.
 
 ## Activation
 
@@ -21,6 +21,7 @@ The current session must identify an active commercial account with the OWNER_AD
 | sales_mtd | Sales since local month start, including direct sales. Round the average to the nearest cent, half up. For zero sales the average is null. | Monthly sales |
 | receipts_mtd | Commercial receipts since local month start, including deposits. The subset paid toward earlier sales is included in the total. | Monthly receipts |
 | accepted_unconverted | Current accepted quotes with eligible contacts and no linked sale, regardless of creation month. Return at most five folios while counting all eligible rows. | My Day filtered to accepted quotes |
+| total_customers | All records shown by the unfiltered customer directory. Include unconverted contacts once and count converted contacts only through their customer record. | Customer directory |
 | recent_customers | Count registrations from midnight six local dates ago through now, including today. Also count how many of those customers are active. | Customer directory |
 
 Exact shortcut text in the assistant tab opens the corresponding local answer for eligible owners. The recent customer summary returns counts only. It does not list individual people or send the question to the general chat.
@@ -31,8 +32,10 @@ Results stay outside the conversation tables, client storage and the external pr
 
 ## General chat
 
-The general assistant receives a maximum of ten prior messages. Its provider is separate from owner insights. The default Gemini model is the previously configured fallback, gemini-3.8-flash. An explicit GEMINI_MODEL still takes precedence. The client limits attempts to one per model and shares a 12-second request budget across model-not-found fallbacks. The browser abandons a pending request after 18 seconds. It renders the POST reply directly. It does not auto-resend a message after a lost connection because the server may already have saved the turn.
+The server recognizes common Spanish and English requests for help, total customers and recent registrations before reading conversation history or calling Gemini. The count uses the same server-side authorization and audit path as the panel. Unsupported filters on recognized count questions receive a clarification. Temporary replies are marked transient, use no-store and are never saved as chat turns. They disappear on the next question, navigation, backgrounding or session change.
+
+The general assistant receives a maximum of ten prior messages. It tries gemini-3.5-flash-lite first and gemini-3.8-flash with low thinking as an alternate. Explicit GEMINI_MODEL and GEMINI_FALLBACK_MODELS settings still take precedence. At most two distinct models share a 12-second budget, reserving time after the first attempt for a missing model, timeout, 503 or 504. Authentication errors, rate limits and empty responses do not trigger a second request. The browser abandons a pending request after 18 seconds. It renders the POST reply directly. It does not auto-resend a message after a lost connection because the server may already have saved the turn.
 
 ## Verification
 
-Run `python -m pytest -q tests/test_business_insights.py tests/test_business_insights_ui.py` in the project's test environment. These tests use migrated SQLite fixtures and headless Chrome with synthetic HTTP responses. The PostgreSQL check is part of `tests/test_commerce_concurrency.py` and runs only on the disposable local CI database described in the [operations guide](OPERATIONS.md).
+Run `python -m pytest -q tests/test_business_insights.py tests/test_business_insights_ui.py tests/test_assistant_response.py tests/test_assistant_directory.py` in the project's test environment. These tests use migrated SQLite fixtures and headless Chrome with synthetic HTTP responses. The PostgreSQL check is part of `tests/test_commerce_concurrency.py` and runs only on the disposable local CI database described in the [operations guide](OPERATIONS.md).

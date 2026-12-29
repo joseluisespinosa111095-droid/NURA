@@ -1,4 +1,4 @@
-/* Deliberately outside conversations. Never copy these results into the chat or browser storage. */
+/* Owner results are transient. Never persist them in conversations or browser storage. */
 window.BusinessInsights = (() => {
     'use strict';
     const panel = document.getElementById('business-insights');
@@ -35,8 +35,16 @@ window.BusinessInsights = (() => {
         pending?.abort();
         pending = null;
         answer.replaceChildren();
+        document.querySelectorAll('#chat-messages [data-private-insight]').forEach(el => el.remove());
         answer.removeAttribute('aria-busy');
         for (const b of questions.children) b.setAttribute('aria-pressed', 'false');
+    }
+    // Ignore a late private answer after a tab switch, screen lock or session change.
+    function beginChat() {
+        cancel();
+        const id = revision;
+        return needsOwner => id === revision && !document.hidden &&
+            document.getElementById('tab-ia').classList.contains('active') && (!needsOwner || eligible());
     }
     function reset() {
         cancel();
@@ -169,5 +177,5 @@ window.BusinessInsights = (() => {
     new MutationObserver(() => {
         if (!panel.hidden) navigate('ia');
     }).observe(document.documentElement, {attributes:true, attributeFilter:['lang']});
-    return {configure, navigate, reset, selectPrompt};
+    return {configure, navigate, reset, selectPrompt, beginChat};
 })();
