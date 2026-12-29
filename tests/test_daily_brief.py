@@ -116,7 +116,20 @@ def test_daily_mobile_owner_actions_retry_and_stale_responses():
         get('#tab-home').classList.add('active');
         BusinessInsights.configure(user,'sample');
         applyShellMode(false,user);
-        const root=get('#executive-day');
+        const root=get('#executive-day'), report=get('#executive-sales');
+        const rect = s => get(s).getBoundingClientRect();
+        const visible = s => get(s).getClientRects().length > 0;
+        const ordinaryHome = () => NuraHome.render({active_customers:7,open_leads:4,call_list_today:1},{
+            local_time:'2026-12-28T10:00:00-08:00',open_quotes_count:2,open_pipeline_amount:4520,
+            won_month_amount:5320,follow_ups_due:2,sales:{
+                received_today:15000,received_month:65000,sold_today:394900,sold_month:1000000,
+                balance:220010,overdue:14010,overdue_installments:1,customers:2,overdue_customers:1,payments_today:1
+            }});
+        const firstCard = () => visible('#home-sale') && visible('#dash-new-quote') &&
+            visible('#dash-today-appointments-card') &&
+            rect('#dash-today-appointments-card').top >= Math.max(rect('#home-sale').bottom,rect('#dash-new-quote').bottom)-1 &&
+            rect('#dash-today-appointments-card').bottom <= rect('#executive-day').top + 1 &&
+            rect('#executive-day').bottom <= rect('#executive-sales').top + 1;
         const data={intent:'daily_brief',engine:'local',as_of_utc:new Date().toISOString(),timezone:user.crm_timezone,
             currency:'MXN',total:7,sales_today:394900,sales_month:1000000,sales_prior:800000,sales_change_bp:2500,
             balance:220010,overdue:14010,accepted:3,accepted_cents:123400,follow_ups:2,
@@ -137,21 +150,45 @@ def test_daily_mobile_owner_actions_retry_and_stale_responses():
         const request=sent.length===1 && sent[0][0]==='/api/intelligence/ask' &&
             sent[0][1].cache==='no-store' && sent[0][1].headers['X-CSRF-Token']==='sample' &&
             JSON.parse(sent[0][1].body).intent==='daily_brief';
+        // Ordinary summary may arrive late. The first card stays put and there is one set of figures.
+        ordinaryHome();
+        const order = firstCard() && !visible('#home-tasks') && !visible('#dash-commerce-section') &&
+            !visible('#home-brief') && !get('#tab-home').innerText.includes('Ventas comerciales');
         const rendered=!root.hidden && root.offsetHeight>0 && root.scrollWidth<=root.clientWidth+1 &&
-            root.textContent.includes('3,949.00') && root.textContent.includes('+25.00%') &&
+            report.offsetHeight>0 && report.scrollWidth<=report.clientWidth+1 &&
+            report.innerText.includes('3,949') &&
+            report.innerText.includes('2,200.10') && report.innerText.includes('140.10') &&
+            report.innerText.includes('4,520') && !root.innerText.includes('$') &&
             !root.querySelector('.day-focus strong b') && !root.querySelector('.day-focus small b') &&
             root.querySelectorAll('.day-focus button').length===3;
-        root.querySelector('.day-figures button').click();
+        report.querySelector('.day-figures button').click();
         for(const button of root.querySelectorAll('.day-focus button')) button.click();
-        const navigation=clicks.join(',')==='sales-today,due,collections,accepted';
+        const buttons=report.querySelectorAll('.day-toggle button');
+        buttons[1].click();
+        const month=report.innerText.includes('10,000') && !report.innerText.includes('3,949') &&
+            report.innerText.includes('+25%') && report.innerText.includes('2,200.10') &&
+            buttons[1].getAttribute('aria-pressed')==='true';
+        report.querySelectorAll('.day-figures button')[1].click();
+        report.querySelector('summary').click();
+        const breakdown=report.innerText.includes('Aceptadas sin venta') && report.innerText.includes('1,234') &&
+            report.innerText.includes('Cotizaciones aceptadas este mes') && report.innerText.includes('Llamadas de hoy') &&
+            report.scrollWidth<=report.clientWidth+1;
+        report.querySelector('details button').click();
+        const navigation=clicks.join(',')==='sales-today,due,collections,accepted,receipts-month,accepted';
         window.fetch=async()=>new Response('',{status:503});
+        NuraDaily.refresh();
+        await finished();
+        const retry=root.textContent.includes('Reintentar') && report.hidden && !report.textContent &&
+            visible('#dash-commerce-section') && visible('#home-tasks') && visible('#dash-today-appointments-card');
+        window.fetch=async()=>Response.json({...data,actions:[],total:0,accepted:0,accepted_cents:0,
+            balance:0,overdue:0,sales_today:0,sales_month:0,receipts_today:0,receipts_month:0,
+            sales_prior:0,sales_change_bp:null});
         root.querySelector('header button').click();
         await finished();
-        const retry=root.textContent.includes('Reintentar') && !root.textContent.includes('3,949');
-        window.fetch=async()=>Response.json({...data,actions:[],total:0});
-        root.querySelector('header button').click();
-        await finished();
-        const empty=root.textContent.includes('Sin pendientes') && !root.querySelector('.day-focus button');
+        report.querySelectorAll('.day-toggle button')[1].click();
+        const empty=root.textContent.includes('Sin pendientes') && !root.querySelector('.day-focus button') &&
+            report.querySelector('.day-trend').hidden && !report.innerText.includes('%') &&
+            !report.querySelector('.day-overdue') && !report.textContent.includes('Aceptadas sin venta') && firstCard();
         let finish;
         window.fetch=()=>new Promise(resolve=>finish=resolve);
         NuraHome.loading();
@@ -159,14 +196,15 @@ def test_daily_mobile_owner_actions_retry_and_stale_responses():
         NuraHome.configure(null);
         finish(Response.json(data));
         await new Promise(r=>setTimeout(r,25));
-        const cleared=root.hidden && !root.textContent;
+        const cleared=root.hidden && !root.textContent && report.hidden && !report.textContent;
         currentUser={...user,role:'SALES_AGENT',business_insights:false};
         NuraHome.configure(currentUser);
         let path;
         window.fetch=async url=>{path=url;return Response.json({total:0})};
         NuraHome.loading();
         await new Promise(r=>setTimeout(r,20));
-        const ordinary=root.hidden && path==='/api/daily-queue?brief=true' && !get('#home-brief').hidden;
-        return {request,rendered,navigation,retry,empty,cleared,ordinary};
+        ordinaryHome();
+        const ordinary=root.hidden && report.hidden && visible('#dash-commerce-section') && visible('#home-tasks') && path==='/api/daily-queue?brief=true' && !get('#home-brief').hidden;
+        return {request,order,rendered,month,breakdown,navigation,retry,empty,cleared,ordinary};
     })()""", viewport_width=390)
     assert result and all(result.values()), result
