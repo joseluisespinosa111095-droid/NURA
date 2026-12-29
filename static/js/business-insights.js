@@ -32,12 +32,12 @@ window.BusinessInsights = (() => {
         el.textContent = text;
         return el;
     }
-    function eligible() {
+    function eligible(tab='ia') {
         return identity && currentUser === identity.user && getCookie('csrf_token') === identity.csrf &&
             currentUser.tenant_id === identity.tenant && currentUser.id === identity.uid &&
             currentUser.business_insights === true && currentUser.role === 'OWNER_ADMIN' &&
             !currentUser.is_superadmin && currentUser.is_active && hasModule('CORE') && hasModule('COMMERCE') &&
-            document.getElementById('tab-ia').classList.contains('active');
+            document.getElementById('tab-'+tab).classList.contains('active');
     }
     function cancel() {
         revision++;
@@ -56,13 +56,14 @@ window.BusinessInsights = (() => {
         return needsOwner => id === revision && !document.hidden &&
             document.getElementById('tab-ia').classList.contains('active') && (!needsOwner || eligible());
     }
-    function reset() {
+    function reset(clearDaily=true) {
+        if (clearDaily) window.NuraDaily?.clear();
         cancel();
         panel.hidden = true;
         questions.replaceChildren();
     }
     function navigate(tab) {
-        reset();
+        reset(tab !== 'home');
         if (tab !== 'ia' || !eligible()) return;
         document.getElementById('insights-title').textContent = tr('Mi negocio', 'My business');
         document.getElementById('insights-mode').textContent = tr('Solo lectura · MXN', 'Read only · MXN');
@@ -271,5 +272,6 @@ window.BusinessInsights = (() => {
     new MutationObserver(() => {
         if (!panel.hidden) navigate('ia');
     }).observe(document.documentElement, {attributes:true, attributeFilter:['lang']});
-    return {configure, navigate, reset, selectPrompt, beginChat, topic, remember, addAdvice, asOf};
+    return {configure, navigate, reset, selectPrompt, beginChat, topic, remember, addAdvice, asOf,
+        onHome: () => eligible('home')};
 })();

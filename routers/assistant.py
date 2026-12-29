@@ -22,6 +22,7 @@ from services.business_insights import (
 )
 from services.assistant_questions import help_text, local_question
 from services.commercial_metrics import Review
+from services.daily_brief import DailyBrief, daily_brief
 from services.commercial_advice import add_advice, still_authorized
 from services.modules import business_insights_enabled, get_enabled_module_codes
 
@@ -29,7 +30,7 @@ router = APIRouter()
 require_core_module = require_module("CORE")
 
 
-@router.post("/api/intelligence/ask", response_model=BusinessAnswer | RecentCustomersAnswer | DirectoryCountAnswer | Review,
+@router.post("/api/intelligence/ask", response_model=BusinessAnswer | RecentCustomersAnswer | DirectoryCountAnswer | Review | DailyBrief,
              dependencies=[Depends(verify_csrf), Depends(require_core_module), Depends(require_module("COMMERCE"))])
 def ask_business(
     question: BusinessQuestion, request: Request, response: Response,
@@ -50,18 +51,23 @@ def _read_business(question, request, user, db):
         record_audit_event(db, "BUSINESS_QUERY", "intelligence", outcome,
                            actor=user, resource_id=question.intent)
 
-    if not business_insights_enabled(user, request_module_codes(request, user, db)):
+    modules = request_module_codes(request, user, db)
+    if not business_insights_enabled(user, modules):
         audit("DENIED")
         raise HTTPException(403, "Business insights disabled", headers=headers)
     try:
         tenant, uid = user.tenant_id, user.id
-        now = datetime.now(get_crm_timezone())
-        result = business_answer(db, tenant, question, now)
+        if question.intent == "daily_brief":
+            result = daily_brief(db, user, modules, question.locale)
+        else:
+            now = datetime.now(get_crm_timezone())
+            result = business_answer(db, tenant, question, now)
+            if question.intent == "next_steps":
+                add_advice(db, tenant, now, result, question.locale == "es")
+        if question.intent in ("daily_brief", "next_steps") and not still_authorized(db, request, uid, tenant):
+            audit("DENIED")
+            raise HTTPException(403, "Business insights disabled", headers=headers)
         if question.intent == "next_steps":
-            add_advice(db, tenant, now, result, question.locale == "es")
-            if not still_authorized(db, request, uid, tenant):
-                audit("DENIED")
-                raise HTTPException(403, "Business insights disabled", headers=headers)
             record_audit_event(db, "BUSINESS_ADVICE", "intelligence", "SUCCESS",
                                actor=user, resource_id=result.ai_status, commit=False)
     except HTTPException:
@@ -191,7 +197,9 @@ def chat_ejecutivo(
                 question = BusinessQuestion(intent=intent, locale=locale)
                 result = _read_business(question, request, current_user, db)
                 reply = result.answer
-                if isinstance(result, Review):
+                if isinstance(result, DailyBrief):
+                    metadata["review"] = result.model_dump(mode="json", include={"source", "timezone", "as_of_utc"})
+                elif isinstance(result, Review):
                     metadata["review"] = result.model_dump(mode="json", exclude={"figures", "answer"})
                     if intent.endswith(("_sales", "_receipts")):
                         metadata["topic"] = intent.rsplit("_", 1)[1]

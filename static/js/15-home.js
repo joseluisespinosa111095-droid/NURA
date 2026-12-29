@@ -80,6 +80,7 @@ window.NuraHome = (() => {
     async function refreshBrief() {
         showBrief(null);
         if (!viewer || !hasModule('CORE',viewer)) return;
+        if (viewer.business_insights && window.NuraDaily?.refresh()) return;
         const ticket=briefVersion;
         try {
             const res=await fetch('/api/daily-queue?brief=true',{cache:'no-store'});
@@ -89,6 +90,7 @@ window.NuraHome = (() => {
         } catch { /* Keep the rest of the dashboard usable on a failed read. */ }
     }
     function configure(user) {
+        if (!user || user!==viewer || !user.business_insights) window.NuraDaily?.clear();
         if (!user || user!==viewer) showBrief(null);
         const commerce = !!user && hasModule('COMMERCE',user);
         el('app-view').classList.toggle('nura-work',!!user);

@@ -297,3 +297,16 @@ def test_owner_review_and_atomic_daily_allowance(register):
     with ThreadPoolExecutor(max_workers=2) as pool:
         results=[pool.submit(compete) for _ in range(2)]
         assert {f.result(timeout=15) for f in results}=={20,None}
+
+
+def test_postgres_daily_brief_uses_the_register_and_my_day(register):
+    from services.daily_brief import daily_brief
+
+    sessions, tenant, actors, sale = register
+    with sessions() as db:
+        owner = db.get(UserModel, actors[0])
+        report = daily_brief(db, owner, ["CORE", "COMMERCE"], "es")
+        assert report.sales_today == report.sales_month == 600000
+        assert report.receipts_today == report.receipts_month == 150000
+        assert report.balance == 450000 and report.overdue == 0
+        assert report.accepted == 0 and not report.actions
