@@ -330,3 +330,170 @@ def test_postgres_contact_plan_follows_only_unsold_quotes(register):
         items = contacts()
         assert len(items) == 1 and items[0].id == cid and "COT-PLAN" in items[0].evidence
         assert "COT-PLAN" not in items[0].draft
+
+
+def test_wa_review_one_message_on_concurrent_delivery_and_link(register, monkeypatch):
+    """Exercise real PostgreSQL conflict handling and owner confirmation races."""
+    import json
+    from datetime import datetime, timezone
+    from models import InboxMessage, TenantModuleModel, WhatsAppInboxEvent
+    from routers.wa_inbox import webhook, link, Link
+
+    sessions, tenant, actors, _ = register
+    monkeypatch.setenv("WA_INBOX_ENABLED", "true")
+    monkeypatch.setenv("WA_INBOX_APP_SECRET", "fixture-inbox-secret-only-12345")
+    monkeypatch.setenv("WA_INBOX_VERIFY_TOKEN", "verification-for-fixtures-only")
+    monkeypatch.setenv("WA_INBOX_BINDINGS", json.dumps([
+        dict(tenant_id=tenant, waba_id="123456", phone_id="654321")]))
+    monkeypatch.delenv("WA_PILOT_ENABLED", raising=False)
+    with sessions.begin() as db:
+        db.add(TenantModuleModel(tenant_id=tenant, module_code="CORE", is_enabled=True))
+        customer = db.query(CustomerModel).filter_by(tenant_id=tenant).one()
+        data = Link(kind="customer", contact_id=customer.id, code=customer.customer_number, confirm=True)
+    value = dict(messaging_product="whatsapp", metadata=dict(phone_number_id="654321"), messages=[
+        dict(id="wamid."+uuid4().hex, type="text", timestamp=str(int(datetime.now(timezone.utc).timestamp())),
+             from_user_id="MX.TEST-12345", text={"body": "Test"})])
+    event = dict(entry=[dict(id="123456", changes=[dict(field="messages", value=value)])])
+    barrier = Barrier(2)
+
+    def receive(_):
+        with sessions() as db:
+            barrier.wait(timeout=5)
+            return webhook(event, db)
+
+    def confirm(_):
+        with sessions() as db:
+            user = db.get(UserModel, actors[0])
+            barrier.wait(timeout=5)
+            return link(event_id, data, user, db)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert list(pool.map(receive, range(2))) == [{"ok": True}] * 2
+        with sessions() as db:
+            event_id = db.query(WhatsAppInboxEvent).filter_by(tenant_id=tenant).one().id
+        a, b = pool.map(confirm, range(2))
+        assert a == b
+    with sessions() as db:
+        assert db.query(InboxMessage).filter_by(tenant_id=tenant, thread_id=a["id"]).count() == 1
+        original = db.query(InboxMessage).filter_by(tenant_id=tenant, thread_id=a["id"]).one().id
+
+    # Two approved operators responding to the same reviewed message share one reservation.
+    from services import wa_replies
+    from routers.wa_inbox import ReplyText
+    from models import WhatsAppInboxReply
+    calls = []
+    monkeypatch.setenv("WA_INBOX_SEND", "true")
+    monkeypatch.setenv("WA_INBOX_GRAPH_VERSION", "v27.0")
+    monkeypatch.setenv("WA_INBOX_SENDERS", json.dumps([
+        dict(tenant_id=tenant, waba_id="123456", phone_id="654321", operators=actors,
+             token="fixture-token", consenting_peers=["MX.TEST-12345"])]))
+
+    def provider(cfg, payload):
+        calls.append(payload)
+        return "accepted", "wamid." + uuid4().hex
+
+    monkeypatch.setattr(wa_replies, "submit", provider)
+
+    def respond(uid):
+        with sessions() as db:
+            user = db.get(UserModel, uid)
+            request = ReplyText(reply_to=original, last_id=original, body="Hello", confirm=True)
+            barrier.wait(timeout=5)
+            try:
+                return wa_replies.send(db, user, a["id"], request)["state"]
+            except HTTPException as exc:
+                return str(exc.status_code)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(respond, actors)) == ["409", "accepted"]
+    assert len(calls) == 1 and calls[0]["recipient"] == "MX.TEST-12345"
+    with sessions() as db:
+        assert db.query(WhatsAppInboxReply).filter_by(tenant_id=tenant).count() == 1
+        assert db.query(InboxMessage).filter_by(tenant_id=tenant, thread_id=a["id"]).count() == 2
+
+    # A proactive reminder has its own reservation, even after a regular reply.
+    from models import InteractionModel
+    from routers.wa_inbox import AppointmentConsent, AppointmentReminder
+    from services import wa_appointments
+    monkeypatch.setenv("WA_INBOX_REMINDERS", "true")
+    monkeypatch.setenv("WA_INBOX_SENDERS", json.dumps([
+        dict(tenant_id=tenant, waba_id="123456", phone_id="654321", operators=[actors[0]],
+             token="fixture-token", consenting_peers=["MX.TEST-12345"], appointment_templates=["45678"])]))
+    with sessions() as db:
+        user = db.get(UserModel, actors[0])
+        latest = db.query(InboxMessage).filter_by(tenant_id=tenant).order_by(InboxMessage.id.desc()).first()
+        snapshot = dict(reply_to=original, last_id=latest.id, confirm=True)
+        grant = AppointmentConsent(**snapshot, scope="appointment_reminders", granted_on="2026-01-01",
+                                   source="signed", reference="DEMO-44")
+        wa_appointments.record(db, user, a["id"], grant)
+        booking = InteractionModel(tenant_id=tenant, customer_id=data.contact_id, interaction_type="MEETING",
+                                   next_follow_up_type="MEETING", outcome="FOLLOW_UP_REQUIRED",
+                                   next_follow_up_at=datetime.now(timezone.utc) + timedelta(days=1),
+                                   content="Test", created_by_user_id=actors[0])
+        db.add(booking)
+        db.commit()
+        request = AppointmentReminder(**snapshot, template_id="45678", revision="a"*64,
+                                      appointment_id=booking.id, scheduled_at=wa_appointments.slot(booking)["scheduled_at"])
+
+    def catalog(cfg):
+        barrier.wait(timeout=5)
+        return {"45678": dict(id="45678", revision="a"*64, name="cita", language="es_MX",
+                              body="Cita el {{1}} a las {{2}}.")}
+
+    monkeypatch.setattr(wa_appointments, "catalog", catalog)
+
+    def remind(_):
+        with sessions() as db:
+            try:
+                return wa_appointments.send(db, db.get(UserModel, actors[0]), a["id"], request)["state"]
+            except HTTPException as exc:
+                return str(exc.status_code)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(remind, actors)) == ["409", "accepted"]
+    assert len(calls) == 2 and calls[-1]["type"] == "template"
+    with sessions() as db:
+        assert db.query(WhatsAppInboxReply).filter_by(tenant_id=tenant).count() == 2
+
+
+def test_shared_inbox_concurrent_assignment_and_reads(register):
+    from fastapi import Response
+    from models import InboxMessage, InboxRead
+    from routers.inbox import Assignment, Entry, Read, append, assign, detail, mark_read, summary
+
+    sessions, tenant, actors, _ = register
+    with sessions() as db:
+        cid = db.query(CustomerModel).filter_by(tenant_id=tenant).one().id
+        for _ in range(2):
+            data = Entry(kind="customer", contact_id=cid, channel="email", direction="incoming",
+                         body="Test", request_key=uuid4())
+            thread = append(data, db.get(UserModel, actors[0]), db)["id"]
+        ids = [m.id for m in db.query(InboxMessage).filter_by(tenant_id=tenant).order_by(InboxMessage.id)]
+    barrier = Barrier(2)
+
+    def claim(actor):
+        with sessions() as db:
+            user = db.get(UserModel, actor)
+            barrier.wait(timeout=5)
+            try:
+                assign(thread, Assignment(assigned_user_id=actor, revision=0), user, db)
+                return 200
+            except HTTPException as exc:
+                return exc.status_code
+
+    def read(mid):
+        with sessions() as db:
+            user = db.get(UserModel, actors[0])
+            barrier.wait(timeout=5)
+            return mark_read(thread, Read(last_id=mid), user, db)["id"]
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(claim, actors)) == [200, 409]
+        assert list(pool.map(read, ids)) == [thread, thread]
+    with sessions() as db:
+        assert db.get(InboxRead, (tenant, thread, actors[0])).through_id == ids[-1]
+        user = db.get(UserModel, actors[1])
+        assert summary(Response(), thread, user, db)["thread_latest"] == ids[-1]
+        view = detail(thread, Response(), None, user, db)
+        assert view["assigned_user_id"] in actors and view["revision"] == 1
+        assert view["unread"] == 2 and view["waiting_since"]

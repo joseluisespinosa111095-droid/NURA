@@ -75,3 +75,96 @@
     .ib-person{flex-wrap:wrap;gap:4px}
     .ib-person button{flex:1}
 }
+
+/* Owner review stays inside the Inbox. */
+#tab-inbox #ib-wa-review {
+    flex:none;
+    text-align:left;
+    color:var(--nura-link);
+    background:var(--nura-brand-soft);
+    border-color:transparent;
+    font-size:14px;
+}
+#ib-dialog .ib-wa-source {
+    display:block;
+    width:100%;
+    margin:12px 0;
+    padding:13px;
+    text-align:left;
+    border:1px solid var(--ib-line);
+    border-radius:14px;
+    font-weight:400;
+    font-size:13px;
+    overflow-wrap:anywhere;
+}
+#ib-dialog .ib-wa-source p {
+    white-space:pre-wrap;
+    max-height:26dvh;
+    overflow:auto;
+    margin:8px 0;
+    font-size:15px;
+}
+#ib-dialog .ib-wa-source span {color:var(--nura-link);font-weight:650}
+#ib-dialog #ib-wa-events button, #ib-dialog #ib-results button {margin-inline:0}
+#ib-dialog #ib-wa-return {border:0;color:var(--nura-link)}
+
+#ib-wa-actions {
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:5px;
+    padding:8px 12px;
+    border-bottom:1px solid var(--ib-line);
+}
+#tab-inbox #ib-wa-actions button {font-size:13px}
+#ib-wa-actions small {margin-right:auto}
+#tab-inbox #ib-wa-stop, #tab-inbox #ib-wa-sync {background:transparent;border-color:transparent}
+#ib-wa-compose .ib-preview {max-height:36dvh;overflow:auto;overflow-wrap:anywhere}
+#ib-wa-compose textarea {resize:vertical;font-size:16px}
+@media(max-width:640px) {
+    #ib-wa-actions {padding:5px 8px}
+    #ib-wa-actions small {flex-basis:100%}
+    #tab-inbox #ib-wa-reply {flex-grow:1}
+    #tab-inbox #ib-wa-actions button {padding-inline:6px}
+}
+
+/* Shared Inbox */
+#ib-count[hidden]{display:none!important}
+#ib-count,#ib-list .ib-unseen{
+    flex:none;background:var(--nura-brand,#0066cc);color:white;
+    min-width:22px;text-align:center;font-size:12px;border-radius:20px;padding:3px 6px
+}
+#ib-count{margin-left:auto}
+#tab-inbox #ib-unread{white-space:nowrap;flex:none}
+#tab-inbox #ib-unread[aria-pressed=true]{
+    box-shadow:inset 0 0 0 2px var(--nura-link,#0066cc);
+    color:var(--nura-link,#0066cc)
+}
+#ib-team{padding:0 12px 8px}
+#ib-team :is(button,strong,small){min-width:0;font-size:12px;line-height:1.25}
+#ib-team :is(button,strong){max-width:39%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ib-team #ib-reload{margin-left:auto;flex-shrink:0}
+#tab-inbox #ib-team button{font-size:12px;min-height:34px;padding:6px 9px}
+#ib-team small{flex:1}
+#ib-pane .ib-log{min-height:76px}
+#ib-pane .ib-chat{overflow:auto}
+#tab-inbox .ib-side{min-width:0}
+@media(max-width:850px){
+    #ib-team{padding:0 8px 6px}
+    #tab-inbox #ib-team button{min-height:40px}
+    #ib-pane .ib-person{max-height:107px}
+    .ib-side{gap:7px}
+}
+
+#ib-dialog .ib-reminder{margin:12px 0;min-width:0}
+#ib-dialog .ib-reminder strong{overflow-wrap:anywhere}
+#ib-dialog .ib-reminder label{font-weight:600}
+#ib-dialog .ib-reminder small{display:block;margin:6px 0}
+#ib-dialog .ib-reminder .ib-attest{display:flex;gap:10px;align-items:center;margin:16px 0}
+#ib-dialog #ib-consent input[type=checkbox]{flex:none;width:20px;min-height:20px;height:20px;margin:0;accent-color:var(--nura-brand)}
+#ib-dialog .ib-reminder button{margin:4px 0;min-height:44px}
+#ib-dialog .ib-reminder :is(input,select){font-weight:400}
+#ib-dialog .ib-reminder .ib-preview{overflow-wrap:anywhere}
+
+#ib-dialog #ib-wa-events .ib-wa-source{margin-bottom:0}
+#ib-dialog #ib-wa-events .ib-wa-optout{display:block;margin:2px 0 14px auto;border:0;font-size:13px;background:transparent}

@@ -23,25 +23,42 @@ const Inbox = (() => {
         return `<i class="${channel}" title="${channels[channel]}"><svg width="19" height="19" role="img" aria-label="${channels[channel]}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">${path[channel]}</svg></i>`;
     };
     const drafts=new Map();
+    let stopReview, team, session;
     let viewer, version=0, listToken=0, paneToken=0, timer, target, patterns, page=1;
     const allowed = () => !!viewer && ['OWNER_ADMIN','OPERATIONS_OFFICER','SALES_AGENT','CREDIT_ADVISOR'].includes(viewer.role);
     const owner = () => viewer?.role==='OWNER_ADMIN';
+    const sameSession=()=>viewer===currentUser && session===getCookie('csrf_token');
     function configure(user) {
+        // Do not mount a partial Inbox while the shell is switching accounts.
+        if(user!==currentUser) user=null;
         Integrations.configure(user);
-        if(viewer!==user) drafts.clear();
+        const token=getCookie('csrf_token');
+        if(viewer!==user || token!==session) drafts.clear();
+        session=token;
         viewer=user && hasModule('CORE',user) ? user : null;
         document.getElementById('side-btn-inbox').classList.toggle('module-hidden',!allowed());
+        team?.stop();
+        team=allowed() && viewer.id && viewer.tenant_id
+            ? InboxTeam.connect({viewer,root,$,t,api,dialog,error,list,openThread}) : null;
         target=null;
         navigate(root.classList.contains('active')?'inbox':'');
     }
     async function api(path, method='GET',data) {
         const v=version;
+        const checkSession=()=>{
+            if(v!==version) throw Error('stale');
+            if(!sameSession()){
+                configure(null);
+                throw Error('stale');
+            }
+        };
+        checkSession();
         const url=path.startsWith('/directory?')?'/api'+path:'/api/inbox'+path;
-        const res=await fetch(url,{method,headers:{'Content-Type':'application/json','X-CSRF-Token':getCookie('csrf_token')},
+        const res=await fetch(url,{method,headers:{'Content-Type':'application/json','X-CSRF-Token':session},
             body:data ? JSON.stringify(data) : undefined,cache:'no-store'});
         if(!res.ok) throw Error(String(res.status));
         const json=await res.json();
-        if(v!==version) throw Error('stale');
+        checkSession();
         return json;
     }
     function error(e,box=$('#ib-error')) {
@@ -56,6 +73,14 @@ const Inbox = (() => {
         switchTab('inbox');
     }
     function navigate(tab) {
+        if(allowed() && !sameSession()){
+            configure(null);
+            return;
+        }
+        team?.clearView();
+        InboxReplies.discard();
+        stopReview?.();
+        stopReview=undefined;
         Integrations.reset();
         version++; listToken++; paneToken++; clearTimeout(timer);
         root.replaceChildren();
@@ -68,25 +93,38 @@ const Inbox = (() => {
             ${btn('new',t('+ Conversación','+ Conversation'),'ib-primary')}</div>
             <p id="ib-error" role="alert"></p>
             <div class="ib-frame"><aside class="ib-side">
+            ${owner()?'<button type="button" id="ib-wa-review" hidden></button>':''}
             <input type="search" id="ib-search" maxlength="120" placeholder="${t('Buscar cliente','Find customer')}" aria-label="${t('Buscar cliente','Find customer')}">
             <div class="ib-line"><select aria-label="${t('Estado','Status')}" id="ib-state">${options({'':t('Todas','All'),...states()})}</select>
             <select aria-label="${t('Canal','Channel')}" id="ib-channel">${options({'':t('Canales','Channels'),...channels})}</select></div>
+            <div class="ib-line"><select id="ib-assignee" aria-label="${t('Responsable','Assignee')}">
+                ${options({'':t('Todo el equipo','Whole team'),mine:t('Mis conversaciones','Assigned to me'),unassigned:t('Sin asignar','Unassigned')})}</select>
+                <button type="button" id="ib-unread" aria-pressed="false">${t('Sin leer','Unread')}</button></div>
             <div id="ib-list"></div></aside><div id="ib-pane"></div></div><dialog id="ib-dialog"></dialog>`;
+        if(owner()) stopReview=InboxWhatsApp.mount({$,t,esc,date,dialog,api,picker,viewer,
+            linked:id=>{list(1);openThread(id);}});
         bind('integrations',Integrations.open);
         bind('new',picker);
         bind('manage',()=>manage());
         $('#ib-search').oninput=()=>{clearTimeout(timer); listToken++; timer=setTimeout(()=>list(1),250);};
-        $('#ib-state').onchange=$('#ib-channel').onchange=()=>list(1);
+        $('#ib-state').onchange=$('#ib-channel').onchange=$('#ib-assignee').onchange=()=>list(1);
+        bind('unread',e=>{
+            const button=e.currentTarget;
+            button.setAttribute('aria-pressed',String(button.getAttribute('aria-pressed')!=='true'));
+            list(1);
+        });
+        team?.enter();
         list(1);
         idle();
         if(requested) choose(requested);
     }
     function idle(){
+        team?.clearView();
         paneToken++;
         root.classList.remove('ib-focus');
         $('#ib-pane').dataset.thread=''; highlight();
         $('#ib-pane').innerHTML=`<div class="ib-blank">${icon('email')}<h2>${t('Tu historial de conversaciones','Your conversation history')}</h2>
-            <p>${t('Selecciona un cliente para registrar mensajes. Los canales aún no se sincronizan automáticamente.','Choose a customer to log messages. Channels do not sync automatically yet.')}</p>
+            <p>${t('Elige un cliente para consultar su historial o registrar un mensaje.','Choose a customer to see their history or log a message.')}</p>
             ${btn('start',t('Elegir cliente','Choose customer'))}</div>`;
         bind('start',picker);
     }
@@ -97,14 +135,18 @@ const Inbox = (() => {
     async function list(n=page) {
         const token=++listToken, box=$('#ib-list');
         const query=new URLSearchParams({page:n,search:$('#ib-search').value});
-        for(const key of ['state','channel']) if($('#ib-'+key).value) query.set(key,$('#ib-'+key).value);
+        if($('#ib-unread').getAttribute('aria-pressed')==='true') query.set('unread_only','true');
+        for(const key of ['state','channel','assignee']) if($('#ib-'+key).value) query.set(key,$('#ib-'+key).value);
         try{
             const r=await api('/threads?'+query);
             if(token!==listToken) return;
+            if(!r.items.length && n>1)return list(n-1);
+            team?.sync(r.items);
             page=n;
             box.innerHTML=r.items.map(x=>`<button type="button" class="ib-item" data-thread="${x.id}">
                 ${icon(x.channel)}<span><strong>${esc(x.name)}</strong><span>${esc(x.preview)}</span>
-                <small>${states()[x.state]} · ${date(x.updated)}</small></span>${x.state==='pending'?'<b>●</b>':''}</button>`).join('')||
+                <small>${x.delivery?InboxReplies.label(x.delivery,t)+' · ':''}${states()[x.state]} · ${date(x.updated)}</small>
+                ${InboxTeam.row(x,viewer,t,esc)}</span>${x.unread?`<b class="ib-unseen" aria-label="${x.unread} ${t('sin leer','unread')}">${x.unread}</b>`:''}</button>`).join('')||
                 `<p>${t('Sin conversaciones en esta vista.','No conversations in this view.')}</p>`;
             box.querySelectorAll('[data-thread]').forEach(b=>b.onclick=()=>openThread(Number(b.dataset.thread)));
             highlight();
@@ -117,13 +159,21 @@ const Inbox = (() => {
         const d=$('#ib-dialog');
         d.innerHTML=`<div class="ib-line"><h2>${title}</h2>${btn('close',t('Cerrar','Close'))}</div>
             ${content}<p role="alert" id="ib-warning"></p>`;
-        bind('close',()=>d.close());
+        bind('close',()=>{d.close();d.replaceChildren();});
+        d.oncancel=()=>d.replaceChildren();
         if(!d.open) d.showModal();
         return d;
     }
-    function picker(){
+    function picker(onSelect){
+        const review=typeof onSelect==='function';
         const d=dialog(t('Elegir cliente','Choose customer'),`<input id="ib-find" type="search" maxlength="120" aria-label="${t('Buscar','Search')}" placeholder="${t('Nombre, teléfono o correo','Name, phone or email')}"><div id="ib-results"></div>`);
         const input=$('#ib-find'), box=$('#ib-results');
+        if(review) {
+            const hint=document.createElement('p');
+            hint.textContent=t('Busca la ficha correcta. Varias personas pueden compartir teléfono.',
+                'Find the right contact. Several people may share a phone.');
+            input.before(hint);
+        }
         input.focus();
         let seq=0;
         input.oninput=()=>{
@@ -133,10 +183,14 @@ const Inbox = (() => {
             if(!input.value.trim()) return;
             timer=setTimeout(async()=>{
                 try{
-                    const r=await api('/directory?search='+encodeURIComponent(input.value.trim()));
+                    if(!box.isConnected||!d.open)return;
+                    const r=await api('/directory?'+(review?'active_only=true&':'')+'search='+encodeURIComponent(input.value.trim()));
                     if(seq!==i||!box.isConnected) return;
-                    box.innerHTML=r.items.map((p,j)=>btn('pick'+j,[p.name,p.code,p.phone].filter(Boolean).join(' · '))).join('')||t('Sin resultados','No matches');
-                    r.items.forEach((p,j)=>bind('pick'+j,()=>{d.close();choose(p);}));
+                    box.innerHTML=r.items.map((p,j)=>btn('pick'+j,[p.name,p.code,p.phone,review&&p.shared_phone?t('Teléfono compartido','Shared phone'):''].filter(Boolean).join(' · '))).join('')||t('Sin resultados','No matches');
+                    r.items.forEach((p,j)=>bind('pick'+j,()=>{
+                        if(review) onSelect(p);
+                        else {d.close();choose(p);}
+                    }));
                 }catch(e){error(e,box);}
             },220);
         };
@@ -168,7 +222,10 @@ const Inbox = (() => {
         }catch(e){if(i===paneToken) error(e);}
     }
     function bubble(m){
-        return `<article class="${m.direction}"><small>${directions()[m.direction]} · ${esc(m.author)} · ${date(m.created)}</small><p>${esc(m.body)}</p></article>`;
+        const prefix=m.template?t('WhatsApp · Recordatorio · ','WhatsApp · Reminder · '):'WhatsApp · ';
+        const label=m.delivery?prefix+InboxReplies.label(m.delivery,t):
+            m.source==='whatsapp_cloud'?t('WhatsApp · Vinculó','WhatsApp · Linked by'):directions()[m.direction];
+        return `<article class="${m.direction}"><small>${label} · ${esc(m.author)} · ${date(m.created)}</small><p>${esc(m.body)}</p></article>`;
     }
     function render(r){
         const p=r.person,c=r.channel, commerce=hasModule('COMMERCE',viewer);
@@ -179,7 +236,9 @@ const Inbox = (() => {
         highlight();
         $('#ib-pane').innerHTML=`<div class="ib-chat"><div class="ib-line ib-bar">${btn('back','‹ Inbox')}${icon(c)}
             <strong>${esc(p.name)}</strong>${r.id?btn('toggle',r.state==='resolved'?t('Reabrir','Reopen'):t('Resolver','Resolve')):''}</div>
+            ${r.id&&team?'<div id="ib-team" class="ib-line"></div>':''}
             <div class="ib-log">${r.more?btn('older',t('Ver anteriores','Load earlier')):''}${r.messages.map(bubble).join('')}</div>
+            <div id="ib-wa-actions" hidden></div>
             <div class="ib-compose"><div class="ib-line">
             <select aria-label="${t('Tipo de registro','Log type')}" id="ib-direction">${options(directions())}</select>
             ${['email','whatsapp'].includes(c)?btn('insert',t('Plantilla','Template')):''}</div>
@@ -197,8 +256,10 @@ const Inbox = (() => {
         bind('quote',()=>openCommerceQuoteModal(p.kind,p.id));
         bind('sale',()=>NuraSales.direct(p));
         bind('back',idle);
+        InboxReplies.mount({r,$,t,esc,date,dialog,api,viewer,reload:()=>{list();openThread(r.id);}});
         const log=$('.ib-log'),issue=$('#ib-issue'),body=$('#ib-body'),dir=$('#ib-direction');
         log.scrollTop=log.scrollHeight;
+        team?.show(r);
         let oldest=r.messages[0]?.id;
         bind('older',async e=>{
             const b=e.currentTarget;
@@ -219,7 +280,7 @@ const Inbox = (() => {
             else drafts.delete(draftKey);
             link.hidden=true;
             link.removeAttribute('href');
-            if(dir.value!=='outgoing'||!body.value.trim()) return;
+            if(dir.value!=='outgoing'||!body.value.trim()||r.pause_external||r.whatsapp?.reason==='blocked') return;
             const text=encodeURIComponent(body.value);
             const digits=String(p.phone||'').replace(/\D/g,'');
             if(c==='whatsapp'&&/^\d{10,15}$/.test(digits)){
@@ -332,5 +393,8 @@ const Inbox = (() => {
             bind('delete',()=>change(true));
         }catch(e){error(e);}
     }
+    document.addEventListener('visibilitychange',()=>{
+        if(!document.hidden && allowed() && !sameSession()) configure(null);
+    });
     return {configure,allowed,navigate,contact};
 })();
