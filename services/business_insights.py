@@ -11,7 +11,7 @@ from services.sales import average_ticket, period_totals
 from services.commercial_metrics import REVIEW_INTENTS, ReviewIntent, money as _money, review
 
 MoneyIntent = Literal["sales_mtd", "receipts_mtd", "accepted_unconverted"]
-Intent = MoneyIntent | ReviewIntent | Literal["recent_customers", "total_customers"]
+Intent = MoneyIntent | ReviewIntent | Literal["recent_customers", "total_customers", "daily_brief"]
 
 
 class BusinessQuestion(BaseModel):
@@ -72,6 +72,8 @@ def business_answer(db, tenant, question, now):
     if now.tzinfo is None:
         raise ValueError("Missing business timezone")
     intent = question.intent
+    if intent == "daily_brief":
+        raise ValueError("Daily briefs require an authorized queue viewer")
     if intent in REVIEW_INTENTS:
         return review(db, tenant, question, now)
     es = question.locale == "es"

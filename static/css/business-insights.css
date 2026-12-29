@@ -111,3 +111,88 @@
     #insights-questions button {padding:9px; font-size:12px;}
 }
 @media (max-width: 345px) { .insight-summary {grid-template-columns: 1fr;} }
+
+/* Owner-only summary. The full agenda and sales panels retain their existing actions. */
+#executive-day[hidden], #executive-day:not([hidden]) ~ #home-brief { display: none !important; }
+#executive-day {
+    color: var(--nura-text-primary);
+    border-top: 3px solid var(--nura-brand);
+    padding: clamp(14px, 1.5vw, 22px);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+#executive-day :is(header,footer) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 12px;
+    align-items: center;
+    justify-content: space-between;
+}
+#executive-day h2 { font-size: 20px; letter-spacing: -.03em; line-height: 1.25; font-weight: 750; }
+#executive-day :is(small,footer, .day-trend) {
+    display: block;
+    color: var(--nura-text-secondary);
+    font-size: 13px;
+    font-weight: 450;
+    line-height: 1.35;
+}
+#executive-day small { margin-top: 3px; }
+#executive-day button {
+    min-height: 44px;
+    color: var(--nura-link);
+    font-weight: 600;
+    font-size: 14px;
+    text-align: left;
+    border-radius: 12px;
+}
+#executive-day button:focus-visible { outline: 2px solid var(--nura-focus-ring); outline-offset: 2px; }
+#executive-day :is(.day-figures,.day-focus) {
+    display: grid;
+    grid-template-columns: repeat(4,minmax(0,1fr));
+    gap: 8px;
+    margin-top: 12px;
+}
+#executive-day .day-figures button {
+    background: var(--nura-surface-muted);
+    color: var(--nura-text-primary);
+    padding: 11px 13px;
+    font-weight: 500;
+    min-width: 0;
+    line-height: 1.3;
+}
+#executive-day .day-figures strong {
+    display: block;
+    font-size: clamp(16px, 2vw, 22px);
+    font-weight: 750;
+    letter-spacing: -.03em;
+    margin-top: 3px;
+}
+#executive-day .day-trend { margin: 9px 0 0; }
+#executive-day .day-focus { grid-template-columns: repeat(auto-fit,minmax(min(240px,100%),1fr)); }
+#executive-day .day-focus button {
+    display: grid;
+    grid-template-columns: 26px minmax(0,1fr) 10px;
+    gap: 10px;
+    align-items: center;
+    padding: 10px;
+    border: 1px solid var(--nura-border);
+    line-height: 1.25;
+}
+#executive-day .day-focus b {
+    background: var(--nura-brand-soft);
+    border-radius: 50%;
+    text-align: center;
+    line-height: 26px;
+}
+#executive-day .day-focus button > span:last-child { font-size: 20px; }
+#executive-day :is(.day-focus,.day-figures) button:hover { background: var(--nura-brand-soft); }
+#executive-day footer { margin: 6px 0 -7px; }
+@media (max-width: 760px) {
+    #executive-day .day-figures { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    #executive-day .day-figures button { padding: 9px; font-size: 13px; }
+    #executive-day .day-focus { grid-template-columns: minmax(0,1fr); gap: 5px; }
+    #executive-day .day-focus button { padding: 8px; }
+    #executive-day :is(header,footer) { gap: 0 6px; }
+    #executive-day header > div { flex: 1 1 165px; }
+    #executive-day :is(small,footer,.day-trend) { font-size: 12px; }
+}

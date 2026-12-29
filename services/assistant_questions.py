@@ -45,7 +45,7 @@ def help_text(locale: str, owner_insights: bool, modules) -> str:
         if owner_insights:
             lines.append("Para consultar tu directorio, pregunta «¿Cuántos clientes tenemos?». "
                          "En Mi negocio puedes revisar ventas, cobros, cotizaciones aceptadas sin venta "
-                         "y clientes recientes. También puedes preguntar «¿Cómo vamos este mes?» y «¿Qué me recomiendas?».")
+                         "y clientes recientes. Prueba «¿Qué tengo pendiente hoy?», «¿Cómo vamos este mes?» o «¿Qué me recomiendas?».")
         lines.append("Solo puedo orientarte y consultar datos autorizados. No modifico registros.")
     else:
         lines = ["I can help you write messages, prepare for appointments and plan follow-ups."]
@@ -53,7 +53,7 @@ def help_text(locale: str, owner_insights: bool, modules) -> str:
             lines.append("Try asking “Draft a follow-up message about a quote.”")
         if owner_insights:
             lines.append("Ask “How many customers do we have?” to check the directory. "
-                         "My business shows sales, receipts, accepted quotes without a sale and recent customers. Try “How are we doing this month?” or “What do you recommend?”")
+                         "My business shows sales, receipts, accepted quotes without a sale and recent customers. Try “What are my priorities today?”, “How are we doing this month?” or “What do you recommend?”")
         lines.append("I can offer guidance and read authorized data. I cannot edit records.")
     return "\n\n".join(lines)
 
@@ -98,6 +98,13 @@ def commercial_question(es, en, topic):
         def matches(spanish_pattern, english_pattern):
             return re.fullmatch(spanish_pattern if spanish else english_pattern, value)
 
+        if matches(r"(?:(?:dame |muestrame |quiero )?(?:mi |un |el )?resumen(?: ejecutivo)? (?:diario|de hoy|del dia)|"
+                   r"que (?:tengo|tenemos|hay)(?: que hacer| pendientes?)?(?: para)? hoy|"
+                   r"(?:(?:cuales son|dame|muestrame) )?(?:(?:mis|nuestras|las) )?(?:(?:tres|3) )?"
+                   r"prioridades(?: de hoy| para hoy| del dia| hoy)?|por donde (?:empiezo|empezamos) hoy)",
+                   r"(?:(?:show me |give me )?(?:my |a )?(?:daily (?:summary|briefing|brief)|today s (?:summary|priorities))|"
+                   r"what (?:are (?:my|our) (?:top )?(?:three |3 )?priorities|do (?:i|we) have to do)(?: today)?)"):
+            return "daily_brief", locale
         if matches(r"(?:como (?:nos va|vamos|va (?:mi|el) negocio|estamos)|"
                    r"(?:dame |muestrame )?(?:un |el )?resumen(?: comercial| ejecutivo| de mi negocio)?)(?: este mes| del mes)?",
                    r"(?:how (?:are we|is my business) doing|(?:show me )?(?:a )?(?:business |monthly )?summary)(?: this month)?"):

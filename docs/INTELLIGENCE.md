@@ -39,6 +39,16 @@ Exact results stay outside the conversation tables, persistent client storage an
 - `next_steps` chooses among actions supported by the same figures. For multiple candidates, a configured Gemini client receives only direction labels and allowed action keys. No questions, history, names, identifiers, figures or item text are passed to this selector. The server accepts one exact candidate key and supplies all wording and evidence locally. Missing configuration, invalid replies, timeouts or an exhausted allowance retain a local suggestion.
 - Each provider attempt, including failures, consumes one of 20 daily slots shared by all eligible owners in the company. Reservations use a conditional atomic upsert in rate_limits keyed by company and local date. The slot is committed before the call, and permission is checked again before returning the answer. Advice outcomes are audited without payloads. General chat has a separate path and does not use this allowance.
 
+## Daily executive briefing (INT-15)
+
+On Home, the owner pilot requests `daily_brief` through the same authenticated, CSRF-protected endpoint in place of the ordinary short queue read. “¿Qué tengo pendiente hoy?” and “What are my priorities today?” also return the briefing as a transient chat reply. The standard queue remains available for everyone with its existing permissions.
+
+The CRM calculates sales and commercial receipts today and month to date, compares sales with the matching local cutoff last month, and shows total outstanding and its overdue subset. Accepted quotes without linked sales are shown as potential revenue. Appointments and follow-ups count queue items, which can group several interactions.
+
+Up to three priorities follow the existing My Day order. The first item in each category determines its action and reason. Accepted and open quotes share one priority slot. A reason count covers only tasks matching that reason. A button opens the corresponding live filter. Collection tasks can include enabled lending accounts, while the MXN totals cover commercial sales only.
+
+No daily job, new configuration or model call is needed. Opening or refreshing Home, returning from the background and crossing local midnight while visible request fresh data. Navigation, sign-out and backgrounding remove the private panel. A failed calculation offers a retry instead of showing zeros.
+
 ## General chat
 
 The server recognizes common Spanish and English requests for help, total customers and recent registrations before reading conversation history or calling Gemini. The count uses the same server-side authorization and audit path as the panel. Unsupported filters on recognized count questions receive a clarification. Temporary replies are marked transient, use no-store and are never saved as chat turns. They disappear on the next question, navigation, backgrounding or session change.
@@ -47,4 +57,4 @@ The general assistant receives a maximum of ten prior messages. It tries gemini-
 
 ## Verification
 
-Run `python -m pytest -q tests/test_business_insights.py tests/test_business_insights_ui.py tests/test_assistant_response.py tests/test_assistant_directory.py tests/test_commercial_review.py` in the project's test environment. These tests use migrated SQLite fixtures and headless Chrome with synthetic HTTP responses. The PostgreSQL check is part of `tests/test_commerce_concurrency.py` and runs only on the disposable local CI database described in the [operations guide](OPERATIONS.md).
+Run `python -m pytest -q tests/test_business_insights.py tests/test_business_insights_ui.py tests/test_assistant_response.py tests/test_assistant_directory.py tests/test_commercial_review.py tests/test_daily_brief.py` in the project's test environment. These tests use migrated SQLite fixtures and headless Chrome with synthetic HTTP responses. The PostgreSQL check is part of `tests/test_commerce_concurrency.py` and runs only on the disposable local CI database described in the [operations guide](OPERATIONS.md).
