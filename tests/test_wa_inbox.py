@@ -79,6 +79,51 @@ def test_reception_off_by_default_signature_and_mapping(setup, monkeypatch, d1_e
     assert c.get(HOOK, params=q).status_code == 403
 
 
+def test_one_test_sender_only_before_storage(setup, d1_env, monkeypatch):
+    from models import WhatsAppInboxBlock
+    from services import wa_replies
+    (c, _), routes = setup
+    monkeypatch.setattr("services.wa_webhook.is_production", lambda: True)
+    monkeypatch.setenv("WA_INBOX_BINDINGS", json.dumps([dict(routes[0], test_from=PHONE)]))
+    monkeypatch.setattr(wa_replies, "receipt", lambda *a: pytest.fail("Test channel processed a receipt"))
+    params = {"hub.mode": "subscribe", "hub.challenge": "123", "hub.verify_token": TOKEN}
+    assert c.get(HOOK, params=params).text == "123"
+    assert post(c, msg(), secret="bad").status_code == 403
+    assert post(c, msg("other"), phone="123457", account="654322").is_success
+    batch = (
+        msg("same-suffix", **{"from": "1" + PHONE[1:]}, text={"body": "STOP"}),
+        msg("hidden", **{"from": None}, from_user_id="id.123"),
+        msg("group", group_id="abc"), msg("img", type="image"),
+        msg("valid", from_user_id="id.123"), msg("valid"),
+    )
+    for _ in range(2):
+        assert post(c, *batch, statuses=[{"id": "a", "status": "read"}]).is_success
+    assert len(c.get(QUEUE).json()["items"]) == 1
+    assert _login("ventas@clinicasur.mx")[0].get(QUEUE).json() == {"enabled": False}
+    with d1_env["SessionLocal"]() as db:
+        event = db.query(WhatsAppInboxEvent).one()
+        assert (event.tenant_id, event.provider_id, event.phone) == (d1_env["t_a"], "valid", PHONE)
+        assert db.query(WhatsAppInboxBlock).count() == db.query(InboxThread).count() == 0
+
+
+def test_test_route_fails_closed(setup, monkeypatch):
+    from services.wa_webhook import bindings
+    (c, _), routes = setup
+    row = dict(routes[0], test_from=PHONE)
+    monkeypatch.setenv("RENDER", "true")
+    for invalid in ([routes[0]], [row, routes[1]], [row, dict(routes[1], test_from=PHONE)],
+                    *([dict(row, test_from=x)] for x in (None, 1234567, "", "*", "1234", "+" + PHONE, [PHONE]))):
+        monkeypatch.setenv("WA_INBOX_BINDINGS", json.dumps(invalid))
+        assert bindings() == {}
+    monkeypatch.setenv("WA_INBOX_BINDINGS", json.dumps([row]))
+    assert bindings() == {row["tenant_id"]: ("654321", "123456")}
+    for flag in ("WA_INBOX_SEND", "WA_INBOX_REMINDERS", "WA_PILOT_SEND", "WA_PILOT_ENABLED"):
+        with monkeypatch.context() as ctx:
+            ctx.setenv(flag, "true")
+            assert bindings() == {}
+            assert post(c, msg()).status_code == 404
+
+
 def test_manual_confirmation_replay_audit_and_shared_phone(setup, d1_env):
     (c, h), _ = setup
     data = dict(CONTACT, contact_id=d1_env["cust_a_id"])

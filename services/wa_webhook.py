@@ -8,6 +8,8 @@ import re
 from fastapi import HTTPException, Request
 from fastapi.responses import PlainTextResponse
 
+from db_config import is_production
+
 
 def handshake(request: Request, verify_token: str):
     q = request.query_params
@@ -51,8 +53,8 @@ def valid_id(value):
     return isinstance(value,str) and 0 < len(value) <= 512 and value.isascii() and value.isprintable() and bool(value.strip())
 
 
-def bindings():
-    """Only accept explicit one-to-one business mappings. Keep pilot traffic separate."""
+def inbox_routes():
+    """Map each business to ((account, phone ID), permitted test origin or None)."""
     secret = os.getenv("WA_INBOX_APP_SECRET", "")
     token = os.getenv("WA_INBOX_VERIFY_TOKEN", "")
     if (os.getenv("WA_INBOX_ENABLED") != "true" or min(len(secret.strip()), len(token.strip())) < 24
@@ -70,15 +72,30 @@ def bindings():
             numbers.update(row["phone_id"] for row in test)
         for row in rows:
             tid, phone, account = row["tenant_id"], row["phone_id"], row["waba_id"]
-            if (set(row) != {"tenant_id", "phone_id", "waba_id"} or
+            keys = {"tenant_id", "phone_id", "waba_id"}
+            test_from = None
+            if is_production() or "test_from" in row:
+                # Extra key also prevents an older release from accepting this as unrestricted.
+                keys.add("test_from")
+                test_from = row["test_from"]
+                if (len(rows) != 1 or not isinstance(test_from, str)
+                        or not re.fullmatch(r"[1-9][0-9]{6,14}", test_from)
+                        or any(os.getenv(flag, "false") != "false" for flag in
+                               ("WA_INBOX_SEND", "WA_INBOX_REMINDERS", "WA_PILOT_ENABLED", "WA_PILOT_SEND"))):
+                    return {}
+            if (set(row) != keys or
                     type(tid) is not int or not 0 < tid <= 2147483647 or tid in result or
                     not all(re.fullmatch(r"[0-9]{5,24}", n) for n in (phone, account)) or phone in numbers):
                 return {}
             numbers.add(phone)
-            result[tid] = (account, phone)
+            result[tid] = ((account, phone), test_from)
     except (KeyError, ValueError, TypeError, RecursionError):
         return {}
     return result
+
+
+def bindings():
+    return {tid: pair for tid, (pair, _) in inbox_routes().items()}
 
 
 def scope_key(pair):
