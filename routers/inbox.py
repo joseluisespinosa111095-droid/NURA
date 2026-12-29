@@ -205,9 +205,10 @@ def detail(key: int, response: Response, before: int | None = Query(None, gt=0),
     if before:
         q = q.filter(Message.id < before)
     rows = q.order_by(Message.id.desc()).limit(51).all()
+    wa = wa_replies.options(db, user, r) if before is None else None
     return dict(id=r.id, person=person(db,user,r), channel=r.channel, state=r.state, more=len(rows)>50,
                 **inbox_team.metadata(*info), **inbox_team.timings(db, user.tenant_id, [key]).get(key, {}),
-                whatsapp=wa_replies.options(db, user, r) if before is None else None,
+                whatsapp=wa, pause_external=before is None and wa_replies.pause_external(db, r, wa),
                 messages=[dict(id=m.id, body=m.body, direction=m.direction, author=a, created=stamp(m.created),
                                source="whatsapp_cloud" if event_id or delivery else "manual",
                                template=template, delivery=wa_replies.display_state(delivery, m.created))

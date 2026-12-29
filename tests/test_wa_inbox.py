@@ -160,6 +160,7 @@ def test_numberless_contact_isolation_roles_and_conflicts(setup, d1_env, monkeyp
         db.get(UserModel, d1_env["u_a"]).role = "SALES_AGENT"
         db.commit()
     assert c.get(QUEUE).status_code == 403
+    assert c.post(path.replace("/link", "/stop"), headers=h, json={"confirm":True}).status_code == 403
     assert c.post(path, headers=h, json=data).status_code == 403
     assert len(c.get("/api/inbox/threads").json()["items"]) == 1
 
@@ -236,13 +237,54 @@ def test_inbox_review_in_browser(width):
             writes[0][1].contact_id===5&&writes[0][1].code==='CUST-55';
         check.source=get('.ib-log article').textContent.includes('WhatsApp · Vinculó · Rosa')&&!get('.ib-log b');
         click('#ib-back');
+        click('#ib-wa-review');
+        await wait(()=>get('.ib-wa-optout'));
+        click('.ib-wa-optout');
+        check.privacy=!get('#ib-dialog b') && !get('#ib-wa-confirm') && writes.length===1;
+        const stop=get('#ib-wa-withdraw');
+        stop.click();stop.click();
+        await wait(()=>modal.textContent.includes('Baja registrada'));
+        check.withdraw=writes.length===2 && writes[1][0]===base+'/88/stop' &&
+            JSON.stringify(writes[1][1])==='{"confirm":true}';
+        click('#ib-close');
         deferred=true;
         click('#ib-wa-review');
         await wait(()=>delay);
         Inbox.configure(null);
         delay();
         await new Promise(r=>setTimeout(r,25));
-        check.cleared=!get('#tab-inbox').textContent&&!modal.textContent&&!modal.open&&writes.length===1;
+        check.cleared=!get('#tab-inbox').textContent&&!modal.textContent&&!modal.open&&writes.length===2;
         return check;
     })()""", viewport_width=width)
     assert result and all(result.values()), result
+
+
+def test_private_withdrawal_before_linking_without_outbound_access(setup, d1_env, monkeypatch):
+    (owner, h), _ = setup
+    monkeypatch.delenv("WA_INBOX_SEND", raising=False)
+    other, oh = _login("ventas@clinicasur.mx")
+    assert post(owner, msg(text={"body": "Por favor, quítenme de su lista."})).is_success
+    item = owner.get(QUEUE).json()["items"][0]
+    path = f"{QUEUE}/{item['id']}"
+    consent = dict(confirm=True)
+    assert owner.post(path+"/stop", json=consent).status_code == 403
+    assert owner.post(path+"/stop", headers=h, json=dict(confirm=False)).status_code == 403
+    assert owner.post(path+"/stop", headers=h, json=dict(confirm=True, phone=PHONE)).status_code == 422
+    assert other.post(path+"/stop", headers=oh, json=consent).status_code == 404
+    for _ in range(2):
+        assert owner.post(path+"/stop", headers=h, json=consent).json() == {"blocked": True}
+    assert owner.get(QUEUE).json()["items"] == [item]
+    assert owner.get("/api/inbox/summary").json()["unread"] == 0
+    assert owner.get("/api/inbox/threads").json()["items"] == []
+    from models import WhatsAppInboxBlock
+    with d1_env["SessionLocal"]() as db:
+        assert db.query(WhatsAppInboxBlock).one().tenant_id == d1_env["t_a"]
+        event = db.query(AuditLogModel).filter_by(event_type="WA_INBOX_STOP").one()
+        assert event.actor_user_id == d1_env["u_a"] and not event.details_json
+        assert db.query(InboxMessage).count() == 0
+    # Even a later deliberate link cannot present a manual contact shortcut after withdrawal.
+    data = dict(CONTACT, contact_id=d1_env["cust_a_id"])
+    saved = owner.post(path+"/link", headers=h, json=data).json()
+    assert owner.post(path+"/stop", headers=h, json=consent).status_code == 404
+    view = owner.get("/api/inbox/threads/"+str(saved["id"])).json()
+    assert view["whatsapp"] is None and view["pause_external"]

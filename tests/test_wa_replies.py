@@ -305,3 +305,81 @@ def test_browser_reply_confirmation_and_status(width):
         return check;
     })()""",viewport_width=width)
     assert result and all(result.values()), result
+
+
+@pytest.mark.parametrize("stop_by_id", [True, False])
+def test_audit_opt_out_delivered_with_one_identifier(channel, stop_by_id):
+    c, h, link, calls, _ = channel
+    view, api = urls(link(msg(from_user_id=USER_ID)))
+    no_phone = msg("wamid.only-id", from_user_id=USER_ID)
+    del no_phone["from"]
+    only_phone = msg("wamid.only-phone")
+    stop, followup = (no_phone, only_phone) if stop_by_id else (only_phone, no_phone)
+    stop["text"] = {"body": "BAJA"}
+    link(stop)
+    link(followup)
+    detail = c.get(view).json()
+    assert detail["whatsapp"]["reason"] == "blocked"
+    assert c.post(api+"/reply", headers=h, json=payload(c, view)).status_code == 409
+    assert not calls
+
+
+def test_audit_same_sender_on_two_contacts(channel):
+    c, h, link, calls, _ = channel
+    first, _ = urls(link(msg()))
+    lead = c.post("/api/leads", headers=h, json=dict(first_name="Test", last_name="Dos",
+                                                    phone_primary="55 9000 1134")).json()
+    assert post(c, msg("wamid.shared")).is_success
+    event = c.get(QUEUE).json()["items"][0]
+    saved = c.post(f"{QUEUE}/{event['id']}/link", headers=h, json=dict(
+        kind="lead", contact_id=lead["id"], code=lead["lead_number"], confirm=True))
+    second, api = urls(saved.json()["id"])
+    assert first != second
+    assert c.get(second).json()["whatsapp"]["reason"] == "ambiguous"
+    assert c.post(api+"/reply", headers=h, json=payload(c, second)).status_code == 409
+    assert not calls
+
+
+def test_audit_review_newest_first(channel):
+    c, h, link, calls, _ = channel
+    older, newer = msg("wamid.old"), msg("wamid.new")
+    older["timestamp"] = str(int(newer["timestamp"])-120)
+    assert post(c, older, newer).is_success
+    view, api = urls(link(newer))
+    assert c.get(view).json()["whatsapp"]["reason"] == "changed"
+    link(older)
+    assert c.get(view).json()["whatsapp"]["reason"] is None
+    assert c.post(api+"/reply", headers=h, json=payload(c, view)).is_success
+    assert len(calls) == 1 and calls[0]["context"]["message_id"] == newer["id"]
+
+
+def test_audit_provider_reusing_delivery_id(channel):
+    c, h, link, calls, _ = channel
+    view, api = urls(link(msg()))
+    assert c.post(api+"/reply", headers=h, json=payload(c, view)).json()["state"] == "accepted"
+    link(msg("wamid.2"))
+    body = payload(c, view)
+    # The simulated provider returns the same delivery ID for two different submissions.
+    second = c.post(api+"/reply", headers=h, json=body)
+    assert second.json()["state"] == "unknown"
+    assert c.post(api+"/reply", headers=h, json=body).status_code == 409
+    assert len(calls) == 2
+    assert post(c, statuses=[dict(id="wamid.out", status="read", recipient_id=PHONE)]).is_success
+    thread = c.get(view).json()
+    assert [m["delivery"] for m in thread["messages"] if m["delivery"]] == ["read", "unknown"]
+    assert thread["state"] == "pending"
+
+
+def test_audit_unreviewed_message_with_only_one_identifier(channel):
+    c, h, link, calls, _ = channel
+    link(msg(from_user_id=USER_ID))
+    no_phone = msg("wamid.scoped", from_user_id=USER_ID)
+    del no_phone["from"]
+    view, api = urls(link(no_phone))
+    assert c.get(view).json()["whatsapp"]["reason"] is None
+    assert post(c, msg("wamid.other-tenant"), account="654322", phone="123457").is_success
+    assert c.get(view).json()["whatsapp"]["reason"] is None
+    assert post(c, msg("wamid.phone-only")).is_success
+    assert c.get(view).json()["whatsapp"]["reason"] == "changed"
+    assert c.post(api+"/reply", headers=h, json=payload(c, view)).status_code == 409
+    assert not calls

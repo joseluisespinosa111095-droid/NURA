@@ -5,7 +5,7 @@ import re
 
 import requests
 from fastapi import HTTPException
-from sqlalchemy import and_, or_
+from sqlalchemy import and_
 from sqlalchemy.exc import IntegrityError
 
 from core.utils import get_crm_timezone
@@ -79,17 +79,9 @@ def context(db, user, thread_id, reply_to, last_id, *, lock=False):
             or not wa.active_contact(db, thread)):
         raise HTTPException(409, "Unavailable recipient")
     tenant = user.tenant_id
-    # An unresolved message or a second contact sharing an address requires human review.
-    identities = []
-    if event.phone:
-        identities.append(Event.phone == event.phone)
-    if event.sender_id:
-        identities.append(Event.sender_id == event.sender_id)
-    match = and_(Message.tenant_id == tenant, Message.request_key == Event.message_key)
-    sources = db.query(Event).outerjoin(Message, match).filter(
-        Event.tenant_id == tenant, Event.binding == event.binding, or_(*identities))
-    if sources.filter(or_(Event.message_key.is_(None), Message.thread_id != thread.id)).first():
+    if wa.review_issue(db, thread, event):
         raise HTTPException(409, "Review sender identity")
+    match = and_(Message.tenant_id == tenant, Message.request_key == Event.message_key)
     # A grant follows the exact reviewed identity on this thread, never a CRM phone lookup.
     consent = db.query(Consent).join(Event, and_(
         Event.tenant_id == tenant, Consent.incoming_key == Event.message_key)).join(Message, match).filter(

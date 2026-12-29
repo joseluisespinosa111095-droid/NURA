@@ -87,6 +87,30 @@ const InboxWhatsApp = (() => {
             const seq=++revision;
             picker(p=>{if(current(seq))confirmLink(m,p);});
         }
+        function withdraw(m,before) {
+            if(!valid() || !reviewing)return;
+            const seq=++revision;
+            dialog(t('Registrar baja','Opt out'),`
+                <strong>${esc(sender(m))}</strong>
+                <p dir="auto" class="ib-preview">${esc(m.body)}</p>
+                <p>${t('Se bloquearán las respuestas y los recordatorios de este número. El mensaje seguirá en la lista privada sin vincularse a una ficha.',
+                    'Replies and reminders from this number will be blocked. The message stays in the private queue without linking it to a contact.')}</p>
+                <button type="button" id="ib-wa-return">${t('Volver','Back')}</button>
+                <button type="button" id="ib-wa-withdraw" class="ib-primary">${t('Confirmar baja','Confirm opt-out')}</button>`);
+            $('#ib-wa-return').onclick=()=>show(before);
+            $('#ib-wa-withdraw').onclick=async e=>{
+                if(!current(seq) || e.currentTarget.disabled)return;
+                e.currentTarget.disabled=true;
+                try{
+                    await api(path+'/'+m.id+'/stop','POST',{confirm:true});
+                    if(!current(seq))return;
+                    dialog(t('Baja registrada','Opt-out recorded'),`
+                        <p>${t('El mensaje sigue en la lista privada.','The message stays in the private queue.')}</p>
+                        <button type="button" id="ib-wa-return">${t('Volver a la lista','Back to list')}</button>`);
+                    $('#ib-wa-return').onclick=()=>show(before);
+                }catch(err){if(current(seq))warning(err);}
+            };
+        }
         async function show(before){
             if(!valid())return;
             const seq=++revision;
@@ -111,7 +135,12 @@ const InboxWhatsApp = (() => {
                     button.innerHTML=`<strong>${esc(sender(m))}</strong> · ${esc(date(m.created))}
                         <p dir="auto">${esc(m.body)}</p><span>${t('Elegir ficha','Choose contact')} ›</span>`;
                     button.onclick=()=>select(m);
-                    box.append(button);
+                    const stop=document.createElement('button');
+                    stop.type='button';
+                    stop.className='ib-wa-optout';
+                    stop.textContent=t('Registrar baja','Opt out');
+                    stop.onclick=()=>withdraw(m,before);
+                    box.append(button,stop);
                 }
                 if(r.more){
                     const next=document.createElement('button');

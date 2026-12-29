@@ -165,3 +165,6 @@
 #ib-dialog .ib-reminder button{margin:4px 0;min-height:44px}
 #ib-dialog .ib-reminder :is(input,select){font-weight:400}
 #ib-dialog .ib-reminder .ib-preview{overflow-wrap:anywhere}
+
+#ib-dialog #ib-wa-events .ib-wa-source{margin-bottom:0}
+#ib-dialog #ib-wa-events .ib-wa-optout{display:block;margin:2px 0 14px auto;border:0;font-size:13px;background:transparent}

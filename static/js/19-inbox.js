@@ -23,13 +23,15 @@ const Inbox = (() => {
         return `<i class="${channel}" title="${channels[channel]}"><svg width="19" height="19" role="img" aria-label="${channels[channel]}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">${path[channel]}</svg></i>`;
     };
     const drafts=new Map();
-    let stopReview, team;
+    let stopReview, team, session;
     let viewer, version=0, listToken=0, paneToken=0, timer, target, patterns, page=1;
     const allowed = () => !!viewer && ['OWNER_ADMIN','OPERATIONS_OFFICER','SALES_AGENT','CREDIT_ADVISOR'].includes(viewer.role);
     const owner = () => viewer?.role==='OWNER_ADMIN';
     function configure(user) {
         Integrations.configure(user);
-        if(viewer!==user) drafts.clear();
+        const token=getCookie('csrf_token');
+        if(viewer!==user || token!==session) drafts.clear();
+        session=token;
         viewer=user && hasModule('CORE',user) ? user : null;
         document.getElementById('side-btn-inbox').classList.toggle('module-hidden',!allowed());
         team?.stop();
@@ -40,12 +42,20 @@ const Inbox = (() => {
     }
     async function api(path, method='GET',data) {
         const v=version;
+        const checkSession=()=>{
+            if(v!==version) throw Error('stale');
+            if(viewer!==currentUser || session!==getCookie('csrf_token')){
+                configure(null);
+                throw Error('stale');
+            }
+        };
+        checkSession();
         const url=path.startsWith('/directory?')?'/api'+path:'/api/inbox'+path;
-        const res=await fetch(url,{method,headers:{'Content-Type':'application/json','X-CSRF-Token':getCookie('csrf_token')},
+        const res=await fetch(url,{method,headers:{'Content-Type':'application/json','X-CSRF-Token':session},
             body:data ? JSON.stringify(data) : undefined,cache:'no-store'});
         if(!res.ok) throw Error(String(res.status));
         const json=await res.json();
-        if(v!==version) throw Error('stale');
+        checkSession();
         return json;
     }
     function error(e,box=$('#ib-error')) {
@@ -263,7 +273,7 @@ const Inbox = (() => {
             else drafts.delete(draftKey);
             link.hidden=true;
             link.removeAttribute('href');
-            if(dir.value!=='outgoing'||!body.value.trim()||r.whatsapp?.reason==='blocked') return;
+            if(dir.value!=='outgoing'||!body.value.trim()||r.pause_external||r.whatsapp?.reason==='blocked') return;
             const text=encodeURIComponent(body.value);
             const digits=String(p.phone||'').replace(/\D/g,'');
             if(c==='whatsapp'&&/^\d{10,15}$/.test(digits)){

@@ -219,6 +219,11 @@ def test_browser_shared_inbox(width):
             !get('#ib-team em') && !get('#ib-assign') && get('#ib-body').value==='Nota pendiente';
         checks.fit=get('.ib-frame').scrollWidth<=get('.ib-frame').clientWidth+1 &&
             get('#ib-team').scrollWidth<=get('#ib-team').clientWidth+1 && get('.ib-log').clientHeight>0;
+        const count=queries.length;
+        document.cookie='csrf_token=another-session; path=/';
+        click('#ib-unread');
+        await wait(()=>!get('#tab-inbox').textContent);
+        checks.session=queries.length===count && get('#ib-count').hidden;
         Inbox.configure(null);
         checks.logout=get('#ib-count').hidden && !get('#ib-count').textContent && !get('#tab-inbox').textContent;
         return checks;

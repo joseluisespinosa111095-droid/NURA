@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import requests
 from fastapi import HTTPException
-from sqlalchemy import or_
+from sqlalchemy import and_, or_, select
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
@@ -81,9 +81,44 @@ def receive_stop(db, tenant, binding, fields):
         suppress(db, tenant, binding, fields["sender_id"], fields["phone"])
 
 
+def identity(event):
+    matches = []
+    if event.sender_id:
+        matches.append(Event.sender_id == event.sender_id)
+    if event.phone:
+        matches.append(Event.phone == event.phone)
+    return or_(*matches)
+
+
+def observed_pairs(event):
+    # Only use pairs observed together on this business number to withhold sending.
+    # Never infer a destination, consent or a CRM match from these pairs.
+    return and_(Event.tenant_id == event.tenant_id, Event.binding == event.binding,
+                Event.sender_id.isnot(None), Event.phone.isnot(None), identity(event))
+
+
 def blocked(db, event):
-    return db.query(Block).filter_by(tenant_id=event.tenant_id, binding=event.binding).filter(
-        Block.address.in_(addresses(event.sender_id, event.phone))).first() is not None
+    paired = observed_pairs(event)
+    return db.query(Block).filter_by(tenant_id=event.tenant_id, binding=event.binding).filter(or_(
+        Block.address.in_(addresses(event.sender_id, event.phone)),
+        Block.address.in_(select("id:" + Event.sender_id).where(paired)),
+        Block.address.in_(select("tel:" + Event.phone).where(paired)),
+    )).first() is not None
+
+
+def review_issue(db, thread, event):
+    match = and_(Message.tenant_id == thread.tenant_id, Message.request_key == Event.message_key)
+    paired = observed_pairs(event)
+    sources = db.query(Event.id).outerjoin(Message, match).filter(
+        Event.tenant_id == thread.tenant_id, Event.binding == event.binding, or_(
+            identity(event),
+            Event.phone.in_(select(Event.phone).where(paired).correlate(None)),
+            Event.sender_id.in_(select(Event.sender_id).where(paired).correlate(None))))
+    if sources.filter(Message.thread_id != thread.id).first():
+        return "ambiguous"
+    if sources.filter(Event.message_key.is_(None)).first():
+        return "changed"
+    return None
 
 
 def active_contact(db, thread):
@@ -111,6 +146,9 @@ def reason(db, thread, cfg, event, mid):
         return "blocked"
     if (event.sender_id or event.phone) not in cfg["allowed"]:
         return "not_allowed"
+    issue = review_issue(db, thread, event)
+    if issue:
+        return issue
     if thread.state != "pending" or not active_contact(db, thread):
         return "closed"
     if not timedelta(0) <= now() - utc(event.created) < timedelta(hours=24):
@@ -118,21 +156,19 @@ def reason(db, thread, cfg, event, mid):
     if db.query(Reply.id).filter_by(tenant_id=thread.tenant_id, incoming_key=event.message_key,
                                     appointment_id=None).first():
         return "attempted"
-    # Never use a later manual entry to open a service window. A newer unreviewed
-    # message from this sender also suspends a reply, even on another contact.
-    reminders = db.query(Reply.outgoing_key).filter(
+    # The review queue shows newest first. Releasing older messages from the exact
+    # same source later does not change the target or extend its service window.
+    reviewed = select(Event.message_key).where(
+        Event.tenant_id == thread.tenant_id, Event.binding == event.binding,
+        Event.sender_id == event.sender_id, Event.phone == event.phone,
+        Event.message_key.isnot(None), Event.created <= event.created)
+    reminders = select(Reply.outgoing_key).where(
         Reply.tenant_id == thread.tenant_id, Reply.appointment_id.isnot(None))
     if db.query(Message.id).filter_by(tenant_id=thread.tenant_id, thread_id=thread.id).filter(
-            Message.id > mid, Message.direction != "note", ~Message.request_key.in_(reminders)).first():
+            Message.id > mid, Message.direction != "note", ~Message.request_key.in_(reminders),
+            ~Message.request_key.in_(reviewed)).first():
         return "changed"
-    identities = []
-    if event.sender_id:
-        identities.append(Event.sender_id == event.sender_id)
-    if event.phone:
-        identities.append(Event.phone == event.phone)
-    last = db.query(Event.id).filter_by(tenant_id=thread.tenant_id, binding=cfg["binding"]).filter(
-        or_(*identities)).order_by(Event.created.desc(), Event.id.desc()).first()
-    return None if last and last.id == event.id else "changed"
+    return None
 
 
 def display_state(state, created):
@@ -154,6 +190,19 @@ def options(db, user, thread):
                 reminders=bool(cfg["appointment_templates"]),
                 hint="ID …" + event.sender_id[-6:] if event.sender_id else "•••• " + event.phone[-4:],
                 reason=reason(db, thread, cfg, event, mid))
+
+
+def pause_external(db, thread, options):
+    """Do not offer a manual handoff around a known withdrawal or unresolved identity."""
+    if thread.channel != "whatsapp":
+        return False
+    if options:
+        return options["reason"] in ("blocked", "ambiguous", "changed", "not_allowed")
+    pair = bindings().get(thread.tenant_id)
+    row = target(db, thread, {"binding": scope_key(pair)}) if pair else None
+    if not row:
+        return False
+    return blocked(db, row[0]) or bool(review_issue(db, thread, row[0]))
 
 
 def checked(db, user, thread_id, data):
@@ -241,7 +290,17 @@ def reserve_and_submit(db, user, thread, event, cfg, body, content, **reminder):
     item = db.query(Reply).filter_by(tenant_id=tenant, outgoing_key=key).populate_existing().with_for_update().one()
     # A signed receipt can arrive before the HTTP response.
     if item.state == "pending":
-        item.state, item.provider_id = state, provider_id
+        # The attempt is durable. A conflicting provider ID cannot establish a second
+        # acceptance and must never trigger a second submission.
+        try:
+            with db.begin_nested():
+                item.state, item.provider_id = state, provider_id
+                db.flush()
+        except IntegrityError:
+            if not provider_id or not db.query(Reply.id).filter_by(
+                    binding=item.binding, provider_id=provider_id).first():
+                raise
+            item.state, item.provider_id = "unknown", None
     result = item.state
     db.commit()
     return {"id": thread_id, "state": result}

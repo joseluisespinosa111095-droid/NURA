@@ -26,6 +26,7 @@ const InboxReplies = (() => {
             hint.textContent=({
                 blocked:t('Baja registrada. Envíos bloqueados.','Opted out. Sending blocked.'),
                 not_allowed:t('Destinatario sin autorización.','Recipient not authorized.'),
+                ambiguous:t('Este remitente aparece en varias fichas. Envío bloqueado.', 'This sender appears on multiple contacts. Sending blocked.'),
                 changed:t('Revisa los mensajes recientes antes de responder.','Review recent messages before replying.'),
                 expired:t('Ventana de 24 h cerrada.','24-hour window closed.'),
                 attempted:t('Respuesta registrada. Revisa su estado.','Reply recorded. Check its status.'),
@@ -33,7 +34,7 @@ const InboxReplies = (() => {
             })[wa.reason] || (source?t('Hasta ','Until ')+date(wa.until):t('Revisa el mensaje original.','Check the original message.'));
             area.append(hint);
             if(!wa.reason && source)action(t('Responder por WhatsApp','Reply on WhatsApp'),()=>open(false),'reply',true);
-            if(wa.reminders && viewer.role==='OWNER_ADMIN' && !['blocked','not_allowed'].includes(wa.reason)){
+            if(wa.reminders && viewer.role==='OWNER_ADMIN' && !['blocked','not_allowed','ambiguous','changed'].includes(wa.reason)){
                 action(t('Recordar cita','Remind about appointment'),
                     ()=>InboxAppointments.open({r,$,t,esc,dialog,api,reload,valid,discard}),'reminder');
             }

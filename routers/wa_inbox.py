@@ -118,6 +118,31 @@ def pending(response: Response, before: int | None = Query(None, gt=0, le=214748
         for e in rows[:20]])
 
 
+class Withdrawal(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirm: StrictBool
+
+
+@router.post("/pending/{event_id}/stop", dependencies=review)
+def stop_pending(event_id: int, data: Withdrawal, user: UserModel = Depends(owner),
+                 db: Session = Depends(get_db)):
+    # A withdrawal may arrive before any link or when outbound credentials are disabled.
+    pair = bindings().get(user.tenant_id)
+    if not data.confirm:
+        raise HTTPException(403)
+    if not pair or not 0 < event_id <= 2147483647:
+        raise HTTPException(404)
+    event = queue(db, user.tenant_id, pair).filter(Event.id == event_id).with_for_update().first()
+    if not event:
+        raise HTTPException(404)
+    if not wa_replies.blocked(db, event):
+        wa_replies.suppress(db, user.tenant_id, event.binding, event.sender_id, event.phone)
+        record_audit_event(db, "WA_INBOX_STOP", "wa_inbox_events", "SUCCESS", actor=user,
+                           resource_id=str(event.id), commit=False)
+        db.commit()
+    return {"blocked": True}
+
+
 class Link(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: Literal["customer", "lead"]
