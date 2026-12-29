@@ -62,7 +62,7 @@ def parse_text(msg):
 
 @router.post("/webhook")
 def webhook(data: dict = Depends(authenticated_event), db: Session = Depends(get_db)):
-    routes = {pair: tid for tid, pair in bindings().items()}
+    routes = {pair: (tid, origin) for tid, (pair, origin) in wa_webhook.inbox_routes().items()}
     insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else postgres_insert
     for entry in wa_webhook.objects(data, "entry"):
         for change in wa_webhook.objects(entry, "changes"):
@@ -76,12 +76,14 @@ def webhook(data: dict = Depends(authenticated_event), db: Session = Depends(get
             pair = (entry.get("id"), meta.get("phone_number_id"))
             if not all(isinstance(key, str) for key in pair):
                 continue
-            tid = routes.get(pair)
+            tid, test_from = routes.get(pair, (None, None))
             if not tid or not is_module_enabled(db, tid, "CORE"):
                 continue
             if not db.query(TenantModel.id).filter_by(id=tid, is_active=True).first():
                 continue
             for msg in wa_webhook.objects(value, "messages"):
+                if test_from is not None and msg.get("from") != test_from:
+                    continue
                 fields = parse_text(msg)
                 if fields:
                     saved = db.scalar(insert(Event).values(tenant_id=tid, binding=scope_key(pair), **fields)
@@ -89,6 +91,8 @@ def webhook(data: dict = Depends(authenticated_event), db: Session = Depends(get
                                       .returning(Event.id))
                     if saved is not None:
                         wa_replies.receive_stop(db, tid, scope_key(pair), fields)
+            if test_from is not None:
+                continue
             for status in wa_webhook.objects(value, "statuses"):
                 wa_replies.receipt(db, tid, scope_key(pair), status)
     db.commit()
