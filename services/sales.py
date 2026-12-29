@@ -297,22 +297,38 @@ def period_totals(db, tenant, now, *, receipts=False, split_prior=False):
     return PeriodTotals(month, int(today or 0), count, int(monthly or 0), n, prior)
 
 
+def average_ticket(total, count):
+    # Half up, entirely in integer cents.
+    return (2 * total + count) // (2 * count) if count else None
+
+
 def sales_summary(db, tenant, now):
     """Commercial receipts only. The caller supplies a CRM-local clock."""
     payments = period_totals(db, tenant, now, receipts=True)
     sales = period_totals(db, tenant, now)
+    return dict(received_today=payments.today, payments_today=payments.today_count, received_month=payments.month,
+                sold_today=sales.today, sold_month=sales.month, **outstanding_totals(db, tenant, now))
+
+
+def outstanding_totals(db, tenant, now, *, include_month=False):
     # Group before joining so a sale with multiple receipts is counted once.
+    cutoff = now.astimezone(timezone.utc)
     totals = db.query(
         CommercePayment.sale_id, func.sum(CommercePayment.amount).label('paid')
-    ).filter_by(tenant_id=tenant).group_by(CommercePayment.sale_id).subquery()
+    ).filter(CommercePayment.tenant_id == tenant, CommercePayment.created_at <= cutoff
+             ).group_by(CommercePayment.sale_id).subquery()
     paid = func.coalesce(totals.c.paid, 0)
-    outstanding = db.query(CommerceSale, paid).outerjoin(
+    start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+    outstanding = db.query(CommerceSale, paid, CommerceSale.created_at >= start).outerjoin(
         totals, CommerceSale.id == totals.c.sale_id
-    ).filter(CommerceSale.tenant_id == tenant, CommerceSale.total > paid)
+    ).filter(CommerceSale.tenant_id == tenant, CommerceSale.created_at <= cutoff, CommerceSale.total > paid)
     customers, late_customers = set(), set()
     balance = late = late_count = 0
     today = now.date().isoformat()
-    for sale, amount in outstanding:
+    new_balance = 0
+    for sale, amount, is_current in outstanding:
+        if is_current:
+            new_balance += sale.total - int(amount)
         customers.add(sale.customer_id)
         balance += sale.total - int(amount)
         if sale.first_due and sale.first_due < now.date():
@@ -323,9 +339,11 @@ def sales_summary(db, tenant, now):
                     late += row['pending']
                     late_count += 1
                     late_customers.add(sale.customer_id)
-    return dict(received_today=payments.today, payments_today=payments.today_count, received_month=payments.month,
-                sold_today=sales.today, sold_month=sales.month, balance=balance, customers=len(customers),
-                overdue=late, overdue_customers=len(late_customers), overdue_installments=late_count)
+    result = dict(balance=balance, customers=len(customers), overdue=late,
+                  overdue_customers=len(late_customers), overdue_installments=late_count)
+    if include_month:
+        result["new_balance"] = new_balance
+    return result
 
 
 def upcoming_collections(db, tenant, cutoff):

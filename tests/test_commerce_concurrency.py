@@ -274,3 +274,26 @@ def test_postgres_owner_insights_share_commercial_metrics(register):
         assert metric("total_customers").count == 1
         pending = metric("accepted_unconverted")
         assert pending.amount_cents == 9509 and pending.references == ["COT-PG"]
+
+
+def test_owner_review_and_atomic_daily_allowance(register):
+    from datetime import datetime, timezone
+    from services.business_insights import BusinessQuestion, business_answer
+    from services.commercial_advice import reserve
+    sessions, tenant, actors, sale = register
+    now=datetime.now(timezone.utc)
+    with sessions() as db:
+        report=business_answer(db,tenant,BusinessQuestion(intent="overview"),now)
+        assert report.figures["balance_cents"]==450000
+        assert report.figures["sales_cents"]==600000
+        assert business_answer(db,tenant,BusinessQuestion(intent="team"),now).figures["activity_groups"]>=1
+        for i in range(19):
+            assert reserve(db,tenant,now)==i+1
+    barrier=Barrier(2)
+    def compete():
+        with sessions() as db:
+            barrier.wait(timeout=8)
+            return reserve(db,tenant,now)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results=[pool.submit(compete) for _ in range(2)]
+        assert {f.result(timeout=15) for f in results}=={20,None}

@@ -1,6 +1,6 @@
 # My business · owner pilot
 
-The assistant tab has a separate read-only section called **Mi negocio** or **My business**. Its four shortcuts work without a generative model or automatic business actions. The chat can show a temporary directory count to the same authorized owners.
+The assistant tab has a separate read-only section called **Mi negocio** or **My business**. The CRM calculates all metrics locally. Only an explicit next-step request can ask Gemini to prioritize actions. Suggestions never execute business actions. The chat can show a temporary directory count to the same authorized owners.
 
 ## Activation
 
@@ -28,7 +28,16 @@ Exact shortcut text in the assistant tab opens the corresponding local answer fo
 
 All amounts are integer MXN cents. Monthly ranges include the cutoff instant. Quote values are potential business. The outstanding balance requires allocation by sale and cannot be inferred by subtracting monthly receipts from monthly sales. Opening a detail fetches fresh records, which may have changed since the answer.
 
-Results stay outside the conversation tables, client storage and the external provider. An audit entry records the actor, tenant, catalog intent and outcome. A read failure returns 503. The UI clears results on navigation, sign-out and backgrounding. A new session, question or language invalidates earlier responses.
+Exact results stay outside the conversation tables, persistent client storage and the external provider. An audit entry records the actor, tenant, catalog intent and outcome. A read failure returns 503. The UI clears results on navigation, sign-out and backgrounding. A new session, question or language invalidates earlier responses.
+
+## Commercial review
+
+- `overview`, `compare_sales` and `compare_receipts` compare month to date with the same local day and time of the prior month, capped at month end. Percent changes use basis points, with null for missing baselines. `today_sales`, `today_receipts`, `previous_sales` and `previous_receipts` cover today to date or the full previous calendar month. Short chat follow-ups can use a sales or receipts topic held in memory for five minutes in the same conversation.
+- `balances` uses actual payments through the cutoff and the installment schedule. The remaining balance of this month's sales is a subset of all outstanding balances.
+- `conversion` counts quotes created this month, their current accepted status and those linked to a sale through the cutoff. Conversion divides the linked count by all quotes created in the period.
+- `products` ranks up to five descriptions by line revenue, excluding sales with unverifiable breakdowns. `team` shows up to ten groups by recorded sales amount using the operator who logged the activity. Missing or ambiguous attribution stays unassigned.
+- `next_steps` chooses among actions supported by the same figures. For multiple candidates, a configured Gemini client receives only direction labels and allowed action keys. No questions, history, names, identifiers, figures or item text are passed to this selector. The server accepts one exact candidate key and supplies all wording and evidence locally. Missing configuration, invalid replies, timeouts or an exhausted allowance retain a local suggestion.
+- Each provider attempt, including failures, consumes one of 20 daily slots shared by all eligible owners in the company. Reservations use a conditional atomic upsert in rate_limits keyed by company and local date. The slot is committed before the call, and permission is checked again before returning the answer. Advice outcomes are audited without payloads. General chat has a separate path and does not use this allowance.
 
 ## General chat
 
@@ -38,4 +47,4 @@ The general assistant receives a maximum of ten prior messages. It tries gemini-
 
 ## Verification
 
-Run `python -m pytest -q tests/test_business_insights.py tests/test_business_insights_ui.py tests/test_assistant_response.py tests/test_assistant_directory.py` in the project's test environment. These tests use migrated SQLite fixtures and headless Chrome with synthetic HTTP responses. The PostgreSQL check is part of `tests/test_commerce_concurrency.py` and runs only on the disposable local CI database described in the [operations guide](OPERATIONS.md).
+Run `python -m pytest -q tests/test_business_insights.py tests/test_business_insights_ui.py tests/test_assistant_response.py tests/test_assistant_directory.py tests/test_commercial_review.py` in the project's test environment. These tests use migrated SQLite fixtures and headless Chrome with synthetic HTTP responses. The PostgreSQL check is part of `tests/test_commerce_concurrency.py` and runs only on the disposable local CI database described in the [operations guide](OPERATIONS.md).

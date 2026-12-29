@@ -1,11 +1,12 @@
 from datetime import date
-from typing import Optional
+from typing import Literal, Optional
 from pydantic import BaseModel, EmailStr, Field
 
 
 class ChatRequest(BaseModel):
     mensaje: str = Field(..., min_length=1, max_length=1500)
     conversation_id: Optional[int] = None
+    topic: Literal["sales", "receipts"] | None = None
 
 
 class CustomerCreateRequest(BaseModel):

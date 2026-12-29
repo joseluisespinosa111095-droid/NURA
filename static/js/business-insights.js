@@ -5,13 +5,22 @@ window.BusinessInsights = (() => {
     const questions = document.getElementById('insights-questions');
     const answer = document.getElementById('insights-answer');
     const catalog = [
+        ['overview', '¿Cómo vamos este mes?', 'How are we doing this month?', 'review'],
         ['sales_mtd', '¿Cuánto vendí este mes?', 'How much did I sell this month?', 'sales'],
         ['receipts_mtd', '¿Cuánto cobré este mes?', 'How much did I collect this month?', 'receipts'],
         ['accepted_unconverted', '¿Qué cotizaciones aceptadas siguen sin venta?',
             'Which accepted quotes still have no sale?', 'quotes_to_review'],
         ['recent_customers', 'Dame un resumen de clientes recientes', 'Give me a summary of recent customers', 'customers']
     ];
-    let revision = 0, pending, identity;
+    let revision = 0, pending, identity, lastTopic;
+    function remember(topic) {
+        lastTopic = eligible() && ['sales','receipts'].includes(topic) ?
+            {topic, conv:currentConversationId, since:Date.now()} : null;
+    }
+    function topic() {
+        return eligible() && lastTopic && lastTopic.conv===currentConversationId &&
+            Date.now()-lastTopic.since < 300000 ? lastTopic.topic : undefined;
+    }
     // Keep the session guard in memory only. A login in another tab rotates CSRF.
     function configure(user, csrf) {
         reset();
@@ -32,6 +41,7 @@ window.BusinessInsights = (() => {
     }
     function cancel() {
         revision++;
+        lastTopic = null;
         pending?.abort();
         pending = null;
         answer.replaceChildren();
@@ -80,7 +90,90 @@ window.BusinessInsights = (() => {
         panel.scrollIntoView({block:'start'});
         return true;
     }
+    function addAdvice(root, data) {
+        if (!data.advice) return;
+        const block = node('div','');
+        block.className = 'insight-advice';
+        const label = {
+            selected: tr('Prioridad elegida por Gemini','Priority selected by Gemini'),
+            limit: tr('Límite diario alcanzado · Sugerencia de NURA','Daily limit reached · NURA suggestion'),
+            unavailable: tr('Gemini no disponible · Sugerencia de NURA','Gemini unavailable · NURA suggestion'),
+            local: tr('Sugerencia de NURA','NURA suggestion')
+        }[data.ai_status];
+        block.append(node('strong',label),node('p',data.advice));
+        if (Number.isInteger(data.remaining)) {
+            block.append(node('small',data.remaining + tr(' de 20 análisis de IA disponibles hoy',' of 20 AI reviews left today')));
+        }
+        root.append(block);
+    }
+    function asOf(data) {
+        return new Date(data.as_of_utc).toLocaleString(NuraI18n.getLocale(),
+            {dateStyle:'medium',timeStyle:'short',timeZone:data.timezone})+' · '+data.timezone;
+    }
+    function showReview(data, valid) {
+        if (!data.figures || data.currency!=='MXN' || typeof data.answer!=='string') throw new Error();
+        const body=document.createDocumentFragment(), stats=data.figures;
+        const cash = cents => {
+            if (!Number.isSafeInteger(cents) || cents<0) throw new Error();
+            return (cents/100).toLocaleString(NuraI18n.getLocale(), {style:'currency',currency:'MXN',currencyDisplay:'narrowSymbol'});
+        };
+        addAdvice(body, data);
+        if (['overview','next_steps'].includes(data.intent)) {
+            body.append(node('small',data.answer.split('\n')[0]));
+            const grid=node('div','');
+            grid.className='insight-summary';
+            function amountCard(name, value, before, change) {
+                const box=node('div','');
+                box.append(node('span',name),node('strong',cash(value)));
+                if (before != null) {
+                    const diff=change===null ? tr('Sin base','No baseline') :
+                        (change>0 ? '+' : '') + (change/100).toFixed(2)+'%';
+                    box.append(node('small',diff+' · '+tr('Antes ','Prior ')+cash(before)));
+                }
+                grid.append(box);
+            }
+            amountCard(tr('Ventas','Sales')+' ('+stats.sales_count+')',stats.sales_cents,stats.sales_prior_cents,stats.sales_change_bp);
+            amountCard(tr('Cobros','Receipts'),stats.receipts_cents,stats.receipts_prior_cents,stats.receipts_change_bp);
+            amountCard(tr('Por cobrar','Outstanding'),stats.balance_cents);
+            amountCard(tr('Vencido','Overdue'),stats.overdue_cents);
+            body.append(grid);
+            if (stats.ticket_cents!==null) body.append(node('p',tr('Ticket promedio · ','Average sale · ')+cash(stats.ticket_cents)));
+            const rate=stats.conversion_bp===null ? '' : ' · '+(stats.conversion_bp/100).toFixed(2)+'%';
+            body.append(node('p',stats.converted+tr(' de ',' of ')+stats.quotes+
+                tr(' cotizaciones del mes con venta',' quotes created this month resulted in sales')+rate));
+        } else {
+            for (const line of data.answer.split('\n')) body.append(node('p',line));
+        }
+        body.append(node('small', data.source+' · '+asOf(data)));
+        const nav=node('div','');
+        nav.className='insight-nav';
+        const options=[
+            ['overview','Resumen','Summary'],['balances','Saldos','Balances'],
+            ['products','Productos y servicios','Products and services'],['team','Equipo','Team'],
+            ['conversion','Conversión','Conversion'],['compare_sales','Comparar ventas','Compare sales'],
+            ['compare_receipts','Comparar cobros','Compare receipts'],
+            ['next_steps','¿Qué me recomiendas?','What do you recommend?']
+        ];
+        for (const [key,es,en] of options) {
+            if (key===data.intent) continue;
+            const btn=node('button',tr(es,en));
+            btn.type='button';
+            btn.dataset.review=key;
+            btn.onclick=()=>{
+                if (!valid()) return;
+                ask(questions.querySelector('[data-intent=overview]'),key,'review');
+                answer.scrollIntoView({block:'start'});
+            };
+            nav.append(btn);
+        }
+        body.append(nav);
+        if (data.intent!=='next_steps') body.append(node('small',tr(
+            'Para recomendar, Gemini recibe tendencias y acciones posibles, sin nombres ni importes. Límite diario de 20 análisis por empresa.',
+            'For recommendations, Gemini receives trends and possible actions without names or amounts. Up to 20 reviews per company each day.')));
+        answer.replaceChildren(body);
+    }
     function show(data, action, valid) {
+        if (action==='review') return showReview(data,valid);
         const quotes = action === 'quotes_to_review';
         const customers = action === 'customers';
         if (data.action !== action || typeof data.answer !== 'string' ||
@@ -157,6 +250,7 @@ window.BusinessInsights = (() => {
             if (!valid()) return;
             if (data.intent !== intent || controller.signal.aborted) throw new Error();
             show(data, action, valid);
+            remember(action === 'review' ? intent.split('_')[1] : action);
         } catch {
             if (valid()) answer.textContent = tr('No pude verificar los datos. Vuelve a intentarlo.',
                 'Could not verify the figure. Please try again.');
@@ -177,5 +271,5 @@ window.BusinessInsights = (() => {
     new MutationObserver(() => {
         if (!panel.hidden) navigate('ia');
     }).observe(document.documentElement, {attributes:true, attributeFilter:['lang']});
-    return {configure, navigate, reset, selectPrompt, beginChat};
+    return {configure, navigate, reset, selectPrompt, beginChat, topic, remember, addAdvice, asOf};
 })();
