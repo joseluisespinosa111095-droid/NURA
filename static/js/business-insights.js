@@ -6,6 +6,7 @@ window.BusinessInsights = (() => {
     const answer = document.getElementById('insights-answer');
     const catalog = [
         ['overview', '¿Cómo vamos este mes?', 'How are we doing this month?', 'review'],
+        ['contact_plan', '¿A quién doy seguimiento hoy?', 'Who should I follow up with today?', 'contacts'],
         ['sales_mtd', '¿Cuánto vendí este mes?', 'How much did I sell this month?', 'sales'],
         ['receipts_mtd', '¿Cuánto cobré este mes?', 'How much did I collect this month?', 'receipts'],
         ['accepted_unconverted', '¿Qué cotizaciones aceptadas siguen sin venta?',
@@ -58,6 +59,7 @@ window.BusinessInsights = (() => {
     }
     function reset(clearDaily=true) {
         if (clearDaily) window.NuraDaily?.clear();
+        window.NuraContacts?.clear();
         cancel();
         panel.hidden = true;
         questions.replaceChildren();
@@ -174,6 +176,7 @@ window.BusinessInsights = (() => {
         answer.replaceChildren(body);
     }
     function show(data, action, valid) {
+        if (action==='contacts') return NuraContacts.show(answer,data,valid);
         if (action==='review') return showReview(data,valid);
         const quotes = action === 'quotes_to_review';
         const customers = action === 'customers';
@@ -273,5 +276,5 @@ window.BusinessInsights = (() => {
         if (!panel.hidden) navigate('ia');
     }).observe(document.documentElement, {attributes:true, attributeFilter:['lang']});
     return {configure, navigate, reset, selectPrompt, beginChat, topic, remember, addAdvice, asOf,
-        onHome: () => eligible('home')};
+        onProfile: () => eligible('directory'), onHome: () => eligible('home')};
 })();

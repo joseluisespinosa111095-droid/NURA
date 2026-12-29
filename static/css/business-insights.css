@@ -196,3 +196,84 @@
     #executive-day header > div { flex: 1 1 165px; }
     #executive-day :is(small,footer,.day-trend) { font-size: 12px; }
 }
+
+/* INT-16 is shared by the owner panel, transient chat replies and the contact profile. */
+#insights-questions button[data-intent="contact_plan"] {grid-column: 1/-1; text-align:center;}
+#contact-guidance[hidden] {display:none!important;}
+#contact-guidance {margin-top:12px;}
+.d360 .cp-trigger {background:var(--nura-brand-soft);color:var(--nura-link);}
+.contact-plan {
+    color:var(--nura-text-primary);
+    font-size:14px;
+    text-align:left;
+    line-height:1.45;
+    min-width:0;
+    white-space:normal;
+    overflow-wrap:anywhere;
+}
+.contact-plan .cp-heading {display:block; font-size:16px; font-weight:700;}
+.contact-plan article {
+    padding:12px;
+    border:1px solid var(--nura-border);
+    border-radius:15px;
+    background:var(--nura-surface);
+    margin:9px 0;
+    min-width:0;
+}
+.contact-plan article > strong {font-size:15px;font-weight:650;}
+:is(#insights-answer,#chat-messages,#contact-guidance) .contact-plan article p {
+    color:var(--nura-text-primary);
+    padding:0;
+    margin:6px 0;
+    font-size:14px;
+    line-height:1.45;
+}
+:is(#insights-answer,#chat-messages,#contact-guidance) .contact-plan article .cp-why {
+    color:var(--nura-text-secondary);
+    font-size:13px;
+}
+:is(#insights-answer,#chat-messages,#contact-guidance) .contact-plan button {
+    min-height:44px;
+    font-size:14px;
+    padding:8px 12px;
+    border-radius:11px;
+    background:var(--nura-brand);
+    color:white;
+    font-weight:600;
+    margin:5px 0;
+}
+:is(#insights-answer,#chat-messages) .contact-plan button.cp-person {
+    display:grid;
+    grid-template-columns:26px minmax(0,1fr) auto;
+    align-items:center;
+    gap:8px;
+    margin:0 0 9px;
+    padding:0 0 7px;
+    width:100%;
+    background:transparent;
+    text-align:left;
+    color:var(--nura-link);
+    border:0;
+    border-radius:0;
+    border-bottom:1px solid var(--nura-border);
+}
+.contact-plan .cp-person span:last-child {font-size:12px;}
+.contact-plan .cp-person b {line-height:26px;border-radius:50%;text-align:center;background:var(--nura-brand-soft);}
+.contact-plan summary {cursor:pointer;min-height:44px;padding:11px 0;font-weight:650;color:var(--nura-link);}
+.contact-plan small, .contact-plan label {display:block;color:var(--nura-text-secondary);font-size:13px;}
+.contact-plan textarea {
+    display:block;
+    background:var(--nura-surface-muted);
+    color:var(--nura-text-primary);
+    font:inherit;
+    font-size:16px;
+    padding:10px;
+    margin-top:6px;
+    width:100%;
+    min-width:0;
+    border-radius:10px;
+    border:1px solid var(--nura-border);
+    resize:vertical;
+}
+.contact-plan :is(button,textarea,summary):focus-visible {outline:2px solid var(--nura-link);outline-offset:2px;}
+#chat-messages [data-private-insight]:has(.contact-plan) {max-width:100%;margin-right:0;}

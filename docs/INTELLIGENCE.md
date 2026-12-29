@@ -10,7 +10,7 @@ The current session must identify an active commercial account with the OWNER_AD
 
 ## Query contract
 
-`POST /api/intelligence/ask` uses the CRM session cookie and the existing CSRF header. The request accepts only a catalog intent and an optional locale (`es` or `en`, default `es`). The server resolves the company and clock. Example request body
+`POST /api/intelligence/ask` uses the CRM session cookie and the existing CSRF header. The request accepts a catalog intent and an optional locale (`es` or `en`, default `es`). The server resolves the company and clock. Example request body
 
 ```json
 {"intent":"receipts_mtd","locale":"es"}
@@ -49,6 +49,14 @@ Up to three priorities follow the existing My Day order. The first item in each 
 
 No daily job, new configuration or model call is needed. Opening or refreshing Home, returning from the background and crossing local midnight while visible request fresh data. Navigation, sign-out and backgrounding remove the private panel. A failed calculation offers a retry instead of showing zeros.
 
+## Personalized follow-up (INT-16)
+
+Use “¿A quién doy seguimiento hoy?” or “Who should I follow up with today?” in the owner pilot. The `contact_plan` intent returns up to five active contacts in My Day priority order, one per customer or unconverted lead. It considers CRM and commerce tasks, including scheduled calls, appointments, open and accepted quotes, due commercial installments and reactivation opportunities. A recent active customer with no linked lead, interaction, quote or sale may appear last during the existing seven-day registration window.
+
+Only this intent accepts an optional `contact` object containing `kind` (customer or lead) and a positive integer `id`. “Cómo abordarlo” on the profile requests that contact alone, even outside the shortlist. Conversion links identify customers. Shared numbers or matching names never merge people. A missing, inactive, foreign or ineligible record yields no suggestion.
+
+Evidence is internal. An optional editable draft uses local templates, a first name when available and, for an expiring quote, its validity date. It excludes free-form notes, phone numbers, amounts and reference codes. An expired offer or unconfirmed past appointment requires internal review before outreach. The draft control only copies text on request. These reads do not call Gemini, use the advice quota, send messages, mutate commercial records or save chat turns.
+
 ## General chat
 
 The server recognizes common Spanish and English requests for help, total customers and recent registrations before reading conversation history or calling Gemini. The count uses the same server-side authorization and audit path as the panel. Unsupported filters on recognized count questions receive a clarification. Temporary replies are marked transient, use no-store and are never saved as chat turns. They disappear on the next question, navigation, backgrounding or session change.
@@ -57,4 +65,4 @@ The general assistant receives a maximum of ten prior messages. It tries gemini-
 
 ## Verification
 
-Run `python -m pytest -q tests/test_business_insights.py tests/test_business_insights_ui.py tests/test_assistant_response.py tests/test_assistant_directory.py tests/test_commercial_review.py tests/test_daily_brief.py` in the project's test environment. These tests use migrated SQLite fixtures and headless Chrome with synthetic HTTP responses. The PostgreSQL check is part of `tests/test_commerce_concurrency.py` and runs only on the disposable local CI database described in the [operations guide](OPERATIONS.md).
+Run `python -m pytest -q tests/test_business_insights.py tests/test_business_insights_ui.py tests/test_assistant_response.py tests/test_assistant_directory.py tests/test_commercial_review.py tests/test_daily_brief.py tests/test_contact_guidance.py` in the project's test environment. These tests use migrated SQLite fixtures and headless Chrome with synthetic HTTP responses. The PostgreSQL check is part of `tests/test_commerce_concurrency.py` and runs only on the disposable local CI database described in the [operations guide](OPERATIONS.md).

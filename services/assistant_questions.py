@@ -45,7 +45,7 @@ def help_text(locale: str, owner_insights: bool, modules) -> str:
         if owner_insights:
             lines.append("Para consultar tu directorio, pregunta «¿Cuántos clientes tenemos?». "
                          "En Mi negocio puedes revisar ventas, cobros, cotizaciones aceptadas sin venta "
-                         "y clientes recientes. Prueba «¿Qué tengo pendiente hoy?», «¿Cómo vamos este mes?» o «¿Qué me recomiendas?».")
+                         "y clientes recientes. Prueba «¿A quién doy seguimiento hoy?», «¿Qué tengo pendiente hoy?», «¿Cómo vamos este mes?» o «¿Qué me recomiendas?».")
         lines.append("Solo puedo orientarte y consultar datos autorizados. No modifico registros.")
     else:
         lines = ["I can help you write messages, prepare for appointments and plan follow-ups."]
@@ -53,7 +53,7 @@ def help_text(locale: str, owner_insights: bool, modules) -> str:
             lines.append("Try asking “Draft a follow-up message about a quote.”")
         if owner_insights:
             lines.append("Ask “How many customers do we have?” to check the directory. "
-                         "My business shows sales, receipts, accepted quotes without a sale and recent customers. Try “What are my priorities today?”, “How are we doing this month?” or “What do you recommend?”")
+                         "My business shows sales, receipts, accepted quotes without a sale and recent customers. Try “Who should I follow up with today?”, “What are my priorities today?”, “How are we doing this month?” or “What do you recommend?”")
         lines.append("I can offer guidance and read authorized data. I cannot edit records.")
     return "\n\n".join(lines)
 
@@ -98,6 +98,19 @@ def commercial_question(es, en, topic):
         def matches(spanish_pattern, english_pattern):
             return re.fullmatch(spanish_pattern if spanish else english_pattern, value)
 
+        if matches(r"(?:(?:a quien(?:es)?|a que clientes?) (?:le |les )?(?:doy|damos|"
+                   r"(?:(?:debo|deberia|conviene|puedo|me recomiendas|tengo que) )?(?:dar|contactar|llamar|escribir|priorizar))"
+                   r"(?: seguimiento)?|que clientes? (?:necesitan?|requieren?|tienen?) seguimiento|"
+                   r"(?:dame )?recomendaciones (?:por cliente|comerciales personalizadas)|clientes prioritarios)"
+                   r"(?: para hoy| hoy| primero)?",
+                   r"(?:(?:who|which (?:customers|clients)) (?:should|can) (?:i|we) (?:contact|call|follow up with|prioritize)|"
+                   r"which (?:customers|clients) need follow up|priority contacts)(?: today| first)?"):
+            return "contact_plan", locale
+        if matches(r".*\b(?:recomendacion(?:es)? (?:para (?:mi |el |la )?cliente|por cliente)|"
+                   r"(?:como |que )(?:me recomiendas (?:hacer )?con|hago con|abordo a|le doy seguimiento a)|"
+                   r"a quien(?:es)? (?:le |les )?(?:doy|debo dar) seguimiento|que clientes necesitan seguimiento)\b.*",
+                   r".*\b(?:how (?:do|should) i follow up with|who should i follow up with|which customers need follow up)\b.*"):
+            return "clarify_contact", locale
         if matches(r"(?:(?:dame |muestrame |quiero )?(?:mi |un |el )?resumen(?: ejecutivo)? (?:diario|de hoy|del dia)|"
                    r"que (?:tengo|tenemos|hay)(?: que hacer| pendientes?)?(?: para)? hoy|"
                    r"(?:(?:cuales son|dame|muestrame) )?(?:(?:mis|nuestras|las) )?(?:(?:tres|3) )?"

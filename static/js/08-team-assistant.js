@@ -676,7 +676,9 @@
                     if (data.review) {
                         source = data.review.source + ' · ' + BusinessInsights.asOf(data.review);
                         BusinessInsights.remember(data.topic);
-                        BusinessInsights.addAdvice(bubble,data.review);
+                        if (data.review.intent === 'contact_plan') {
+                            NuraContacts.show(bubble, data.review, () => conv === currentConversationId && canShowPrivate(true));
+                        } else BusinessInsights.addAdvice(bubble,data.review);
                     }
                     note.textContent = source + (spanish ? ' · No se guarda en el historial' : ' · Not saved to history');
                     bubble.append(note);
@@ -716,7 +718,9 @@
                     pendingChat = null;
                     sendBtn.disabled = false;
                     if (user !== currentUser || token !== getCookie('csrf_token')) resetAssistantChat();
-                    else container.scrollTop = container.scrollHeight;
+                    else if (bubble.querySelector('.contact-plan')) {
+                        container.scrollTop += bubble.getBoundingClientRect().top - container.getBoundingClientRect().top;
+                    } else container.scrollTop = container.scrollHeight;
                 }
             }
         }
