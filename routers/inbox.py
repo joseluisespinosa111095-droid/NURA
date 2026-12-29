@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
@@ -14,7 +14,8 @@ from dependencies.auth import require_module, require_roles, verify_csrf
 from dependencies.db import get_db
 from models import (CustomerModel as Customer, LeadModel as Lead, UserModel as User,
                     InboxThread as Thread, InboxMessage as Message, InboxTemplate as Template,
-                    WhatsAppInboxEvent as Event)
+                    WhatsAppInboxEvent as Event, WhatsAppInboxReply as Reply)
+from services import wa_replies
 from services.audit import record_audit_event
 
 router = APIRouter(prefix="/api/inbox", dependencies=[Depends(require_module("CORE")), Depends(verify_csrf)])
@@ -108,11 +109,12 @@ def threads(search: str = Query("", max_length=120), state: State | None = None,
     latest = select(func.max(Message.id)).where(
         Message.tenant_id == t, Message.thread_id == Thread.id).correlate(Thread).scalar_subquery()
     name = func.coalesce(Customer.full_legal_name, Lead.full_name)
-    q = db.query(Thread, name, Message.body).outerjoin(
+    q = db.query(Thread, name, Message.body, Message.created, Reply.state).select_from(Thread).outerjoin(
         Lead, and_(Lead.id == Thread.lead_id, Lead.tenant_id == t)).outerjoin(
         Customer, and_(Customer.id == func.coalesce(Thread.customer_id, Lead.converted_customer_id),
                        Customer.tenant_id == t)).join(
-        Message, and_(Message.id == latest, Message.tenant_id == t)).filter(Thread.tenant_id == t)
+        Message, and_(Message.id == latest, Message.tenant_id == t)).outerjoin(
+        Reply, and_(Reply.tenant_id == t, Reply.outgoing_key == Message.request_key)).filter(Thread.tenant_id == t)
     if state:
         q = q.filter(Thread.state == state)
     if channel:
@@ -121,8 +123,9 @@ def threads(search: str = Query("", max_length=120), state: State | None = None,
         q = q.filter(name.icontains(term, autoescape=True))
     rows = q.order_by(Thread.updated.desc(), Thread.id.desc()).offset((page-1)*30).limit(31).all()
     return dict(more=len(rows)>30, items=[
-        dict(id=r.id, channel=r.channel, name=n, state=r.state, updated=stamp(r.updated), preview=b[:140])
-        for r,n,b in rows[:30]])
+        dict(id=r.id, channel=r.channel, name=n, state=r.state, updated=stamp(r.updated), preview=b[:140],
+             delivery=wa_replies.display_state(delivery, created))
+        for r,n,b,created,delivery in rows[:30]])
 
 
 @router.get("/contacts/{kind}/{key}")
@@ -138,10 +141,13 @@ def history(kind: Kind, key: int, user: User = Depends(team), db: Session = Depe
 
 
 @router.get("/threads/{key}")
-def detail(key: int, before: int | None = Query(None, gt=0),
+def detail(key: int, response: Response, before: int | None = Query(None, gt=0),
            user: User = Depends(team), db: Session = Depends(get_db)):
     r = find(db, user, Thread, key)
-    q = db.query(Message, User.full_name, Event.id).outerjoin(
+    response.headers["Cache-Control"] = "no-store"
+    q = db.query(Message, User.full_name, Event.id, Reply.state).select_from(Message).outerjoin(
+        Reply, and_(Reply.tenant_id == user.tenant_id, Reply.outgoing_key == Message.request_key)
+    ).outerjoin(
         Event, and_(Event.tenant_id == user.tenant_id, Event.message_key == Message.request_key)
     ).join(
         User, and_(User.tenant_id == user.tenant_id, User.id == Message.author_id)
@@ -150,9 +156,11 @@ def detail(key: int, before: int | None = Query(None, gt=0),
         q = q.filter(Message.id < before)
     rows = q.order_by(Message.id.desc()).limit(51).all()
     return dict(id=r.id, person=person(db,user,r), channel=r.channel, state=r.state, more=len(rows)>50,
+                whatsapp=wa_replies.options(db, user, r) if before is None else None,
                 messages=[dict(id=m.id, body=m.body, direction=m.direction, author=a, created=stamp(m.created),
-                               source="whatsapp_cloud" if event_id else "manual")
-                          for m,a,event_id in reversed(rows[:50])])
+                               source="whatsapp_cloud" if event_id or delivery else "manual",
+                               delivery=wa_replies.display_state(delivery, m.created))
+                          for m,a,event_id,delivery in reversed(rows[:50])])
 
 
 @router.post("/messages")

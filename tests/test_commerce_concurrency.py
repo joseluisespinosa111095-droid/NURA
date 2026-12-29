@@ -375,3 +375,38 @@ def test_wa_review_one_message_on_concurrent_delivery_and_link(register, monkeyp
         assert a == b
     with sessions() as db:
         assert db.query(InboxMessage).filter_by(tenant_id=tenant, thread_id=a["id"]).count() == 1
+        original = db.query(InboxMessage).filter_by(tenant_id=tenant, thread_id=a["id"]).one().id
+
+    # Two approved operators responding to the same reviewed message share one reservation.
+    from services import wa_replies
+    from routers.wa_inbox import ReplyText
+    from models import WhatsAppInboxReply
+    calls = []
+    monkeypatch.setenv("WA_INBOX_SEND", "true")
+    monkeypatch.setenv("WA_INBOX_GRAPH_VERSION", "v27.0")
+    monkeypatch.setenv("WA_INBOX_SENDERS", json.dumps([
+        dict(tenant_id=tenant, waba_id="123456", phone_id="654321", operators=actors,
+             token="fixture-token", consenting_peers=["MX.TEST-12345"])]))
+
+    def provider(cfg, payload):
+        calls.append(payload)
+        return "accepted", "wamid." + uuid4().hex
+
+    monkeypatch.setattr(wa_replies, "submit", provider)
+
+    def respond(uid):
+        with sessions() as db:
+            user = db.get(UserModel, uid)
+            request = ReplyText(reply_to=original, last_id=original, body="Hello", confirm=True)
+            barrier.wait(timeout=5)
+            try:
+                return wa_replies.send(db, user, a["id"], request)["state"]
+            except HTTPException as exc:
+                return str(exc.status_code)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(respond, actors)) == ["409", "accepted"]
+    assert len(calls) == 1 and calls[0]["recipient"] == "MX.TEST-12345"
+    with sessions() as db:
+        assert db.query(WhatsAppInboxReply).filter_by(tenant_id=tenant).count() == 1
+        assert db.query(InboxMessage).filter_by(tenant_id=tenant, thread_id=a["id"]).count() == 2

@@ -2,6 +2,8 @@
 import hashlib
 import hmac
 import json
+import os
+import re
 
 from fastapi import HTTPException, Request
 from fastapi.responses import PlainTextResponse
@@ -47,3 +49,37 @@ def objects(d,key):
 
 def valid_id(value):
     return isinstance(value,str) and 0 < len(value) <= 512 and value.isascii() and value.isprintable() and bool(value.strip())
+
+
+def bindings():
+    """Only accept explicit one-to-one business mappings. Keep pilot traffic separate."""
+    secret = os.getenv("WA_INBOX_APP_SECRET", "")
+    token = os.getenv("WA_INBOX_VERIFY_TOKEN", "")
+    if (os.getenv("WA_INBOX_ENABLED") != "true" or min(len(secret.strip()), len(token.strip())) < 24
+            or secret == token):
+        return {}
+    result, numbers = {}, set()
+    try:
+        rows = json.loads(os.environ["WA_INBOX_BINDINGS"])
+        if not isinstance(rows, list):
+            return {}
+        if os.getenv("WA_PILOT_ENABLED") == "true":
+            test = json.loads(os.environ["WA_PILOT_BINDINGS"])
+            if not isinstance(test, list):
+                return {}
+            numbers.update(row["phone_id"] for row in test)
+        for row in rows:
+            tid, phone, account = row["tenant_id"], row["phone_id"], row["waba_id"]
+            if (set(row) != {"tenant_id", "phone_id", "waba_id"} or
+                    type(tid) is not int or not 0 < tid <= 2147483647 or tid in result or
+                    not all(re.fullmatch(r"[0-9]{5,24}", n) for n in (phone, account)) or phone in numbers):
+                return {}
+            numbers.add(phone)
+            result[tid] = (account, phone)
+    except (KeyError, ValueError, TypeError, RecursionError):
+        return {}
+    return result
+
+
+def scope_key(pair):
+    return hashlib.sha256(":".join(pair).encode()).hexdigest()

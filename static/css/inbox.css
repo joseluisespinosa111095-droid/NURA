@@ -107,3 +107,23 @@
 #ib-dialog .ib-wa-source span {color:var(--nura-link);font-weight:650}
 #ib-dialog #ib-wa-events button, #ib-dialog #ib-results button {margin-inline:0}
 #ib-dialog #ib-wa-return {border:0;color:var(--nura-link)}
+
+#ib-wa-actions {
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:5px;
+    padding:8px 12px;
+    border-bottom:1px solid var(--ib-line);
+}
+#tab-inbox #ib-wa-actions button {font-size:13px}
+#ib-wa-actions small {margin-right:auto}
+#tab-inbox #ib-wa-stop, #tab-inbox #ib-wa-sync {background:transparent;border-color:transparent}
+#ib-wa-compose .ib-preview {max-height:36dvh;overflow:auto;overflow-wrap:anywhere}
+#ib-wa-compose textarea {resize:vertical;font-size:16px}
+@media(max-width:640px) {
+    #ib-wa-actions {padding:5px 8px}
+    #ib-wa-actions small {flex-basis:100%}
+    #tab-inbox #ib-wa-reply {flex-grow:1}
+    #tab-inbox #ib-wa-actions button {padding-inline:6px}
+}

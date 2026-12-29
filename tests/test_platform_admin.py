@@ -623,6 +623,8 @@ def test_c_fastapi_route_inventory_and_effective_dependency_coverage(p3_env):
         ("PATCH", "/api/admin/users/{target_user_id}"),
         ("POST", "/api/admin/users/{target_user_id}/reset-password"),
         ("GET", "/api/admin/audit-logs"),
+        ("POST", "/api/inbox/whatsapp/threads/{thread_id}/reply"),
+        ("POST", "/api/inbox/whatsapp/threads/{thread_id}/stop"),
         ("GET", "/api/inbox/whatsapp/pending"),
         ("POST", "/api/inbox/whatsapp/pending/{event_id}/link"),
         ("GET", "/api/wa-pilot"),

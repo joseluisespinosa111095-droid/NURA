@@ -1851,8 +1851,38 @@ class WhatsAppInboxEvent(Base):
                                 name="fk_wa_inbox_message"),
         CheckConstraint("(message_key IS NULL) <> (body IS NULL)", name="ck_wa_inbox_body"),
         CheckConstraint("sender_id IS NOT NULL OR phone IS NOT NULL", name="ck_wa_inbox_sender"),
+        Index("ix_wa_event_sender_id", "tenant_id", "binding", "sender_id", "created"),
+        Index("ix_wa_event_phone", "tenant_id", "binding", "phone", "created"),
         Index("ix_wa_inbox_queue", "tenant_id", "binding", "message_key", "id"),
     )
+
+
+class WhatsAppInboxReply(Base):
+    __tablename__ = "wa_inbox_replies"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, nullable=False)
+    binding = Column(String(64), nullable=False)
+    incoming_key = Column(String(36), nullable=False)
+    outgoing_key = Column(String(36), nullable=False)
+    provider_id = Column(String(512))
+    state = Column(String(16), nullable=False)
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "incoming_key"], ["wa_inbox_events.tenant_id", "wa_inbox_events.message_key"]),
+        ForeignKeyConstraint(["tenant_id", "outgoing_key"], ["inbox_messages.tenant_id", "inbox_messages.request_key"]),
+        UniqueConstraint("tenant_id", "incoming_key", name="uq_war_once"),
+        UniqueConstraint("tenant_id", "outgoing_key", name="uq_war_out"),
+        UniqueConstraint("binding", "provider_id", name="uq_war_provider"),
+        CheckConstraint("state in ('pending','unknown','accepted','sent','delivered','read','failed')",
+                        name="ck_war_state"),
+    )
+
+
+class WhatsAppInboxBlock(Base):
+    __tablename__ = "wa_inbox_blocks"
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), primary_key=True)
+    binding = Column(String(64), primary_key=True)
+    address = Column(String(260), primary_key=True)
+    created = Column(DateTime(timezone=True), nullable=False)
 
 
 class WhatsAppPilotMessage(Base):

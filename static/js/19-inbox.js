@@ -57,6 +57,7 @@ const Inbox = (() => {
         switchTab('inbox');
     }
     function navigate(tab) {
+        InboxReplies.discard();
         stopReview?.();
         stopReview=undefined;
         Integrations.reset();
@@ -110,7 +111,7 @@ const Inbox = (() => {
             page=n;
             box.innerHTML=r.items.map(x=>`<button type="button" class="ib-item" data-thread="${x.id}">
                 ${icon(x.channel)}<span><strong>${esc(x.name)}</strong><span>${esc(x.preview)}</span>
-                <small>${states()[x.state]} · ${date(x.updated)}</small></span>${x.state==='pending'?'<b>●</b>':''}</button>`).join('')||
+                <small>${x.delivery?InboxReplies.label(x.delivery,t)+' · ':''}${states()[x.state]} · ${date(x.updated)}</small></span>${x.state==='pending'?'<b>●</b>':''}</button>`).join('')||
                 `<p>${t('Sin conversaciones en esta vista.','No conversations in this view.')}</p>`;
             box.querySelectorAll('[data-thread]').forEach(b=>b.onclick=()=>openThread(Number(b.dataset.thread)));
             highlight();
@@ -123,7 +124,8 @@ const Inbox = (() => {
         const d=$('#ib-dialog');
         d.innerHTML=`<div class="ib-line"><h2>${title}</h2>${btn('close',t('Cerrar','Close'))}</div>
             ${content}<p role="alert" id="ib-warning"></p>`;
-        bind('close',()=>d.close());
+        bind('close',()=>{d.close();d.replaceChildren();});
+        d.oncancel=()=>d.replaceChildren();
         if(!d.open) d.showModal();
         return d;
     }
@@ -185,7 +187,8 @@ const Inbox = (() => {
         }catch(e){if(i===paneToken) error(e);}
     }
     function bubble(m){
-        const label=m.source==='whatsapp_cloud'?t('WhatsApp · Vinculó','WhatsApp · Linked by'):directions()[m.direction];
+        const label=m.delivery?'WhatsApp · '+InboxReplies.label(m.delivery,t):
+            m.source==='whatsapp_cloud'?t('WhatsApp · Vinculó','WhatsApp · Linked by'):directions()[m.direction];
         return `<article class="${m.direction}"><small>${label} · ${esc(m.author)} · ${date(m.created)}</small><p>${esc(m.body)}</p></article>`;
     }
     function render(r){
@@ -198,6 +201,7 @@ const Inbox = (() => {
         $('#ib-pane').innerHTML=`<div class="ib-chat"><div class="ib-line ib-bar">${btn('back','‹ Inbox')}${icon(c)}
             <strong>${esc(p.name)}</strong>${r.id?btn('toggle',r.state==='resolved'?t('Reabrir','Reopen'):t('Resolver','Resolve')):''}</div>
             <div class="ib-log">${r.more?btn('older',t('Ver anteriores','Load earlier')):''}${r.messages.map(bubble).join('')}</div>
+            <div id="ib-wa-actions" hidden></div>
             <div class="ib-compose"><div class="ib-line">
             <select aria-label="${t('Tipo de registro','Log type')}" id="ib-direction">${options(directions())}</select>
             ${['email','whatsapp'].includes(c)?btn('insert',t('Plantilla','Template')):''}</div>
@@ -215,6 +219,7 @@ const Inbox = (() => {
         bind('quote',()=>openCommerceQuoteModal(p.kind,p.id));
         bind('sale',()=>NuraSales.direct(p));
         bind('back',idle);
+        InboxReplies.mount({r,$,t,esc,date,dialog,api,viewer,reload:()=>{list();openThread(r.id);}});
         const log=$('.ib-log'),issue=$('#ib-issue'),body=$('#ib-body'),dir=$('#ib-direction');
         log.scrollTop=log.scrollHeight;
         let oldest=r.messages[0]?.id;
@@ -237,7 +242,7 @@ const Inbox = (() => {
             else drafts.delete(draftKey);
             link.hidden=true;
             link.removeAttribute('href');
-            if(dir.value!=='outgoing'||!body.value.trim()) return;
+            if(dir.value!=='outgoing'||!body.value.trim()||r.whatsapp?.reason==='blocked') return;
             const text=encodeURIComponent(body.value);
             const digits=String(p.phone||'').replace(/\D/g,'');
             if(c==='whatsapp'&&/^\d{10,15}$/.test(digits)){

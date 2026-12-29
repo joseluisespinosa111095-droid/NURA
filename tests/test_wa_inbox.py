@@ -39,8 +39,8 @@ def msg(uid="wamid.1", **kw):
     return item
 
 
-def post(client, *messages, phone="123456", account="654321", secret=SECRET):
-    payload = {"messaging_product": "whatsapp", "metadata": {"phone_number_id": phone}, "messages": messages}
+def post(client, *messages, phone="123456", account="654321", secret=SECRET, statuses=()):
+    payload = {"messaging_product": "whatsapp", "metadata": {"phone_number_id": phone}, "messages": messages, "statuses": statuses}
     body = json.dumps({"object": "whatsapp_business_account", "entry": [
         {"id": account, "changes": [{"field": "messages", "value": payload}]}]}).encode()
     sig = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()

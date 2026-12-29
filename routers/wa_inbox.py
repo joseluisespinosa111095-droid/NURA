@@ -1,6 +1,4 @@
-"""INBOX-04. Receive texts for review. No sending or automatic identity resolution."""
-import hashlib
-import json
+"""INBOX-04 and 05. Review inbound texts and confirm individual replies."""
 import os
 import re
 from datetime import datetime, timezone
@@ -8,7 +6,7 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
@@ -18,47 +16,14 @@ from dependencies.auth import require_module, require_roles, verify_csrf
 from dependencies.db import get_db
 from models import (CustomerModel, LeadModel, TenantModel, UserModel, InboxThread,
                     InboxMessage, WhatsAppInboxEvent as Event)
-from services import wa_webhook
+from services import wa_webhook, wa_replies
+from services.wa_webhook import bindings, scope_key
 from services.audit import record_audit_event
 from services.modules import is_module_enabled
 
 router = APIRouter(prefix="/api/inbox/whatsapp")
 owner = require_roles("OWNER_ADMIN")
 review = [Depends(require_module("CORE")), Depends(verify_csrf)]
-
-
-def bindings():
-    """Only accept explicit one-to-one business mappings. Keep pilot traffic separate."""
-    secret = os.getenv("WA_INBOX_APP_SECRET", "")
-    token = os.getenv("WA_INBOX_VERIFY_TOKEN", "")
-    if (os.getenv("WA_INBOX_ENABLED") != "true" or min(len(secret.strip()), len(token.strip())) < 24
-            or secret == token):
-        return {}
-    result, numbers = {}, set()
-    try:
-        rows = json.loads(os.environ["WA_INBOX_BINDINGS"])
-        if not isinstance(rows, list):
-            return {}
-        if os.getenv("WA_PILOT_ENABLED") == "true":
-            test = json.loads(os.environ["WA_PILOT_BINDINGS"])
-            if not isinstance(test, list):
-                return {}
-            numbers.update(row["phone_id"] for row in test)
-        for row in rows:
-            tid, phone, account = row["tenant_id"], row["phone_id"], row["waba_id"]
-            if (set(row) != {"tenant_id", "phone_id", "waba_id"} or
-                    type(tid) is not int or not 0 < tid <= 2147483647 or tid in result or
-                    not all(re.fullmatch(r"[0-9]{5,24}", n) for n in (phone, account)) or phone in numbers):
-                return {}
-            numbers.add(phone)
-            result[tid] = (account, phone)
-    except (KeyError, ValueError, TypeError, RecursionError):
-        return {}
-    return result
-
-
-def scope_key(pair):
-    return hashlib.sha256(":".join(pair).encode()).hexdigest()
 
 
 @router.get("/webhook")
@@ -71,7 +36,7 @@ async def authenticated_event(request: Request):
 
 
 def parse_text(msg):
-    if msg.get("type") != "text" or not wa_webhook.valid_id(msg.get("id")):
+    if "group_id" in msg or msg.get("type") != "text" or not wa_webhook.valid_id(msg.get("id")):
         return None
     payload = msg.get("text")
     body = payload.get("body") if isinstance(payload, dict) else None
@@ -103,7 +68,7 @@ def webhook(data: dict = Depends(authenticated_event), db: Session = Depends(get
         for change in wa_webhook.objects(entry, "changes"):
             value = change.get("value")
             if (change.get("field") != "messages" or not isinstance(value, dict)
-                    or value.get("messaging_product") != "whatsapp"):
+                    or "group_id" in value or value.get("messaging_product") != "whatsapp"):
                 continue
             meta = value.get("metadata")
             if not isinstance(meta, dict):
@@ -119,8 +84,13 @@ def webhook(data: dict = Depends(authenticated_event), db: Session = Depends(get
             for msg in wa_webhook.objects(value, "messages"):
                 fields = parse_text(msg)
                 if fields:
-                    db.execute(insert(Event).values(tenant_id=tid, binding=scope_key(pair), **fields)
-                               .on_conflict_do_nothing(index_elements=["binding", "provider_id"]))
+                    saved = db.scalar(insert(Event).values(tenant_id=tid, binding=scope_key(pair), **fields)
+                                      .on_conflict_do_nothing(index_elements=["binding", "provider_id"])
+                                      .returning(Event.id))
+                    if saved is not None:
+                        wa_replies.receive_stop(db, tid, scope_key(pair), fields)
+            for status in wa_webhook.objects(value, "statuses"):
+                wa_replies.receipt(db, tid, scope_key(pair), status)
     db.commit()
     return {"ok": True}
 
@@ -210,3 +180,36 @@ def link(event_id: int, data: Link, user: UserModel = Depends(owner), db: Sessio
         db.rollback()
         raise HTTPException(409, "Refresh conversation")
     return {"id": thread_id}
+
+
+operator = require_roles("OWNER_ADMIN", "CREDIT_ADVISOR", "SALES_AGENT", "OPERATIONS_OFFICER")
+
+
+class Confirm(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    reply_to: int = Field(gt=0, le=2147483647, strict=True)
+    last_id: int = Field(gt=0, le=2147483647, strict=True)
+    confirm: StrictBool
+
+
+class ReplyText(Confirm):
+    body: str = Field(min_length=1, max_length=3000)
+
+    @field_validator("body")
+    @classmethod
+    def valid_text(cls, value):
+        if "\x00" in value:
+            raise ValueError("Invalid text")
+        return value
+
+
+@router.post("/threads/{thread_id}/reply", dependencies=review)
+def reply(thread_id: int, data: ReplyText, response: Response, user: UserModel = Depends(operator),
+          db: Session = Depends(get_db)):
+    response.headers["Cache-Control"] = "no-store"
+    return wa_replies.send(db, user, thread_id, data)
+
+
+@router.post("/threads/{thread_id}/stop", dependencies=review)
+def stop(thread_id: int, data: Confirm, user: UserModel = Depends(operator), db: Session = Depends(get_db)):
+    return wa_replies.stop(db, user, thread_id, data)
