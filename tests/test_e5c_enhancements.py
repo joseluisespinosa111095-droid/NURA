@@ -174,13 +174,14 @@ def test_02_google_genai_service_and_zero_deprecated_imports():
                 assert "google.generativeai" not in mod, f"Deprecated import in {path}"
 
     # 3. Runtime check of AIService with mocked google.genai.Client
+    import pytest
     from services.external import AIService, clear_gemini_client_cache
     from services.external import gemini as gemini_mod
 
     clear_gemini_client_cache()
     with patch.dict(os.environ, {"GEMINI_API_KEY": ""}, clear=False):
-        res_missing = AIService.generate_reply("Hello", [], "OWNER_ADMIN")
-        assert "not configured" in res_missing
+        with pytest.raises(gemini_mod.AssistantUnavailable, match="not configured"):
+            AIService.generate_reply("Hello", [], "OWNER_ADMIN")
 
     mock_client = MagicMock()
     mock_resp = MagicMock()
@@ -207,7 +208,10 @@ def test_02_google_genai_service_and_zero_deprecated_imports():
         assert ctor_kwargs["http_options"].api_version == "v1beta"
         mock_client.models.generate_content.assert_called_once()
         call_kwargs = mock_client.models.generate_content.call_args.kwargs
-        assert call_kwargs["model"] == "gemini-2.5-flash"
+        assert call_kwargs["model"] == "gemini-3.8-flash"
+        options = call_kwargs["config"].http_options
+        assert 0 < options.timeout <= 12000
+        assert options.retry_options.attempts == 1
         assert len(call_kwargs["contents"]) == 2
         assert "OWNER_ADMIN" in call_kwargs["config"].system_instruction
 

@@ -1,15 +1,16 @@
 """Owner-only, read-only answers. No chat history, provider calls or model-generated queries."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import BigInteger, cast, func
+from sqlalchemy import BigInteger, case, cast, func
 
-from models import CommerceQuoteModel as Quote
+from models import CommerceQuoteModel as Quote, CustomerModel
 from services.intelligence import accepted_candidates
 from services.sales import period_totals
 
-Intent = Literal["sales_mtd", "receipts_mtd", "accepted_unconverted"]
+MoneyIntent = Literal["sales_mtd", "receipts_mtd", "accepted_unconverted"]
+Intent = MoneyIntent | Literal["recent_customers"]
 
 
 class BusinessQuestion(BaseModel):
@@ -18,9 +19,24 @@ class BusinessQuestion(BaseModel):
     locale: Literal["es", "en"] = "es"
 
 
+class RecentCustomersAnswer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    intent: Literal["recent_customers"]
+    source: Literal["customers"] = "customers"
+    scope: Literal["seven_local_days"] = "seven_local_days"
+    start_utc: datetime
+    as_of_utc: datetime
+    timezone: str
+    count: int = Field(ge=0)
+    active_count: int = Field(ge=0)
+    answer: str
+    action: Literal["customers"] = "customers"
+    engine: Literal["local"] = "local"
+
+
 class BusinessAnswer(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    intent: Intent
+    intent: MoneyIntent
     source: Literal["commerce_sales", "commerce_payments", "accepted_quotes"]
     scope: Literal["month_to_date", "current"]
     start_utc: datetime | None
@@ -49,6 +65,18 @@ def business_answer(db, tenant, question, now):
     es = question.locale == "es"
     common = dict(intent=intent, as_of_utc=now.astimezone(timezone.utc),
                   timezone=getattr(now.tzinfo, "key", "UTC" if not now.utcoffset() else "Etc/GMT+7"))
+    if intent == "recent_customers":
+        start = (now - timedelta(days=6)).replace(hour=0, minute=0, second=0, microsecond=0)
+        start = start.astimezone(timezone.utc)
+        count, active = db.query(
+            func.count(CustomerModel.id),
+            func.count(case((CustomerModel.status == "ACTIVE", 1))),
+        ).filter(CustomerModel.tenant_id == tenant, CustomerModel.created_at >= start,
+                 CustomerModel.created_at <= common["as_of_utc"]).one()
+        answer = (f"Clientes registrados en los últimos 7 días, incluido hoy: {count}. Activos: {active}."
+                  if es else f"Customers added in the last 7 days, including today: {count}. Active: {active}.")
+        return RecentCustomersAnswer(**common, start_utc=start, count=count,
+                                     active_count=active, answer=answer)
     if intent == "accepted_unconverted":
         # Quotes store decimal pesos. Window totals include every eligible quote,
         # even though only the first five folios are returned to the owner.

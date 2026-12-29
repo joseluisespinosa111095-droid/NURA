@@ -1,6 +1,6 @@
 # My business · owner pilot
 
-The assistant tab has a separate read-only section called **Mi negocio** or **My business**. The regular chat keeps its existing access policy and never receives the results of these queries. The new section uses three predefined questions, without a generative model or automatic business actions.
+The assistant tab has a separate read-only section called **Mi negocio** or **My business**. The regular chat keeps its existing access policy and never receives the results of these queries. The new section uses four predefined questions, without a generative model or automatic business actions.
 
 ## Activation
 
@@ -21,10 +21,17 @@ The current session must identify an active commercial account with the OWNER_AD
 | sales_mtd | Sales since local month start, including direct sales. Round the average to the nearest cent, half up. For zero sales the average is null. | Monthly sales |
 | receipts_mtd | Commercial receipts since local month start, including deposits. The subset paid toward earlier sales is included in the total. | Monthly receipts |
 | accepted_unconverted | Current accepted quotes with eligible contacts and no linked sale, regardless of creation month. Return at most five folios while counting all eligible rows. | My Day filtered to accepted quotes |
+| recent_customers | Count registrations from midnight six local dates ago through now, including today. Also count how many of those customers are active. | Customer directory |
+
+Exact shortcut text in the assistant tab opens the corresponding local answer for eligible owners. The recent customer summary returns counts only. It does not list individual people or send the question to the general chat.
 
 All amounts are integer MXN cents. Monthly ranges include the cutoff instant. Quote values are potential business. The outstanding balance requires allocation by sale and cannot be inferred by subtracting monthly receipts from monthly sales. Opening a detail fetches fresh records, which may have changed since the answer.
 
 Results stay outside the conversation tables, client storage and the external provider. An audit entry records the actor, tenant, catalog intent and outcome. A read failure returns 503. The UI clears results on navigation, sign-out and backgrounding. A new session, question or language invalidates earlier responses.
+
+## General chat
+
+The general assistant receives a maximum of ten prior messages. Its provider is separate from owner insights. The default Gemini model is the previously configured fallback, gemini-3.8-flash. An explicit GEMINI_MODEL still takes precedence. The client limits attempts to one per model and shares a 12-second request budget across model-not-found fallbacks. The browser abandons a pending request after 18 seconds. It renders the POST reply directly. It does not auto-resend a message after a lost connection because the server may already have saved the turn.
 
 ## Verification
 

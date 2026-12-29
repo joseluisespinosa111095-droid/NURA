@@ -268,6 +268,7 @@
                 const res = await fetch('/api/auth/me');
                 if (res.ok) {
                     const data = await res.json();
+                    window.resetAssistantChat?.();
                     window.BusinessInsights?.configure(data, sessionCsrf);
                     currentUser = data;
                     const accountLang = (data.preferred_language === 'es') ? 'es' : 'en';
@@ -339,6 +340,7 @@
         }
 
         function mostrarAuthView() {
+            window.resetAssistantChat?.();
             window.BusinessInsights?.configure(null);
             Inbox.configure(null);
             Directory.configure(null);
@@ -383,6 +385,7 @@
         }
 
         async function cerrarSesion() {
+            window.resetAssistantChat?.();
             window.BusinessInsights?.reset();
             try {
                 await fetch('/api/auth/logout', {
