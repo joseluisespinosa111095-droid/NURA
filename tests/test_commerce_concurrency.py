@@ -271,5 +271,6 @@ def test_postgres_owner_insights_share_commercial_metrics(register):
         assert sold.amount_cents == sold.ticket_cents == summary["sold_month"] == 600000
         assert paid.amount_cents == summary["received_month"] == 150000
         assert paid.prior_sales_cents == 0 and paid.count == 1
+        assert metric("total_customers").count == 1
         pending = metric("accepted_unconverted")
         assert pending.amount_cents == 9509 and pending.references == ["COT-PG"]

@@ -17,15 +17,16 @@ from services.audit import record_audit_event
 from services.external import AIService
 from services.external.gemini import AssistantUnavailable
 from services.business_insights import (
-    BusinessAnswer, BusinessQuestion, RecentCustomersAnswer, business_answer,
+    BusinessAnswer, BusinessQuestion, DirectoryCountAnswer, RecentCustomersAnswer, business_answer,
 )
+from services.assistant_questions import help_text, local_question
 from services.modules import business_insights_enabled, get_enabled_module_codes
 
 router = APIRouter()
 require_core_module = require_module("CORE")
 
 
-@router.post("/api/intelligence/ask", response_model=BusinessAnswer | RecentCustomersAnswer,
+@router.post("/api/intelligence/ask", response_model=BusinessAnswer | RecentCustomersAnswer | DirectoryCountAnswer,
              dependencies=[Depends(verify_csrf), Depends(require_core_module), Depends(require_module("COMMERCE"))])
 def ask_business(
     question: BusinessQuestion, request: Request, response: Response,
@@ -34,6 +35,11 @@ def ask_business(
 ):
     if request.query_params:
         raise HTTPException(422, "Unexpected query parameters")
+    return _read_business(question, request, response, user, db)
+
+
+def _read_business(question, request, response, user, db):
+    """Both entry points recheck the owner, modules and tenant before any query."""
     headers = {"Cache-Control": "private, no-store"}
 
     def audit(outcome):
@@ -130,6 +136,7 @@ def eliminar_conversacion(conv_id: int, current_user: UserModel = Depends(requir
 def chat_ejecutivo(
     req: ChatRequest,
     request: Request,
+    response: Response,
     current_user: UserModel = Depends(require_commercial_tenant),
     db: Session = Depends(get_db)
 ):
@@ -147,6 +154,27 @@ def chat_ejecutivo(
                 id=conv_id, tenant_id=user_tenant_id, user_id=user_id)
             if not owned.first():
                 raise HTTPException(status_code=403, detail="Unauthorized conversation")
+        # Never pass a directory request or its answer to the external model,
+        # even if the pilot is unavailable or the database read fails.
+        local = local_question(req.mensaje)
+        if local:
+            intent, locale = local
+            response.headers["Cache-Control"] = "private, no-store"
+            if intent == "help":
+                modules = request_module_codes(request, current_user, db)
+                reply = help_text(locale, business_insights_enabled(current_user, modules), modules)
+            elif intent == "clarify":
+                reply = ("¿Quieres el total de Clientes o los registros de los últimos 7 días? "
+                         "Todavía no puedo aplicar ese filtro." if locale == "es" else
+                         "I can show the directory total or registrations from the last 7 days. "
+                         "That filter is not available yet.")
+            else:
+                question = BusinessQuestion(intent=intent, locale=locale)
+                reply = _read_business(question, request, response, current_user, db).answer
+            return {"conversation_id": conv_id, "respuesta": reply, "transient": True,
+                    "source": "directory" if intent == "total_customers" else intent}
+
+        if conv_id is not None:
             rows = (db.query(ChatMessageModel.role, ChatMessageModel.content)
                     .filter_by(tenant_id=user_tenant_id, conversation_id=conv_id)
                     .order_by(ChatMessageModel.created_at.desc(), ChatMessageModel.id.desc())

@@ -9,10 +9,11 @@ from google.genai import types
 from core.config import logger
 from models import ChatMessageModel
 
-DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_GEMINI_API_VERSION = "v1beta"
-# Retain a known working fallback when an operator overrides the primary.
-DEFAULT_GEMINI_FALLBACK_MODELS = (DEFAULT_GEMINI_MODEL,)
+# Prefer the low-latency model and keep an independent Flash model for outages.
+DEFAULT_GEMINI_FALLBACK_MODELS = ("gemini-3.8-flash", DEFAULT_GEMINI_MODEL)
+FIRST_ATTEMPT_MS = 7000
 CHAT_BUDGET_MS = 12000
 _CLIENT_CACHE: dict[tuple[str, str], genai.Client] = {}
 
@@ -228,17 +229,22 @@ class AIService:
             )
         )
 
-        # One shared budget, including model fallback. Do not stack SDK retries
-        # or automatically re-submit a slow, potentially billable generation.
-        for idx, model_name in enumerate(model_candidates):
+        # Reserve time for one alternate model. Never stack SDK retries on top
+        # or replay an empty, policy-blocked, unauthorized or rate-limited answer.
+        candidates = model_candidates[:2]
+        for idx, model_name in enumerate(candidates):
             remaining_ms = int((deadline - monotonic()) * 1000)
             if remaining_ms < 250:
                 break
+            has_backup = idx + 1 < len(candidates)
+            timeout_ms = min(remaining_ms, FIRST_ATTEMPT_MS) if has_backup else remaining_ms
             try:
                 config = types.GenerateContentConfig(
                     system_instruction=system_rules,
+                    thinking_config=(types.ThinkingConfig(thinking_level="LOW")
+                                     if model_name == "gemini-3.8-flash" else None),
                     http_options=types.HttpOptions(
-                        timeout=remaining_ms,
+                        timeout=timeout_ms,
                         retry_options=types.HttpRetryOptions(attempts=1),
                     ),
                 )
@@ -250,7 +256,10 @@ class AIService:
                 missing = _is_model_not_found_error(exc)
                 logger.warning("Assistant generation failed (model=%s type=%s code=%s)",
                                model_name, type(exc).__name__, getattr(exc, "code", None))
-                if missing and idx + 1 < len(model_candidates):
+                unavailable = (getattr(exc, "code", None) in (503, 504)
+                               or isinstance(exc, TimeoutError)
+                               or type(exc).__name__ in {"ReadTimeout", "ConnectTimeout"})
+                if has_backup and (missing or unavailable):
                     continue
                 raise AssistantUnavailable("provider") from None
             if monotonic() >= deadline:

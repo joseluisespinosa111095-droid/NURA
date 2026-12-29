@@ -516,14 +516,14 @@
             }
             return isEs
                 ? [
-                    'Resume mis prospectos abiertos en el pipeline',
-                    '¿Qué llamadas o seguimientos vencen hoy?',
+                    currentUser?.business_insights ? '¿Cuántos clientes tenemos?' : 'Resume mis prospectos abiertos en el pipeline',
+                    '¿En qué me puedes ayudar?',
                     currentUser?.business_insights ? 'Dame un resumen de clientes recientes' :
                         '¿Cómo hago seguimiento a clientes recientes?'
                 ]
                 : [
-                    'Summarize my open leads in the pipeline',
-                    'Which calls or follow-ups are due today?',
+                    currentUser?.business_insights ? 'How many customers do we have?' : 'Summarize my open leads in the pipeline',
+                    'What can you help me with?',
                     currentUser?.business_insights ? 'Give me a summary of recent customers' :
                         'How should I follow up with recent customers?'
                 ];
@@ -606,6 +606,7 @@
             input.value = '';
             input.style.height = '';
             if (window.BusinessInsights?.selectPrompt(texto)) return;
+            const canShowPrivate = window.BusinessInsights?.beginChat();
 
             const sendBtn = document.getElementById('send-chat-btn');
             const container = document.getElementById('chat-messages');
@@ -629,15 +630,25 @@
             container.append(question, bubble);
             container.scrollTop = container.scrollHeight;
             const timer = setTimeout(() => controller.abort(), 18000);
-            let confirmedFailure = false;
+            let confirmedFailure = false, directoryUnavailable = false;
             try {
                 const res = await fetch('/chat-ejecutivo', {
-                    method:'POST', credentials:'same-origin', signal:controller.signal,
+                    method:'POST', credentials:'same-origin', cache:'no-store', signal:controller.signal,
                     headers:{'Content-Type':'application/json', 'X-CSRF-Token':token},
                     body:JSON.stringify({mensaje:texto, conversation_id:conv})
                 });
                 if (!current()) return;
                 if (res.status === 401) return mostrarAuthView();
+                if (res.status === 403 || res.status === 503) {
+                    const detail = (await res.json().catch(() => null))?.detail;
+                    if (!current()) return;
+                    if (res.status === 403 && detail === 'Business insights disabled') {
+                        bubble.textContent = spanish ? 'La consulta del directorio no está habilitada para esta cuenta.'
+                            : 'Directory counts are unavailable for this account.';
+                        return;
+                    }
+                    directoryUnavailable = detail === 'Business data unavailable';
+                }
                 if (res.status === 403 || res.status === 404) {
                     bubble.textContent = spanish ? 'No tienes acceso a esta conversación. Actualiza la página.'
                         : 'This conversation is unavailable. Refresh the page.';
@@ -647,8 +658,24 @@
                 if (!res.ok) throw new Error();
                 const data = await res.json();
                 if (!current()) return;
-                if (!Number.isSafeInteger(data.conversation_id) || (conv && conv !== data.conversation_id) ||
-                    typeof data.respuesta !== 'string' || !data.respuesta.trim()) throw new Error();
+                if (typeof data.respuesta !== 'string' || !data.respuesta.trim()) throw new Error();
+                if (data.transient === true) {
+                    const needsOwner = !['help','clarify'].includes(data.source);
+                    if (conv !== data.conversation_id || !canShowPrivate?.(needsOwner)) {
+                        question.remove();
+                        bubble.remove();
+                        return;
+                    }
+                    question.dataset.privateInsight = bubble.dataset.privateInsight = 'true';
+                    bubble.textContent = data.respuesta;
+                    const note = document.createElement('small');
+                    note.className = 'block mt-1 text-xs';
+                    const source = needsOwner ? (spanish ? 'Clientes' : 'Customers') : 'NURA';
+                    note.textContent = source + (spanish ? ' · No se guarda en el historial' : ' · Not saved to history');
+                    bubble.append(note);
+                    return;
+                }
+                if (!Number.isSafeInteger(data.conversation_id) || (conv && conv !== data.conversation_id)) throw new Error();
                 // Render the POST result immediately. A history refresh must never gate delivery.
                 bubble.textContent = data.respuesta;
                 currentConversationId = data.conversation_id;
@@ -657,8 +684,14 @@
                 if (!current()) return;
                 if (confirmedFailure) {
                     question.remove();
-                    bubble.textContent = spanish ? 'No se pudo responder. Puedes volver a enviar tu pregunta.'
-                        : 'Could not answer. You can send your question again.';
+                    if (bubble.previousElementSibling?.dataset.assistantFailure) bubble.previousElementSibling.remove();
+                    bubble.dataset.assistantFailure = 'true';
+                    bubble.textContent = spanish ?
+                        'El chat no pudo responder. Puedes volver a enviar tu pregunta o escribir «Ayuda» para ver las opciones disponibles.' :
+                        'The chat could not answer. Try again or type “Help” to see available options.';
+                    if (directoryUnavailable) bubble.textContent = spanish ?
+                        'No pude consultar el directorio. Vuelve a intentarlo.' :
+                        'Could not check the directory. Please try again.';
                 } else {
                     // A lost connection can occur after the server has already saved the turn.
                     bubble.textContent = spanish ? 'No pude confirmar la respuesta. Revisa el historial antes de reenviar.'
