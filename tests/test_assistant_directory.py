@@ -25,6 +25,7 @@ def test_informal_questions_and_filters():
         assert local_question(text) == ("total_customers", "es")
     assert local_question("Hi! How many clients do we have?") == ("total_customers", "en")
     assert local_question(HELP) == ("help", "es")
+    assert local_question("Hola Nura") == ("help", "es")
     assert local_question("What else can you help me with?") == ("help", "en")
     assert local_question("¿Cuántos clientes se registraron en los últimos 7 días?") == ("recent_customers", "es")
     for text in ("¿Cuántos clientes tenemos en Tijuana?", "Cuántos clientes compraron ayer?",
@@ -152,10 +153,10 @@ def test_mobile_private_inline_answers_disappear_and_late_results_are_ignored():
             !chat.textContent.includes('2 clientes');
         let finish;
         respond=()=>new Promise(resolve=>{finish=resolve});
-        const pending=send('Cuantos clientes tengo?');
+        const lateCount=send('Cuantos clientes tengo?');
         BusinessInsights.reset();
         finish(answer('Private count'));
-        await pending;
+        await lateCount;
         const cleared=!chat.textContent.includes('Private count') && !chat.textContent.includes('ayudarte')
             && !by('#send-chat-btn').disabled;
         return {shown,help,cleared};
