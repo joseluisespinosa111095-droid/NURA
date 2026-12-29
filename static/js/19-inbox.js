@@ -205,7 +205,8 @@ const Inbox = (() => {
         }catch(e){if(i===paneToken) error(e);}
     }
     function bubble(m){
-        const label=m.delivery?'WhatsApp · '+InboxReplies.label(m.delivery,t):
+        const prefix=m.template?t('WhatsApp · Recordatorio · ','WhatsApp · Reminder · '):'WhatsApp · ';
+        const label=m.delivery?prefix+InboxReplies.label(m.delivery,t):
             m.source==='whatsapp_cloud'?t('WhatsApp · Vinculó','WhatsApp · Linked by'):directions()[m.direction];
         return `<article class="${m.direction}"><small>${label} · ${esc(m.author)} · ${date(m.created)}</small><p>${esc(m.body)}</p></article>`;
     }

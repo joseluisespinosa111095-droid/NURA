@@ -195,7 +195,7 @@ def detail(key: int, response: Response, before: int | None = Query(None, gt=0),
         raise HTTPException(404, "Not found")
     r, *info = row
     response.headers["Cache-Control"] = "no-store"
-    q = db.query(Message, User.full_name, Event.id, Reply.state).select_from(Message).outerjoin(
+    q = db.query(Message, User.full_name, Event.id, Reply.state, Reply.template_name).select_from(Message).outerjoin(
         Reply, and_(Reply.tenant_id == user.tenant_id, Reply.outgoing_key == Message.request_key)
     ).outerjoin(
         Event, and_(Event.tenant_id == user.tenant_id, Event.message_key == Message.request_key)
@@ -210,8 +210,8 @@ def detail(key: int, response: Response, before: int | None = Query(None, gt=0),
                 whatsapp=wa_replies.options(db, user, r) if before is None else None,
                 messages=[dict(id=m.id, body=m.body, direction=m.direction, author=a, created=stamp(m.created),
                                source="whatsapp_cloud" if event_id or delivery else "manual",
-                               delivery=wa_replies.display_state(delivery, m.created))
-                          for m,a,event_id,delivery in reversed(rows[:50])])
+                               template=template, delivery=wa_replies.display_state(delivery, m.created))
+                          for m,a,event_id,delivery,template in reversed(rows[:50])])
 
 
 @router.post("/messages")

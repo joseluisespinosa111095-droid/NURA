@@ -1,7 +1,7 @@
-"""INBOX-04 and 05. Review inbound texts and confirm individual replies."""
+"""Review inbound texts and confirm replies or appointment reminders."""
 import os
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Literal
 from uuid import uuid4
 
@@ -16,7 +16,7 @@ from dependencies.auth import require_module, require_roles, verify_csrf
 from dependencies.db import get_db
 from models import (CustomerModel, LeadModel, TenantModel, UserModel, InboxThread,
                     InboxMessage, WhatsAppInboxEvent as Event)
-from services import wa_webhook, wa_replies
+from services import wa_webhook, wa_replies, wa_appointments
 from services.wa_webhook import bindings, scope_key
 from services.audit import record_audit_event
 from services.modules import is_module_enabled
@@ -213,3 +213,46 @@ def reply(thread_id: int, data: ReplyText, response: Response, user: UserModel =
 @router.post("/threads/{thread_id}/stop", dependencies=review)
 def stop(thread_id: int, data: Confirm, user: UserModel = Depends(operator), db: Session = Depends(get_db)):
     return wa_replies.stop(db, user, thread_id, data)
+
+
+class AppointmentConsent(Confirm):
+    scope: Literal["appointment_reminders"]
+    source: Literal["form", "signed", "whatsapp"]
+    reference: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_-]{3,63}$")
+    granted_on: date
+
+    @field_validator("granted_on", mode="before")
+    @classmethod
+    def calendar_date(cls, value):
+        if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+            raise ValueError("Use an ISO date")
+        return value
+
+
+class AppointmentReminder(Confirm):
+    appointment_id: int = Field(gt=0, le=2147483647, strict=True)
+    scheduled_at: str = Field(min_length=16, max_length=40)
+    template_id: str = Field(pattern=r"^[0-9]{1,32}$")
+    revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+@router.get("/threads/{thread_id}/reminders", dependencies=review)
+def reminders(thread_id: int, response: Response, reply_to: int = Query(gt=0, le=2147483647),
+              last_id: int = Query(gt=0, le=2147483647), user: UserModel = Depends(owner),
+              db: Session = Depends(get_db)):
+    response.headers["Cache-Control"] = "no-store"
+    return wa_appointments.preview(db, user, thread_id, reply_to, last_id)
+
+
+@router.post("/threads/{thread_id}/reminders/consent", dependencies=review)
+def grant(thread_id: int, data: AppointmentConsent, response: Response, user: UserModel = Depends(owner),
+          db: Session = Depends(get_db)):
+    response.headers["Cache-Control"] = "no-store"
+    return wa_appointments.record(db, user, thread_id, data)
+
+
+@router.post("/threads/{thread_id}/reminders", dependencies=review)
+def remind(thread_id: int, data: AppointmentReminder, response: Response, user: UserModel = Depends(owner),
+           db: Session = Depends(get_db)):
+    response.headers["Cache-Control"] = "no-store"
+    return wa_appointments.send(db, user, thread_id, data)

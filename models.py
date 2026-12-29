@@ -410,6 +410,7 @@ class InteractionModel(Base):
         Index("ix_calendar_pending", "tenant_id", "next_follow_up_at"),
         Index("ix_interaction_calendar_ref", "tenant_id", "calendar_ref"),
         Index("ix_interactions_appointment", "tenant_id", "appointment_at"),
+        Index("ux_interactions_tenant_id", "tenant_id", "id", unique=True),
         CheckConstraint("lead_id IS NOT NULL OR customer_id IS NOT NULL", name="ck_interactions_target_present"),
         ForeignKeyConstraint(
             ["tenant_id", "lead_id"],
@@ -1885,6 +1886,27 @@ class WhatsAppInboxEvent(Base):
     )
 
 
+class WhatsAppAppointmentConsent(Base):
+    """Attestation for appointment reminders to a reviewed source, never an opt-out override."""
+    __tablename__ = "wa_appointment_consents"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, nullable=False)
+    incoming_key = Column(String(36), nullable=False)
+    actor_id = Column(Integer, nullable=False)
+    source = Column(String(16), nullable=False)
+    reference = Column(String(64), nullable=False)
+    granted_on = Column(Date, nullable=False)
+    recorded = Column(DateTime(timezone=True), nullable=False)
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_wac_id"),
+        UniqueConstraint("tenant_id", "incoming_key", name="uq_wac_event"),
+        ForeignKeyConstraint(["tenant_id", "incoming_key"],
+                             ["wa_inbox_events.tenant_id", "wa_inbox_events.message_key"]),
+        ForeignKeyConstraint(["tenant_id", "actor_id"], ["users.tenant_id", "users.id"]),
+        CheckConstraint("source in ('form','signed','whatsapp')", name="ck_wac_source"),
+    )
+
+
 class WhatsAppInboxReply(Base):
     __tablename__ = "wa_inbox_replies"
     id = Column(Integer, primary_key=True)
@@ -1892,12 +1914,27 @@ class WhatsAppInboxReply(Base):
     binding = Column(String(64), nullable=False)
     incoming_key = Column(String(36), nullable=False)
     outgoing_key = Column(String(36), nullable=False)
+    appointment_id = Column(Integer)
+    consent_id = Column(Integer)
+    template_id = Column(String(32))
+    template_name = Column(String(512))
+    template_language = Column(String(16))
     provider_id = Column(String(512))
     state = Column(String(16), nullable=False)
     __table_args__ = (
         ForeignKeyConstraint(["tenant_id", "incoming_key"], ["wa_inbox_events.tenant_id", "wa_inbox_events.message_key"]),
         ForeignKeyConstraint(["tenant_id", "outgoing_key"], ["inbox_messages.tenant_id", "inbox_messages.request_key"]),
-        UniqueConstraint("tenant_id", "incoming_key", name="uq_war_once"),
+        Index("uq_war_service", "tenant_id", "incoming_key", unique=True,
+              postgresql_where=text("appointment_id IS NULL"), sqlite_where=text("appointment_id IS NULL")),
+        UniqueConstraint("tenant_id", "appointment_id", name="uq_war_appointment"),
+        ForeignKeyConstraint(["tenant_id", "appointment_id"], ["interactions.tenant_id", "interactions.id"],
+                             name="fk_war_appointment"),
+        ForeignKeyConstraint(["tenant_id", "consent_id"], ["wa_appointment_consents.tenant_id", "wa_appointment_consents.id"],
+                             name="fk_war_consent"),
+        CheckConstraint("(appointment_id IS NULL AND consent_id IS NULL AND template_id IS NULL "
+                        "AND template_name IS NULL AND template_language IS NULL) OR "
+                        "(appointment_id IS NOT NULL AND consent_id IS NOT NULL AND template_id IS NOT NULL "
+                        "AND template_name IS NOT NULL AND template_language IS NOT NULL)", name="ck_war_purpose"),
         UniqueConstraint("tenant_id", "outgoing_key", name="uq_war_out"),
         UniqueConstraint("binding", "provider_id", name="uq_war_provider"),
         CheckConstraint("state in ('pending','unknown','accepted','sent','delivered','read','failed')",

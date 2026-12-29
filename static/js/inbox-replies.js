@@ -33,13 +33,17 @@ const InboxReplies = (() => {
             })[wa.reason] || (source?t('Hasta ','Until ')+date(wa.until):t('Revisa el mensaje original.','Check the original message.'));
             area.append(hint);
             if(!wa.reason && source)action(t('Responder por WhatsApp','Reply on WhatsApp'),()=>open(false),'reply',true);
-            if(wa.reason!=='blocked' && source)action(t('Registrar baja','Opt out'),()=>open(true),'stop');
+            if(wa.reminders && viewer.role==='OWNER_ADMIN' && !['blocked','not_allowed'].includes(wa.reason)){
+                action(t('Recordar cita','Remind about appointment'),
+                    ()=>InboxAppointments.open({r,$,t,esc,dialog,api,reload,valid,discard}),'reminder');
+            }
+            if(wa.reason!=='blocked')action(t('Registrar baja','Opt out'),()=>open(true),'stop');
         }
         action(t('Actualizar','Refresh'),reload,'sync');
 
         function open(stop){
             const identity=`<strong>${esc(r.person.name)}</strong> · ${esc(wa.hint)}`;
-            const quote=`<div class="ib-wa-source">${identity}<p dir="auto">${esc(source.body)}</p></div>`;
+            const quote=`<div class="ib-wa-source">${identity}<p dir="auto">${esc(source?.body)}</p></div>`;
             const snapshot={reply_to:wa.reply_to,last_id:r.messages.at(-1).id,confirm:true};
             const title=t('Responder por WhatsApp','Reply on WhatsApp');
             const active=()=>valid() && modal.open && !!$('#ib-wa-compose');
@@ -58,8 +62,8 @@ const InboxReplies = (() => {
                 };
             }
             function review(text){
-                const warning=t('Se bloquearán las respuestas de NURA a este remitente en el número conectado. No se enviará ningún mensaje.',
-                                'NURA replies to this sender on the connected number will be blocked. No message will be sent.');
+                const warning=t('Se bloquearán las respuestas y los recordatorios de NURA a este remitente en el número conectado. No se enviará ningún mensaje.',
+                                'NURA replies and reminders to this sender on the connected number will be blocked. No message will be sent.');
                 dialog(stop?t('Registrar baja','Opt out'):t('Confirmar envío','Confirm send'),
                     `<div id="ib-wa-compose">${identity}
                         ${stop?'<p>'+warning+'</p>':`<p dir="auto" class="ib-preview">${esc(text)}</p>

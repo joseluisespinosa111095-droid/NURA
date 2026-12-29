@@ -54,8 +54,13 @@ def configuration(user):
                 user.id not in actors or not isinstance(allowed, list) or
                 not all(valid_id(v) and v != "*" for v in allowed)):
             return None
+        templates = row.get("appointment_templates")
+        if (os.getenv("WA_INBOX_REMINDERS") != "true" or user.role != "OWNER_ADMIN"
+                or not isinstance(templates, list) or not 0 < len(templates) <= 20
+                or not all(isinstance(k, str) and re.fullmatch(r"[0-9]{1,32}", k) for k in templates)):
+            templates = []
         return dict(binding=scope_key(pair), phone_id=pair[1], token=token.strip(), version=version,
-                    allowed=set(allowed))
+                    allowed=set(allowed), waba_id=pair[0], appointment_templates=set(templates))
     except (ValueError, KeyError, TypeError, RecursionError):
         return None
 
@@ -110,12 +115,15 @@ def reason(db, thread, cfg, event, mid):
         return "closed"
     if not timedelta(0) <= now() - utc(event.created) < timedelta(hours=24):
         return "expired"
-    if db.query(Reply.id).filter_by(tenant_id=thread.tenant_id, incoming_key=event.message_key).first():
+    if db.query(Reply.id).filter_by(tenant_id=thread.tenant_id, incoming_key=event.message_key,
+                                    appointment_id=None).first():
         return "attempted"
     # Never use a later manual entry to open a service window. A newer unreviewed
     # message from this sender also suspends a reply, even on another contact.
+    reminders = db.query(Reply.outgoing_key).filter(
+        Reply.tenant_id == thread.tenant_id, Reply.appointment_id.isnot(None))
     if db.query(Message.id).filter_by(tenant_id=thread.tenant_id, thread_id=thread.id).filter(
-            Message.id > mid, Message.direction != "note").first():
+            Message.id > mid, Message.direction != "note", ~Message.request_key.in_(reminders)).first():
         return "changed"
     identities = []
     if event.sender_id:
@@ -143,24 +151,31 @@ def options(db, user, thread):
         return None
     event, mid = row
     return dict(reply_to=mid, until=utc(event.created) + timedelta(hours=24),
+                reminders=bool(cfg["appointment_templates"]),
                 hint="ID …" + event.sender_id[-6:] if event.sender_id else "•••• " + event.phone[-4:],
                 reason=reason(db, thread, cfg, event, mid))
 
 
 def checked(db, user, thread_id, data):
+    if not data.confirm:
+        raise HTTPException(403)
+    return snapshot(db, user, thread_id, data.reply_to, data.last_id, lock=True)
+
+
+def snapshot(db, user, thread_id, reply_to, last_id, *, lock=False):
     cfg = configuration(user)
-    if not cfg or not data.confirm:
+    if not cfg:
         raise HTTPException(403)
     if not 0 < thread_id <= 2147483647:
         raise HTTPException(404)
-    thread = db.query(Thread).filter_by(tenant_id=user.tenant_id, id=thread_id,
-                                        channel="whatsapp").with_for_update().first()
+    query = db.query(Thread).filter_by(tenant_id=user.tenant_id, id=thread_id, channel="whatsapp")
+    thread = (query.with_for_update() if lock else query).first()
     if not thread:
         raise HTTPException(404)
     row = target(db, thread, cfg)
     last = db.query(Message.id).filter_by(tenant_id=user.tenant_id, thread_id=thread_id
                                          ).order_by(Message.id.desc()).first()
-    if not row or row[1] != data.reply_to or not last or last.id != data.last_id:
+    if not row or row[1] != reply_to or not last or last.id != last_id:
         raise HTTPException(409, "Review the latest message")
     return cfg, thread, row[0]
 
@@ -195,21 +210,27 @@ def send(db, user, thread_id, data):
     cfg, thread, event = checked(db, user, thread_id, data)
     if reason(db, thread, cfg, event, data.reply_to):
         raise HTTPException(409, "Reply unavailable")
-    tenant, key = user.tenant_id, str(uuid4())
+    payload = dict(type="text", text={"body": data.body, "preview_url": False},
+                   context={"message_id": event.provider_id})
+    return reserve_and_submit(db, user, thread, event, cfg, data.body, payload)
+
+
+def reserve_and_submit(db, user, thread, event, cfg, body, content, **reminder):
+    tenant, thread_id, key = user.tenant_id, thread.id, str(uuid4())
     destination = {"recipient": event.sender_id} if event.sender_id else {"to": event.phone}
-    payload = dict(messaging_product="whatsapp", recipient_type="individual", type="text",
-                   text={"body": data.body, "preview_url": False}, context={"message_id": event.provider_id},
-                   biz_opaque_callback_data=key, **destination)
+    payload = dict(messaging_product="whatsapp", recipient_type="individual",
+                   biz_opaque_callback_data=key, **destination, **content)
     thread.updated = now()
     db.add(Message(tenant_id=tenant, thread_id=thread_id, author_id=user.id, direction="outgoing",
-                   request_key=key, created=thread.updated, body=data.body))
+                   request_key=key, created=thread.updated, body=body))
     try:
         db.flush()
         item = Reply(tenant_id=tenant, binding=event.binding, incoming_key=event.message_key,
-                     outgoing_key=key, state="pending")
+                     outgoing_key=key, state="pending", **reminder)
         db.add(item)
         db.flush()
-        record_audit_event(db, "WA_INBOX_REPLY", "wa_inbox_replies", "SUCCESS", actor=user,
+        action = "WA_INBOX_REMINDER" if reminder else "WA_INBOX_REPLY"
+        record_audit_event(db, action, "wa_inbox_replies", "SUCCESS", actor=user,
                            resource_id=str(item.id), details={"stage": "reserved"}, commit=False)
         # Durable single attempt. No open transaction during provider I/O.
         db.commit()
@@ -252,11 +273,15 @@ def receipt(db, tenant, binding, status):
         return
     item.provider_id, item.state = mid, state
     db.flush()
+    if item.appointment_id is not None:
+        return  # A proactive reminder never answers a pending question.
     # A late receipt must not resolve a subsequent inbound or undo a manual resolution.
     sent = db.query(Message).filter_by(tenant_id=tenant, request_key=item.outgoing_key).one()
     thread = db.query(Thread).filter_by(tenant_id=tenant, id=sent.thread_id).with_for_update().first()
     if thread.state != "resolved" and not db.query(Message.id).filter_by(
             tenant_id=tenant, thread_id=sent.thread_id).filter(
-                Message.id > sent.id, Message.direction != "note").first():
+                Message.id > sent.id, Message.direction != "note",
+                ~Message.request_key.in_(db.query(Reply.outgoing_key).filter(
+                    Reply.tenant_id == tenant, Reply.appointment_id.isnot(None)))).first():
         thread.state = "pending" if state == "failed" else "open"
         db.flush()

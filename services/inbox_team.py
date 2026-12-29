@@ -108,7 +108,7 @@ def timings(db, tenant, ids):
     """Group consecutive incoming messages by the first successful reply that follows them."""
     if not ids:
         return {}
-    answered = and_(Message.direction == "outgoing",
+    answered = and_(Message.direction == "outgoing", Reply.appointment_id.is_(None),
                     or_(Reply.id.is_(None), Reply.state.in_(("sent", "delivered", "read"))))
     next_reply = func.min(case((answered, Message.id))).over(
         partition_by=Message.thread_id, order_by=Message.id, rows=(0, None))

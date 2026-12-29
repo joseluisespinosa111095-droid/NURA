@@ -411,6 +411,50 @@ def test_wa_review_one_message_on_concurrent_delivery_and_link(register, monkeyp
         assert db.query(WhatsAppInboxReply).filter_by(tenant_id=tenant).count() == 1
         assert db.query(InboxMessage).filter_by(tenant_id=tenant, thread_id=a["id"]).count() == 2
 
+    # A proactive reminder has its own reservation, even after a regular reply.
+    from models import InteractionModel
+    from routers.wa_inbox import AppointmentConsent, AppointmentReminder
+    from services import wa_appointments
+    monkeypatch.setenv("WA_INBOX_REMINDERS", "true")
+    monkeypatch.setenv("WA_INBOX_SENDERS", json.dumps([
+        dict(tenant_id=tenant, waba_id="123456", phone_id="654321", operators=[actors[0]],
+             token="fixture-token", consenting_peers=["MX.TEST-12345"], appointment_templates=["45678"])]))
+    with sessions() as db:
+        user = db.get(UserModel, actors[0])
+        latest = db.query(InboxMessage).filter_by(tenant_id=tenant).order_by(InboxMessage.id.desc()).first()
+        snapshot = dict(reply_to=original, last_id=latest.id, confirm=True)
+        grant = AppointmentConsent(**snapshot, scope="appointment_reminders", granted_on="2026-01-01",
+                                   source="signed", reference="DEMO-44")
+        wa_appointments.record(db, user, a["id"], grant)
+        booking = InteractionModel(tenant_id=tenant, customer_id=data.contact_id, interaction_type="MEETING",
+                                   next_follow_up_type="MEETING", outcome="FOLLOW_UP_REQUIRED",
+                                   next_follow_up_at=datetime.now(timezone.utc) + timedelta(days=1),
+                                   content="Test", created_by_user_id=actors[0])
+        db.add(booking)
+        db.commit()
+        request = AppointmentReminder(**snapshot, template_id="45678", revision="a"*64,
+                                      appointment_id=booking.id, scheduled_at=wa_appointments.slot(booking)["scheduled_at"])
+
+    def catalog(cfg):
+        barrier.wait(timeout=5)
+        return {"45678": dict(id="45678", revision="a"*64, name="cita", language="es_MX",
+                              body="Cita el {{1}} a las {{2}}.")}
+
+    monkeypatch.setattr(wa_appointments, "catalog", catalog)
+
+    def remind(_):
+        with sessions() as db:
+            try:
+                return wa_appointments.send(db, db.get(UserModel, actors[0]), a["id"], request)["state"]
+            except HTTPException as exc:
+                return str(exc.status_code)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(remind, actors)) == ["409", "accepted"]
+    assert len(calls) == 2 and calls[-1]["type"] == "template"
+    with sessions() as db:
+        assert db.query(WhatsAppInboxReply).filter_by(tenant_id=tenant).count() == 2
+
 
 def test_shared_inbox_concurrent_assignment_and_reads(register):
     from fastapi import Response

@@ -122,12 +122,16 @@ Disabled by default. This separate receive-only endpoint accepts signed text mes
 
 CORE teams can claim and transfer conversations, filter by assignee and unread status, and see waiting and response times. The sidebar counter and in-app notices are personal. They only cover entries already in the shared history. See [permissions and timing rules](docs/INBOX_06.md).
 
+### INBOX-07 · Appointment reminders
+
+[Controlled template messages](docs/INBOX_07.md) require a separate owner action, documented permission for reminders and an approved utility template for the business. Only the scheduled date and time are substituted. Disabled by default. No bulk sends, scheduled jobs or marketing.
+
 ### Integration boundaries
 
 | Workflow | Behavior |
 |---|---|
 | Profile and Inbox drafts | Staff review and send externally. Opening WhatsApp or recording a manual confirmation does not verify delivery. |
-| WhatsApp Cloud API | Isolated test sender, reviewed Inbox queue and optional controlled replies, all disabled by default. A passing test suite does not establish live delivery. |
+| WhatsApp Cloud API | Isolated test sender, reviewed Inbox queue, controlled replies and appointment reminders, all disabled by default. A passing test suite does not establish live delivery. |
 | Resend | Optional password recovery only. See [email setup](#activating-password-recovery-by-email). |
 
 ### Visual catalog
@@ -162,7 +166,7 @@ Owners, sales agents and credit advisors can manage items. Operations officers h
 |---|---|
 | [main.py](main.py), [index.html](index.html) | Application assembly and router registration, SPA markup and authoritative script loading order |
 | [core](core), [dependencies](dependencies), [schemas](schemas) | Configuration, security, schema checks, session, permissions and request contracts |
-| [db_config.py](db_config.py), [models.py](models.py), [alembic/versions](alembic/versions) | Connection settings, ORM and migrations 001–039 |
+| [db_config.py](db_config.py), [models.py](models.py), [alembic/versions](alembic/versions) | Connection settings, ORM and migrations 001–040 |
 | [routers](routers) | HTTP endpoints. Calendar lives in leads, sales under /api/commerce |
 | [services](services), [services/external](services/external) | Domain rules, serializers, audit and provider adapters |
 | [static/css](static/css), [static/js](static/js) | app.css and real-estate.css, directory.css, inbox.css, integrations.css, scripts 00–20 including 09b |
@@ -179,16 +183,17 @@ Names below are file stems. A row groups related code for navigation. It does no
 | Direct credit | loans | financial_engine, serializers_lending | 01-financial-engine, 07-loans-payments, 09b-lending-extensions |
 | Brokerage | broker | broker | 10-broker |
 | Quotations and sales | commerce, sales | commerce, whatsapp_helper, sales, sales_pdf, cash_close | 13-commerce, 14-sales |
-| Inbox and test messaging | inbox, wa_pilot, wa_inbox | wa_webhook, wa_replies, inbox_team | 19-inbox, inbox-whatsapp, inbox-replies, inbox-team, 20-integrations |
+| Inbox and test messaging | inbox, wa_pilot, wa_inbox | wa_webhook, wa_replies, wa_appointments, inbox_team | 19-inbox, inbox-whatsapp, inbox-replies, inbox-appointments, inbox-team, 20-integrations |
 | Setup and reporting | activation | activation | 16-activation |
 | Private property pilot | real_estate | real_estate, estate_media, estate_opportunities, estate_referrals, estate_followups | 17-real-estate |
 
 ### Schema and documentation precedence
 
-The single expected head is **039**. Check [core/config.py](core/config.py), [core/schema_guard.py](core/schema_guard.py) and [the migration chain](alembic/versions) together. Back up the database and verify restoration before a downgrade.
+The single expected head is **040**. Check [core/config.py](core/config.py), [core/schema_guard.py](core/schema_guard.py) and [the migration chain](alembic/versions) together. Back up the database and verify restoration before a downgrade.
 
 | Revision | Change | Data removed on downgrade |
 |---|---|---|
+| [040](alembic/versions/040_wa_appointments.py) | Opt-in and reminders | Evidence, template references and one attempt per appointment |
 | [039](alembic/versions/039_inbox_team.py) | Shared Inbox | Assignments and personal read positions |
 | [038](alembic/versions/038_wa_replies.py) | Reviewed text replies and opt-outs | Reply status, reservation and withdrawal records |
 | [037](alembic/versions/037_wa_inbox.py) | Owner review queue and provider deduplication | Queue, sender metadata and origin links |
@@ -252,7 +257,7 @@ $env:MIGRATION_DATABASE_URL = $env:DATABASE_URL
 
 Render builds with `pip install -r requirements.txt` and starts with
 `alembic upgrade head && python -m scripts.check_private_db && uvicorn main:app --host 0.0.0.0 --port 10000`.
-Render applies pending migrations and runs the private database check before FastAPI validates the schema at startup. After deployment, verify the commit in Render and check `GET /api/health` for HTTP 200. The expected Alembic revision is `039`. Verify [release controls](docs/OPERATIONS.md) before merging.
+Render applies pending migrations and runs the private database check before FastAPI validates the schema at startup. After deployment, verify the commit in Render and check `GET /api/health` for HTTP 200. The expected Alembic revision is `040`. Verify [release controls](docs/OPERATIONS.md) before merging.
 Use the current schema and startup command above when consulting the older [operations guide](docs/OPERATIONS.md) before changing a schema, region or access rule.
 
 ## Tests
