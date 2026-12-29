@@ -310,3 +310,23 @@ def test_postgres_daily_brief_uses_the_register_and_my_day(register):
         assert report.receipts_today == report.receipts_month == 150000
         assert report.balance == 450000 and report.overdue == 0
         assert report.accepted == 0 and not report.actions
+
+
+def test_postgres_contact_plan_follows_only_unsold_quotes(register):
+    from models import CommerceQuoteModel, CommerceSale
+    from services.contact_guidance import ContactQuestion, contact_plan
+
+    sessions, tenant, actors, sale = register
+    with sessions() as db:
+        owner = db.get(UserModel, actors[0])
+        question = ContactQuestion(intent="contact_plan", locale="en")
+        def contacts():
+            return contact_plan(db, owner, ["CORE", "COMMERCE"], question).items
+        assert not contacts()
+        cid = db.get(CommerceSale, sale).customer_id
+        db.add(CommerceQuoteModel(tenant_id=tenant, customer_id=cid, quote_number="COT-PLAN",
+                                  status="closed_won", total_amount=125))
+        db.flush()
+        items = contacts()
+        assert len(items) == 1 and items[0].id == cid and "COT-PLAN" in items[0].evidence
+        assert "COT-PLAN" not in items[0].draft

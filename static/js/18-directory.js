@@ -39,6 +39,7 @@ const Directory = (() => {
         '<button type="button" class="'+cls+'" data-do="'+action+'">'+label+'</button>';
 
     function configure(user) {
+        window.NuraContacts?.clear();
         viewer = user && hasModule('CORE',user) ? user : null;
         version++;
         session++;
@@ -59,6 +60,7 @@ const Directory = (() => {
     }
 
     function navigate(tab) {
+        window.NuraContacts?.clear();
         releaseTools();
         version++;
         if (tab !== 'directory' || !viewer) return;
@@ -227,6 +229,7 @@ const Directory = (() => {
         }
         if (!section.classList.contains('active')) return;
         const ticket = ++version;
+        window.NuraContacts?.clear();
         resetRecordForms();
         currentSelectedCustomer = currentSelectedLead = null;
         root.innerHTML = button('list','‹ '+customers(),'d-back')+busy();
@@ -413,6 +416,8 @@ const Directory = (() => {
             actions.push(button('quote',tr('Cotizar','New quote')));
         if (Inbox.allowed()) actions.push(button('inbox','Inbox'));
         const canPay = available && !!p.quotes && hasModule('COMMERCE',viewer) && NuraSales.canCollect();
+        const coached = available && window.NuraContacts && window.BusinessInsights?.onProfile();
+        if (coached) actions.push(button('coach',tr('Cómo abordarlo','How to follow up'),'cp-trigger'));
         const suggestion=available?p.recommendation:null;
         const reason=suggestion && window.priorityReason?.(suggestion.reason);
         const primary=suggestion?.action;
@@ -447,10 +452,18 @@ const Directory = (() => {
         root.innerHTML = button('list','‹ '+customers(),'d-back')+
             '<div class="d-profile"><div class="d-head"><div class="d-name">'+identity(p)+'</div>'+badge(p)+'</div>'+
             '<div class="d-actions">'+actions.join('')+'</div>'+hint+
+            (coached ? '<div id="contact-guidance" hidden></div>' : '')+
             '<div class="d-tabs">'+tabs.map(([label],i)=>button('tab'+i,label)).join('')+'</div></div>'+
             '<label class="d-switch">'+tr('Sección','Section')+
             '<select>'+tabs.map(([label],i)=>'<option value="'+i+'">'+label+'</option>').join('')+'</select></label>'+
             '<div id="dir-panel"></div>';
+        if (coached) {
+            const trigger = root.querySelector('[data-do=coach]');
+            const contact = {kind:p.kind, id:p.id};
+            trigger.setAttribute('aria-controls','contact-guidance');
+            trigger.setAttribute('aria-expanded','false');
+            trigger.onclick = () => NuraContacts.toggle(trigger,byId('contact-guidance'),contact,()=>version===ticket);
+        }
         const controls = root.querySelectorAll('.d-tabs button');
         const picker = root.querySelector('.d-switch select');
         const find = key=>tabs.findIndex(t=>t[2]===key);

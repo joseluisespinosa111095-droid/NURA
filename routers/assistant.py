@@ -23,6 +23,7 @@ from services.business_insights import (
 from services.assistant_questions import help_text, local_question
 from services.commercial_metrics import Review
 from services.daily_brief import DailyBrief, daily_brief
+from services.contact_guidance import ContactPlan, ContactQuestion, contact_plan
 from services.commercial_advice import add_advice, still_authorized
 from services.modules import business_insights_enabled, get_enabled_module_codes
 
@@ -30,10 +31,13 @@ router = APIRouter()
 require_core_module = require_module("CORE")
 
 
-@router.post("/api/intelligence/ask", response_model=BusinessAnswer | RecentCustomersAnswer | DirectoryCountAnswer | Review | DailyBrief,
+BusinessResponse = BusinessAnswer | RecentCustomersAnswer | DirectoryCountAnswer | Review | DailyBrief | ContactPlan
+
+
+@router.post("/api/intelligence/ask", response_model=BusinessResponse,
              dependencies=[Depends(verify_csrf), Depends(require_core_module), Depends(require_module("COMMERCE"))])
 def ask_business(
-    question: BusinessQuestion, request: Request, response: Response,
+    question: BusinessQuestion | ContactQuestion, request: Request, response: Response,
     user: UserModel = Depends(require_roles("OWNER_ADMIN")),
     db: Session = Depends(get_db),
 ):
@@ -57,14 +61,16 @@ def _read_business(question, request, user, db):
         raise HTTPException(403, "Business insights disabled", headers=headers)
     try:
         tenant, uid = user.tenant_id, user.id
-        if question.intent == "daily_brief":
+        if isinstance(question, ContactQuestion):
+            result = contact_plan(db, user, modules, question)
+        elif question.intent == "daily_brief":
             result = daily_brief(db, user, modules, question.locale)
         else:
             now = datetime.now(get_crm_timezone())
             result = business_answer(db, tenant, question, now)
             if question.intent == "next_steps":
                 add_advice(db, tenant, now, result, question.locale == "es")
-        if question.intent in ("daily_brief", "next_steps") and not still_authorized(db, request, uid, tenant):
+        if question.intent in ("contact_plan", "daily_brief", "next_steps") and not still_authorized(db, request, uid, tenant):
             audit("DENIED")
             raise HTTPException(403, "Business insights disabled", headers=headers)
         if question.intent == "next_steps":
@@ -182,6 +188,12 @@ def chat_ejecutivo(
             if intent == "help":
                 modules = request_module_codes(request, current_user, db)
                 reply = help_text(locale, business_insights_enabled(current_user, modules), modules)
+            elif intent == "clarify_contact":
+                reply = ("Para consultar a una persona, abre su ficha en Clientes y elige «Cómo abordarlo». "
+                         "Para ver las prioridades, pregunta «¿A quién doy seguimiento hoy?»." if locale == "es" else
+                         "Open a profile in Customers and choose “How to follow up”. "
+                         "For priorities, ask “Who should I follow up with today?”")
+                intent = "clarify"
             elif intent == "clarify_metric":
                 reply = ("¿Quieres consultar ventas o cobros? Puedo comparar este mes con el mismo periodo "
                          "del anterior, o consultar hoy y el mes pasado completo." if locale == "es" else
@@ -194,10 +206,13 @@ def chat_ejecutivo(
                          "I can show the directory total or registrations from the last 7 days. "
                          "That filter is not available yet.")
             else:
-                question = BusinessQuestion(intent=intent, locale=locale)
+                model = ContactQuestion if intent == "contact_plan" else BusinessQuestion
+                question = model(intent=intent, locale=locale)
                 result = _read_business(question, request, current_user, db)
                 reply = result.answer
-                if isinstance(result, DailyBrief):
+                if isinstance(result, ContactPlan):
+                    metadata["review"] = result.model_dump(mode="json", exclude={"answer"})
+                elif isinstance(result, DailyBrief):
                     metadata["review"] = result.model_dump(mode="json", include={"source", "timezone", "as_of_utc"})
                 elif isinstance(result, Review):
                     metadata["review"] = result.model_dump(mode="json", exclude={"figures", "answer"})
