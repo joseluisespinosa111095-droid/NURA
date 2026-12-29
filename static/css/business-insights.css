@@ -58,3 +58,56 @@
     #insights-questions { grid-template-columns: minmax(0, 1fr); }
     #insights-answer button { width: 100%; text-align: center; }
 }
+
+#insights-questions button[data-intent="overview"] {
+    grid-column: 1/-1;
+    background: var(--nura-brand);
+    color: white;
+    border-color: transparent;
+    text-align: center;
+    font-weight: 650;
+}
+#insights-answer { scroll-margin-top: 100px; }
+.insight-summary {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: 8px;
+    margin: 10px 0;
+}
+.insight-summary > div {
+    border: 1px solid var(--nura-border);
+    background: var(--nura-surface-muted);
+    border-radius: 14px;
+    padding: clamp(8px, 2vw, 15px);
+    min-width: 0;
+}
+.insight-summary span {font-size: 12px; color: var(--nura-text-secondary);}
+#insights-answer .insight-summary strong {font-size: clamp(14px, 3.7vw, 20px); letter-spacing: -.025em;}
+.insight-nav {display:flex; gap:6px; flex-wrap:wrap; margin:14px 0 9px;}
+#insights-answer .insight-nav button {
+    width:auto;
+    flex: 1 1 auto;
+    margin:0;
+    text-align:center;
+    font-size:12px;
+    padding:8px 11px;
+}
+#insights-answer .insight-nav button:not([data-review="next_steps"]) {
+    background: var(--nura-surface-muted);
+    color: var(--nura-link);
+    border-color: var(--nura-border);
+}
+.insight-advice {
+    padding: 12px;
+    border-radius: 12px;
+    background: var(--nura-brand-soft);
+    margin: 8px 0;
+    overflow-wrap:anywhere;
+}
+.insight-advice small {display:block; margin-top:6px;}
+#chat-messages [data-private-insight] {overflow-wrap:anywhere; flex-shrink:0;}
+@media (min-width: 360px) and (max-width: 760px) {
+    #insights-questions {grid-template-columns: repeat(2, minmax(0,1fr));}
+    #insights-questions button {padding:9px; font-size:12px;}
+}
+@media (max-width: 345px) { .insight-summary {grid-template-columns: 1fr;} }

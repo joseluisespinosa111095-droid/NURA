@@ -407,6 +407,7 @@
 
         async function seleccionarConversacion(id) {
             if (chatBusy()) return;
+            window.BusinessInsights?.remember(null);
             currentConversationId = id;
             await cargarConversaciones();
         }
@@ -606,6 +607,7 @@
             input.value = '';
             input.style.height = '';
             if (window.BusinessInsights?.selectPrompt(texto)) return;
+            const topic = window.BusinessInsights?.topic();
             const canShowPrivate = window.BusinessInsights?.beginChat();
 
             const sendBtn = document.getElementById('send-chat-btn');
@@ -635,7 +637,7 @@
                 const res = await fetch('/chat-ejecutivo', {
                     method:'POST', credentials:'same-origin', cache:'no-store', signal:controller.signal,
                     headers:{'Content-Type':'application/json', 'X-CSRF-Token':token},
-                    body:JSON.stringify({mensaje:texto, conversation_id:conv})
+                    body:JSON.stringify({mensaje:texto, conversation_id:conv, topic})
                 });
                 if (!current()) return;
                 if (res.status === 401) return mostrarAuthView();
@@ -643,8 +645,8 @@
                     const detail = (await res.json().catch(() => null))?.detail;
                     if (!current()) return;
                     if (res.status === 403 && detail === 'Business insights disabled') {
-                        bubble.textContent = spanish ? 'La consulta del directorio no está habilitada para esta cuenta.'
-                            : 'Directory counts are unavailable for this account.';
+                        bubble.textContent = spanish ? 'Mi negocio no está habilitado para esta cuenta.'
+                            : 'My business is unavailable for this account.';
                         return;
                     }
                     directoryUnavailable = detail === 'Business data unavailable';
@@ -670,7 +672,12 @@
                     bubble.textContent = data.respuesta;
                     const note = document.createElement('small');
                     note.className = 'block mt-1 text-xs';
-                    const source = needsOwner ? (spanish ? 'Clientes' : 'Customers') : 'NURA';
+                    let source = needsOwner ? (spanish ? 'Clientes' : 'Customers') : 'NURA';
+                    if (data.review) {
+                        source = data.review.source + ' · ' + BusinessInsights.asOf(data.review);
+                        BusinessInsights.remember(data.topic);
+                        BusinessInsights.addAdvice(bubble,data.review);
+                    }
                     note.textContent = source + (spanish ? ' · No se guarda en el historial' : ' · Not saved to history');
                     bubble.append(note);
                     return;
@@ -690,8 +697,8 @@
                         'El chat no pudo responder. Puedes volver a enviar tu pregunta o escribir «Ayuda» para ver las opciones disponibles.' :
                         'The chat could not answer. Try again or type “Help” to see available options.';
                     if (directoryUnavailable) bubble.textContent = spanish ?
-                        'No pude consultar el directorio. Vuelve a intentarlo.' :
-                        'Could not check the directory. Please try again.';
+                        'No pude verificar los datos del negocio. Vuelve a intentarlo.' :
+                        'Could not verify business data. Please try again.';
                 } else {
                     // A lost connection can occur after the server has already saved the turn.
                     bubble.textContent = spanish ? 'No pude confirmar la respuesta. Revisa el historial antes de reenviar.'

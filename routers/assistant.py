@@ -21,13 +21,15 @@ from services.business_insights import (
     BusinessAnswer, BusinessQuestion, DirectoryCountAnswer, RecentCustomersAnswer, business_answer,
 )
 from services.assistant_questions import help_text, local_question
+from services.commercial_metrics import Review
+from services.commercial_advice import add_advice, still_authorized
 from services.modules import business_insights_enabled, get_enabled_module_codes
 
 router = APIRouter()
 require_core_module = require_module("CORE")
 
 
-@router.post("/api/intelligence/ask", response_model=BusinessAnswer | RecentCustomersAnswer | DirectoryCountAnswer,
+@router.post("/api/intelligence/ask", response_model=BusinessAnswer | RecentCustomersAnswer | DirectoryCountAnswer | Review,
              dependencies=[Depends(verify_csrf), Depends(require_core_module), Depends(require_module("COMMERCE"))])
 def ask_business(
     question: BusinessQuestion, request: Request, response: Response,
@@ -52,7 +54,18 @@ def _read_business(question, request, user, db):
         audit("DENIED")
         raise HTTPException(403, "Business insights disabled", headers=headers)
     try:
-        result = business_answer(db, user.tenant_id, question, datetime.now(get_crm_timezone()))
+        tenant, uid = user.tenant_id, user.id
+        now = datetime.now(get_crm_timezone())
+        result = business_answer(db, tenant, question, now)
+        if question.intent == "next_steps":
+            add_advice(db, tenant, now, result, question.locale == "es")
+            if not still_authorized(db, request, uid, tenant):
+                audit("DENIED")
+                raise HTTPException(403, "Business insights disabled", headers=headers)
+            record_audit_event(db, "BUSINESS_ADVICE", "intelligence", "SUCCESS",
+                               actor=user, resource_id=result.ai_status, commit=False)
+    except HTTPException:
+        raise
     except Exception as error:
         db.rollback()
         logger.error("Business query unavailable (%s)", type(error).__name__)
@@ -156,12 +169,19 @@ def chat_ejecutivo(
                 raise HTTPException(status_code=403, detail="Unauthorized conversation")
         # Never pass a directory request or its answer to the external model,
         # even if the pilot is unavailable or the database read fails.
-        local = local_question(req.mensaje)
+        local = local_question(req.mensaje, req.topic)
         if local:
             intent, locale = local
+            metadata = {}
             if intent == "help":
                 modules = request_module_codes(request, current_user, db)
                 reply = help_text(locale, business_insights_enabled(current_user, modules), modules)
+            elif intent == "clarify_metric":
+                reply = ("¿Quieres consultar ventas o cobros? Puedo comparar este mes con el mismo periodo "
+                         "del anterior, o consultar hoy y el mes pasado completo." if locale == "es" else
+                         "Sales or receipts? I can compare this month with the same period last month, "
+                         "or show today and the full previous month.")
+                intent = "clarify"
             elif intent == "clarify":
                 reply = ("¿Quieres el total de Clientes o los registros de los últimos 7 días? "
                          "Todavía no puedo aplicar ese filtro." if locale == "es" else
@@ -169,10 +189,15 @@ def chat_ejecutivo(
                          "That filter is not available yet.")
             else:
                 question = BusinessQuestion(intent=intent, locale=locale)
-                reply = _read_business(question, request, current_user, db).answer
+                result = _read_business(question, request, current_user, db)
+                reply = result.answer
+                if isinstance(result, Review):
+                    metadata["review"] = result.model_dump(mode="json", exclude={"figures", "answer"})
+                    if intent.endswith(("_sales", "_receipts")):
+                        metadata["topic"] = intent.rsplit("_", 1)[1]
             return JSONResponse(
                 {"conversation_id": conv_id, "respuesta": reply, "transient": True,
-                 "source": "directory" if intent == "total_customers" else intent},
+                 "source": "directory" if intent == "total_customers" else intent, **metadata},
                 headers={"Cache-Control": "private, no-store"},
             )
 

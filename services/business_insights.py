@@ -7,10 +7,11 @@ from sqlalchemy import BigInteger, case, cast, func, select
 
 from models import CommerceQuoteModel as Quote, CustomerModel, LeadModel
 from services.intelligence import accepted_candidates
-from services.sales import period_totals
+from services.sales import average_ticket, period_totals
+from services.commercial_metrics import REVIEW_INTENTS, ReviewIntent, money as _money, review
 
 MoneyIntent = Literal["sales_mtd", "receipts_mtd", "accepted_unconverted"]
-Intent = MoneyIntent | Literal["recent_customers", "total_customers"]
+Intent = MoneyIntent | ReviewIntent | Literal["recent_customers", "total_customers"]
 
 
 class BusinessQuestion(BaseModel):
@@ -66,15 +67,13 @@ class BusinessAnswer(BaseModel):
     engine: Literal["local"] = "local"
 
 
-def _money(cents):
-    return f"${cents // 100:,}.{cents % 100:02d} MXN"
-
-
 def business_answer(db, tenant, question, now):
-    """One SQL statement per answer. Quotes are current, never historical snapshots."""
+    """Never substitute a missing read with a zero. Quotes describe current status."""
     if now.tzinfo is None:
         raise ValueError("Missing business timezone")
     intent = question.intent
+    if intent in REVIEW_INTENTS:
+        return review(db, tenant, question, now)
     es = question.locale == "es"
     common = dict(intent=intent, as_of_utc=now.astimezone(timezone.utc),
                   timezone=getattr(now.tzinfo, "key", "UTC" if not now.utcoffset() else "Etc/GMT+7"))
@@ -130,7 +129,7 @@ def business_answer(db, tenant, question, now):
                               prior_sales_cents=stats.prior_sales, answer=answer)
 
     # Round half a cent up using only integer operations. No ticket when n == 0.
-    ticket = (2 * stats.month + n) // (2 * n) if n else None
+    ticket = average_ticket(stats.month, n)
     answer = (f"Este mes vendiste {amount}. Ventas registradas: {n}."
               if es else f"This month you sold {amount}. Sales recorded: {n}.")
     if ticket is not None:
