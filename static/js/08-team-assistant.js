@@ -350,15 +350,32 @@
             document.getElementById('audit-modal').classList.add('hidden');
         }
 
-        async function cargarConversaciones() {
+        let pendingChat = null;
+        let chatRevision = 0;
+
+        function resetAssistantChat() {
+            chatRevision++;
+            pendingChat?.abort();
+            pendingChat = null;
+            currentConversationId = null;
+            document.getElementById('chat-messages').replaceChildren();
+            document.getElementById('conversations-bar').replaceChildren();
+            document.getElementById('chat-input').value = '';
+            document.getElementById('send-chat-btn').disabled = false;
+        }
+
+        async function cargarConversaciones(listOnly = false) {
+            const revision = ++chatRevision;
             try {
                 const res = await fetch('/api/conversations');
+                if (revision !== chatRevision) return;
                 if (res.status === 401 || res.status === 403) {
                     mostrarAuthView();
                     return;
                 }
                 if (res.ok) {
                     const convs = await res.json();
+                    if (revision !== chatRevision) return;
                     const bar = document.getElementById('conversations-bar');
                     bar.innerHTML = '';
                     if (convs.length > 0) {
@@ -370,8 +387,8 @@
                             bar.appendChild(btn);
                         });
                         if (!currentConversationId) currentConversationId = convs[0].id;
-                        await cargarMensajes(currentConversationId);
-                    } else {
+                        if (!listOnly) await cargarMensajes(currentConversationId, revision);
+                    } else if (!listOnly) {
                         await nuevaConversacion();
                     }
                 }
@@ -382,12 +399,21 @@
             }
         }
 
+        function chatBusy() {
+            if (!pendingChat) return false;
+            NuraUI.toast(NuraI18n.currentLang === 'es' ? 'Espera a que termine la consulta.' : 'Wait for the current reply.');
+            return true;
+        }
+
         async function seleccionarConversacion(id) {
+            if (chatBusy()) return;
             currentConversationId = id;
             await cargarConversaciones();
         }
 
         async function nuevaConversacion() {
+            if (chatBusy()) return;
+            const revision = ++chatRevision;
             try {
                 const res = await fetch('/api/conversations', {
                     method: 'POST',
@@ -396,6 +422,7 @@
                 });
                 if (res.ok) {
                     const conv = await res.json();
+                    if (revision !== chatRevision) return;
                     currentConversationId = conv.id;
                     await cargarConversaciones();
                 }
@@ -407,13 +434,16 @@
         }
 
         async function eliminarConversacionActual() {
+            if (chatBusy()) return;
+            const revision = chatRevision;
             if (!currentConversationId || !(await NuraUI.confirm({ message: "Are you sure you want to delete this conversation history?", variant: 'danger', closeOnBackdrop: false }))) return;
+            if (revision !== chatRevision) return;
             try {
                 const res = await fetch(`/api/conversations/${currentConversationId}`, {
                     method: 'DELETE',
                     headers: { 'X-CSRF-Token': getCookie('csrf_token') }
                 });
-                if (res.ok) { currentConversationId = null; await cargarConversaciones(); }
+                if (revision === chatRevision && res.ok) { currentConversationId = null; await cargarConversaciones(); }
             } catch (e) {
                 console.error("Error deleting", e);
                 const isEs = (typeof NuraI18n !== 'undefined' && NuraI18n.currentLang === 'es');
@@ -488,16 +518,19 @@
                 ? [
                     'Resume mis prospectos abiertos en el pipeline',
                     '¿Qué llamadas o seguimientos vencen hoy?',
-                    'Dame un resumen de clientes recientes'
+                    currentUser?.business_insights ? 'Dame un resumen de clientes recientes' :
+                        '¿Cómo hago seguimiento a clientes recientes?'
                 ]
                 : [
                     'Summarize my open leads in the pipeline',
                     'Which calls or follow-ups are due today?',
-                    'Give me a summary of recent customers'
+                    currentUser?.business_insights ? 'Give me a summary of recent customers' :
+                        'How should I follow up with recent customers?'
                 ];
         }
 
         function triggerAssistantQuickPrompt(promptText) {
+            if (chatBusy() || window.BusinessInsights?.selectPrompt(promptText)) return;
             const input = document.getElementById('chat-input');
             if (!input) return;
             input.value = promptText;
@@ -505,11 +538,12 @@
             enviarMensajeChat();
         }
 
-        async function cargarMensajes(convId) {
+        async function cargarMensajes(convId, revision = chatRevision) {
             try {
                 const res = await fetch(`/api/conversations/${convId}/messages`);
                 if (res.ok) {
                     const messages = await res.json();
+                    if (revision !== chatRevision || convId !== currentConversationId) return;
                     const container = document.getElementById('chat-messages');
                     container.innerHTML = '';
                     if (messages.length === 0) {
@@ -567,48 +601,83 @@
         async function enviarMensajeChat() {
             const input = document.getElementById('chat-input');
             const texto = input.value.trim();
-            if (!texto) return;
+            if (!texto || pendingChat || !currentUser) return;
 
             input.value = '';
             input.style.height = '';
+            if (window.BusinessInsights?.selectPrompt(texto)) return;
+
             const sendBtn = document.getElementById('send-chat-btn');
-            sendBtn.disabled = true;
-
             const container = document.getElementById('chat-messages');
+            const user = currentUser, conv = currentConversationId, token = getCookie('csrf_token');
+            const spanish = NuraI18n.currentLang === 'es';
+            const controller = new AbortController();
+            const revision = ++chatRevision;
+            pendingChat = controller;
+            sendBtn.disabled = true;
+            const current = () => revision === chatRevision && currentUser === user &&
+                currentConversationId === conv && token === getCookie('csrf_token');
+
             document.getElementById('chat-quick-prompts')?.remove();
-            const userDiv = document.createElement('div');
-            userDiv.className = 'chat-msg-user p-3.5 ml-12 text-[13px] leading-relaxed self-end max-w-[85%]';
-            userDiv.innerText = texto;
-            container.appendChild(userDiv);
-
-            const typingId = 'typing-' + Date.now();
-            const typingDiv = document.createElement('div');
-            typingDiv.id = typingId;
-            typingDiv.setAttribute('aria-label', 'Nura is typing');
-            typingDiv.className = 'chat-msg-executive p-3.5 mr-12 self-start max-w-[85%] flex items-center h-[46px] mt-2';
-            typingDiv.innerHTML = '<div class="typing-indicator flex items-center h-full" aria-hidden="true"><span></span><span></span><span></span></div><span class="sr-only">Nura is typing...</span>';
-            container.appendChild(typingDiv);
+            const question = document.createElement('div');
+            question.className = 'chat-msg-user p-3.5 ml-12 text-[13px] leading-relaxed self-end max-w-[85%]';
+            question.textContent = texto;
+            const bubble = document.createElement('div');
+            bubble.className = 'chat-msg-executive p-3.5 mr-12 text-[13px] leading-relaxed whitespace-pre-wrap self-start max-w-[85%]';
+            bubble.setAttribute('role', 'status');
+            bubble.textContent = spanish ? 'Preparando respuesta…' : 'Preparing a reply…';
+            container.append(question, bubble);
             container.scrollTop = container.scrollHeight;
-
+            const timer = setTimeout(() => controller.abort(), 18000);
+            let confirmedFailure = false;
             try {
                 const res = await fetch('/chat-ejecutivo', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': getCookie('csrf_token') },
-                    body: JSON.stringify({ mensaje: texto, conversation_id: currentConversationId })
+                    method:'POST', credentials:'same-origin', signal:controller.signal,
+                    headers:{'Content-Type':'application/json', 'X-CSRF-Token':token},
+                    body:JSON.stringify({mensaje:texto, conversation_id:conv})
                 });
-                if (res.status === 401 || res.status === 403) {
-                    mostrarAuthView();
+                if (!current()) return;
+                if (res.status === 401) return mostrarAuthView();
+                if (res.status === 403 || res.status === 404) {
+                    bubble.textContent = spanish ? 'No tienes acceso a esta conversación. Actualiza la página.'
+                        : 'This conversation is unavailable. Refresh the page.';
                     return;
                 }
-                if (!res.ok) throw new Error(`Error (${res.status})`);
+                confirmedFailure = res.status === 503 || res.status === 422;
+                if (!res.ok) throw new Error();
                 const data = await res.json();
+                if (!current()) return;
+                if (!Number.isSafeInteger(data.conversation_id) || (conv && conv !== data.conversation_id) ||
+                    typeof data.respuesta !== 'string' || !data.respuesta.trim()) throw new Error();
+                // Render the POST result immediately. A history refresh must never gate delivery.
+                bubble.textContent = data.respuesta;
                 currentConversationId = data.conversation_id;
-                await cargarConversaciones();
-            } catch (err) {
-                document.getElementById(typingId)?.remove();
-                NuraUI.toast("Connection error: " + err.message, { type: 'error' });
+                if (!conv) void cargarConversaciones(true);
+            } catch {
+                if (!current()) return;
+                if (confirmedFailure) {
+                    question.remove();
+                    bubble.textContent = spanish ? 'No se pudo responder. Puedes volver a enviar tu pregunta.'
+                        : 'Could not answer. You can send your question again.';
+                } else {
+                    // A lost connection can occur after the server has already saved the turn.
+                    bubble.textContent = spanish ? 'No pude confirmar la respuesta. Revisa el historial antes de reenviar.'
+                        : 'Could not confirm the reply. Check history before resending.';
+                }
+                if (!input.value) {
+                    input.value = texto;
+                    autoResizeChatInput(input);
+                } else if (confirmedFailure) {
+                    bubble.append(document.createTextNode('\n'+texto));
+                }
             } finally {
-                sendBtn.disabled = false;
+                clearTimeout(timer);
+                if (pendingChat === controller) {
+                    pendingChat = null;
+                    sendBtn.disabled = false;
+                    if (user !== currentUser || token !== getCookie('csrf_token')) resetAssistantChat();
+                    else container.scrollTop = container.scrollHeight;
+                }
             }
         }
 

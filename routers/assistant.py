@@ -15,14 +15,17 @@ from models import ChatMessageModel, ConversationModel, UserModel
 from schemas.core_crm import ChatRequest
 from services.audit import record_audit_event
 from services.external import AIService
-from services.business_insights import BusinessAnswer, BusinessQuestion, business_answer
+from services.external.gemini import AssistantUnavailable
+from services.business_insights import (
+    BusinessAnswer, BusinessQuestion, RecentCustomersAnswer, business_answer,
+)
 from services.modules import business_insights_enabled, get_enabled_module_codes
 
 router = APIRouter()
 require_core_module = require_module("CORE")
 
 
-@router.post("/api/intelligence/ask", response_model=BusinessAnswer,
+@router.post("/api/intelligence/ask", response_model=BusinessAnswer | RecentCustomersAnswer,
              dependencies=[Depends(verify_csrf), Depends(require_core_module), Depends(require_module("COMMERCE"))])
 def ask_business(
     question: BusinessQuestion, request: Request, response: Response,
@@ -99,7 +102,7 @@ def obtener_mensajes(conv_id: int, current_user: UserModel = Depends(require_com
             ChatMessageModel.tenant_id == current_user.tenant_id,
             ChatMessageModel.conversation_id == conv_id
         )
-        .order_by(ChatMessageModel.created_at.asc())
+        .order_by(ChatMessageModel.created_at.asc(), ChatMessageModel.id.asc())
         .all()
     )
     return [{"role": m.role, "content": m.content, "created_at": m.created_at} for m in msgs]
@@ -138,71 +141,51 @@ def chat_ejecutivo(
         user_is_superadmin = bool(current_user.is_superadmin)
 
         conv_id = req.conversation_id
-        if conv_id:
-            conv = (
-                db.query(ConversationModel)
-                .filter(
-                    ConversationModel.id == conv_id,
-                    ConversationModel.tenant_id == user_tenant_id,
-                    ConversationModel.user_id == user_id
-                )
-                .first()
-            )
-            if not conv:
+        prior_messages_snapshot = []
+        if conv_id is not None:
+            owned = db.query(ConversationModel).filter_by(
+                id=conv_id, tenant_id=user_tenant_id, user_id=user_id)
+            if not owned.first():
                 raise HTTPException(status_code=403, detail="Unauthorized conversation")
-        else:
-            conv = ConversationModel(
-                tenant_id=user_tenant_id,
-                user_id=user_id,
-                title=req.mensaje[:30] + "..."
+            rows = (db.query(ChatMessageModel.role, ChatMessageModel.content)
+                    .filter_by(tenant_id=user_tenant_id, conversation_id=conv_id)
+                    .order_by(ChatMessageModel.created_at.desc(), ChatMessageModel.id.desc())
+                    .limit(10).all())
+            prior_messages_snapshot = [
+                SimpleNamespace(role=row.role, content=row.content) for row in reversed(rows)
+            ]
+
+        enabled_modules = get_enabled_module_codes(
+            db, user_tenant_id, is_superadmin=user_is_superadmin,
+        )
+        # Release the DB connection while waiting. Commit a complete turn only
+        # after a usable reply so a failed request can be retried without duplicates.
+        db.commit()
+        try:
+            respuesta_texto = AIService.generate_reply(
+                user_message=req.mensaje, prior_messages=prior_messages_snapshot,
+                user_role=user_role, enabled_modules=enabled_modules,
             )
+        except AssistantUnavailable as exc:
+            record_audit_event(db, "AI_CHAT_REQUEST", "chat", "ERROR", actor=current_user,
+                               resource_id=str(conv_id) if conv_id is not None else None, ip_address=ip)
+            logger.warning("Assistant unavailable (%s)", str(exc))
+            raise HTTPException(status_code=503, detail="Assistant unavailable") from None
+
+        if conv_id is None:
+            conv = ConversationModel(tenant_id=user_tenant_id, user_id=user_id,
+                                     title=req.mensaje[:30] + "...")
             db.add(conv)
             db.flush()
             conv_id = conv.id
+        elif not owned.update({"updated_at": datetime.now(timezone.utc)}, synchronize_session=False):
+            db.rollback()
+            raise HTTPException(status_code=404, detail="Conversation no longer available")
 
-        prior_messages_rows = (
-            db.query(ChatMessageModel)
-            .filter(
-                ChatMessageModel.tenant_id == user_tenant_id,
-                ChatMessageModel.conversation_id == conv_id
-            )
-            .order_by(ChatMessageModel.created_at.asc())
-            .all()
-        )
-        prior_messages_snapshot = [
-            SimpleNamespace(role=m.role, content=m.content)
-            for m in prior_messages_rows
-        ]
-
-        enabled_modules = get_enabled_module_codes(
-            db,
-            user_tenant_id,
-            is_superadmin=user_is_superadmin,
-        )
-
-        db.add(ChatMessageModel(tenant_id=user_tenant_id, conversation_id=conv_id, role="user", content=req.mensaje))
+        for role, content in (("user", req.mensaje), ("executive", respuesta_texto)):
+            db.add(ChatMessageModel(tenant_id=user_tenant_id, conversation_id=conv_id,
+                                    role=role, content=content))
         db.commit()
-
-        # Connection is now returned to the pool (not idle in transaction) during external Gemini I/O.
-        respuesta_texto = AIService.generate_reply(
-            user_message=req.mensaje,
-            prior_messages=prior_messages_snapshot,
-            user_role=user_role,
-            enabled_modules=enabled_modules,
-        )
-
-        db.add(ChatMessageModel(tenant_id=user_tenant_id, conversation_id=conv_id, role="executive", content=respuesta_texto))
-        (
-            db.query(ConversationModel)
-            .filter(
-                ConversationModel.id == conv_id,
-                ConversationModel.tenant_id == user_tenant_id,
-                ConversationModel.user_id == user_id,
-            )
-            .update({"updated_at": datetime.now(timezone.utc)})
-        )
-        db.commit()
-
         record_audit_event(
             db, "AI_CHAT_REQUEST", "chat", "SUCCESS",
             actor=current_user, resource_id=str(conv_id), ip_address=ip,

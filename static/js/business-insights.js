@@ -8,7 +8,8 @@ window.BusinessInsights = (() => {
         ['sales_mtd', '¿Cuánto vendí este mes?', 'How much did I sell this month?', 'sales'],
         ['receipts_mtd', '¿Cuánto cobré este mes?', 'How much did I collect this month?', 'receipts'],
         ['accepted_unconverted', '¿Qué cotizaciones aceptadas siguen sin venta?',
-            'Which accepted quotes still have no sale?', 'quotes_to_review']
+            'Which accepted quotes still have no sale?', 'quotes_to_review'],
+        ['recent_customers', 'Dame un resumen de clientes recientes', 'Give me a summary of recent customers', 'customers']
     ];
     let revision = 0, pending, identity;
     // Keep the session guard in memory only. A login in another tab rotates CSRF.
@@ -58,15 +59,34 @@ window.BusinessInsights = (() => {
         }
         panel.hidden = false;
     }
+    // Match only the fixed shortcuts. No prompt, record or result is copied to Gemini.
+    function selectPrompt(text) {
+        if (panel.hidden || !eligible()) return false;
+        const normalize = value => value.trim().toLowerCase().replace(/[.?!¿]/g, '').replace(/\s+/g, ' ');
+        const key = normalize(text);
+        const match = catalog.find(([, es, en]) => normalize(es) === key || normalize(en) === key);
+        if (!match) return false;
+        const button = questions.querySelector('[data-intent="' + match[0] + '"]');
+        if (!button) return false;
+        button.click();
+        panel.scrollIntoView({block:'start'});
+        return true;
+    }
     function show(data, action, valid) {
         const quotes = action === 'quotes_to_review';
-        if (data.action !== action || data.currency !== 'MXN' || typeof data.answer !== 'string' ||
-            !Number.isSafeInteger(data.count) || data.count < 0 ||
-            !Number.isSafeInteger(data.amount_cents) || data.amount_cents < 0) throw new Error();
+        const customers = action === 'customers';
+        if (data.action !== action || typeof data.answer !== 'string' ||
+            !Number.isSafeInteger(data.count) || data.count < 0) throw new Error();
+        if (customers) {
+            if (!Number.isSafeInteger(data.active_count) || data.active_count < 0 || data.active_count > data.count)
+                throw new Error();
+        } else if (data.currency !== 'MXN' || !Number.isSafeInteger(data.amount_cents) || data.amount_cents < 0) {
+            throw new Error();
+        }
         const cutoff = new Date(data.as_of_utc).toLocaleString(NuraI18n.getLocale(), {
             dateStyle:'medium', timeStyle:'short', timeZone:data.timezone
         });
-        const source = quotes ? tr('Tu Día', 'My Day') :
+        const source = customers ? tr('Clientes', 'Customers') : quotes ? tr('Tu Día', 'My Day') :
             action === 'sales' ? tr('Ventas', 'Sales') : tr('Recibos', 'Receipts');
         const body = document.createDocumentFragment();
         body.append(node('strong', data.answer));
@@ -77,13 +97,14 @@ window.BusinessInsights = (() => {
         }
         body.append(node('small', source+' · '+cutoff+' · '+data.timezone));
         if (data.count > 0) {
-            const label = quotes ? tr('Ver cotizaciones', 'View quotes') :
+            const label = customers ? tr('Abrir directorio', 'Open directory') : quotes ? tr('Ver cotizaciones', 'View quotes') :
                 action === 'sales' ? tr('Ver ventas', 'View sales') : tr('Ver recibos', 'View receipts');
             const detail = node('button', label+' →');
             detail.type = 'button';
             detail.onclick = () => {
                 if (!valid()) return;
-                if (quotes) window.openPriorityQueue('accepted');
+                if (customers) switchTab('directory');
+                else if (quotes) window.openPriorityQueue('accepted');
                 else window.NuraSales.periodReport(action, 'month');
             };
             body.append(detail);
@@ -129,7 +150,7 @@ window.BusinessInsights = (() => {
             if (data.intent !== intent || controller.signal.aborted) throw new Error();
             show(data, action, valid);
         } catch {
-            if (valid()) answer.textContent = tr('No pude verificar la cifra. Vuelve a intentarlo.',
+            if (valid()) answer.textContent = tr('No pude verificar los datos. Vuelve a intentarlo.',
                 'Could not verify the figure. Please try again.');
         } finally {
             clearTimeout(timeout);
@@ -148,5 +169,5 @@ window.BusinessInsights = (() => {
     new MutationObserver(() => {
         if (!panel.hidden) navigate('ia');
     }).observe(document.documentElement, {attributes:true, attributeFilter:['lang']});
-    return {configure, navigate, reset};
+    return {configure, navigate, reset, selectPrompt};
 })();

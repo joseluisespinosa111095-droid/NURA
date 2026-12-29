@@ -1,21 +1,19 @@
 """Gemini AI integration using the official google-genai SDK."""
 import os
+from time import monotonic
 from typing import Iterable, List, Optional
 
 from google import genai
-from google.genai import errors as genai_errors
 from google.genai import types
 
 from core.config import logger
 from models import ChatMessageModel
 
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
 DEFAULT_GEMINI_API_VERSION = "v1beta"
-DEFAULT_GEMINI_FALLBACK_MODELS = (
-    "gemini-3.8-flash",
-    "gemini-2.5-flash-lite",
-    "gemini-2.0-flash",
-)
+# Retain a known working fallback when an operator overrides the primary.
+DEFAULT_GEMINI_FALLBACK_MODELS = (DEFAULT_GEMINI_MODEL,)
+CHAT_BUDGET_MS = 12000
 _CLIENT_CACHE: dict[tuple[str, str], genai.Client] = {}
 
 
@@ -59,7 +57,10 @@ def get_gemini_client(
     if client is None:
         client = genai.Client(
             api_key=resolved_key,
-            http_options=types.HttpOptions(api_version=resolved_version),
+            http_options=types.HttpOptions(
+                api_version=resolved_version, timeout=CHAT_BUDGET_MS,
+                retry_options=types.HttpRetryOptions(attempts=1),
+            ),
         )
         _CLIENT_CACHE[cache_key] = client
     return client
@@ -77,6 +78,10 @@ def _is_model_not_found_error(exc: Exception) -> bool:
         return True
     msg = str(exc)
     return "404" in msg and ("NOT_FOUND" in msg.upper() or "not found" in msg.lower())
+
+
+class AssistantUnavailable(Exception):
+    """No usable reply. Never save a provider error as a successful assistant turn."""
 
 
 class AIService:
@@ -181,7 +186,9 @@ class AIService:
             "STRICT SECURITY RULES:\n"
             f"{safety_rule_1}"
             f"{safety_rule_2}"
-            "3. Respond clearly and professionally in the same language used by the user."
+            "3. Respond concisely in the language used by the user. "
+            "You have no live CRM records. Never claim to have looked up a record or report. "
+            "When asked for live data, direct the user to the corresponding CRM screen."
         )
 
     @staticmethod
@@ -192,9 +199,14 @@ class AIService:
         enabled_modules: Optional[Iterable[str]] = None,
     ) -> str:
         api_version = resolve_gemini_api_version()
-        client = get_gemini_client(api_version=api_version)
+        deadline = monotonic() + CHAT_BUDGET_MS / 1000
+        try:
+            client = get_gemini_client(api_version=api_version)
+        except Exception as exc:
+            logger.error("Assistant client initialization failed (%s)", type(exc).__name__)
+            raise AssistantUnavailable("client") from None
         if client is None:
-            return "⚠️ Nura Assistant is temporarily unavailable (API key not configured)."
+            raise AssistantUnavailable("not configured")
 
         model_candidates = resolve_gemini_model_candidates()
         system_rules = AIService.build_system_rules(user_role, enabled_modules=enabled_modules)
@@ -216,62 +228,34 @@ class AIService:
             )
         )
 
-        config = types.GenerateContentConfig(system_instruction=system_rules)
-
-        last_error: Optional[Exception] = None
-        last_model = model_candidates[0]
+        # One shared budget, including model fallback. Do not stack SDK retries
+        # or automatically re-submit a slow, potentially billable generation.
         for idx, model_name in enumerate(model_candidates):
-            last_model = model_name
+            remaining_ms = int((deadline - monotonic()) * 1000)
+            if remaining_ms < 250:
+                break
             try:
+                config = types.GenerateContentConfig(
+                    system_instruction=system_rules,
+                    http_options=types.HttpOptions(
+                        timeout=remaining_ms,
+                        retry_options=types.HttpRetryOptions(attempts=1),
+                    ),
+                )
                 res = client.models.generate_content(
-                    model=model_name,
-                    contents=structured_contents,
-                    config=config,
+                    model=model_name, contents=structured_contents, config=config,
                 )
-                text_out = res.text.strip() if res and getattr(res, "text", None) else "No response received."
-                return text_out
-            except genai_errors.APIError as e:
-                last_error = e
-                has_next = idx + 1 < len(model_candidates)
-                if _is_model_not_found_error(e) and has_next:
-                    logger.warning(
-                        "Gemini model '%s' returned 404 on api_version='%s'; retrying with fallback '%s'.",
-                        model_name,
-                        api_version,
-                        model_candidates[idx + 1],
-                    )
+                text_out = (getattr(res, "text", None) or "").strip()
+            except Exception as exc:
+                missing = _is_model_not_found_error(exc)
+                logger.warning("Assistant generation failed (model=%s type=%s code=%s)",
+                               model_name, type(exc).__name__, getattr(exc, "code", None))
+                if missing and idx + 1 < len(model_candidates):
                     continue
-                logger.error(
-                    "Gemini provider error: %s (model=%s, api_version=%s, code=%s)",
-                    type(e).__name__,
-                    model_name,
-                    api_version,
-                    getattr(e, "code", None),
-                )
-                return "⚠️ Nura Assistant is busy right now. Your message has been saved."
-            except Exception as e:
-                last_error = e
-                has_next = idx + 1 < len(model_candidates)
-                if _is_model_not_found_error(e) and has_next:
-                    logger.warning(
-                        "Gemini model '%s' not found on api_version='%s'; retrying with fallback '%s'.",
-                        model_name,
-                        api_version,
-                        model_candidates[idx + 1],
-                    )
-                    continue
-                logger.error(
-                    "Gemini provider error: %s (model=%s, api_version=%s)",
-                    type(e).__name__,
-                    model_name,
-                    api_version,
-                )
-                return "⚠️ Nura Assistant is busy right now. Your message has been saved."
-
-        logger.error(
-            "Gemini provider exhausted model candidates (last_model=%s, api_version=%s, error=%s)",
-            last_model,
-            api_version,
-            type(last_error).__name__ if last_error else "Unknown",
-        )
-        return "⚠️ Nura Assistant is busy right now. Your message has been saved."
+                raise AssistantUnavailable("provider") from None
+            if monotonic() >= deadline:
+                break
+            if not text_out:
+                raise AssistantUnavailable("empty")
+            return text_out
+        raise AssistantUnavailable("timeout")
