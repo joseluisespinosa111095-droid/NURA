@@ -1,6 +1,5 @@
 """Allowlisted WhatsApp Cloud API test senders. No CRM contact matching."""
 import hashlib
-import hmac
 import json
 import os
 import re
@@ -9,7 +8,6 @@ from uuid import uuid4
 
 import requests
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -19,6 +17,8 @@ from dependencies.db import get_db
 from models import TenantModel, UserModel, WhatsAppPilotMessage as Message
 from services.audit import record_audit_event
 from services.modules import is_module_enabled
+from services import wa_webhook
+from services.wa_webhook import objects, valid_id
 
 router = APIRouter(prefix="/api/wa-pilot")
 owner = require_roles("OWNER_ADMIN")
@@ -97,45 +97,11 @@ def status(response: Response, user: UserModel = Depends(owner), db: Session = D
 
 @router.get("/webhook")
 def handshake(request: Request):
-    q = request.query_params
-    # Meta includes the verification token in the URL. Omit it from server access logs.
-    request.scope["query_string"] = b""
-    challenge = q.get("hub.challenge","")
-    if (not settings() or q.get("hub.mode") != "subscribe" or not challenge or len(challenge)>512
-            or not hmac.compare_digest(q.get("hub.verify_token","").encode(),
-                                       os.environ["WA_VERIFY_TOKEN"].encode())):
-        raise HTTPException(403)
-    return PlainTextResponse(challenge, headers={"Cache-Control":"no-store"})
+    return wa_webhook.handshake(request, os.environ["WA_VERIFY_TOKEN"] if settings() else "")
 
 
 async def signed_body(request: Request):
-    if not settings():
-        raise HTTPException(404)
-    raw = bytearray()
-    async for part in request.stream():
-        if len(raw)+len(part)>1048576:
-            raise HTTPException(413)
-        raw.extend(part)
-    signature = hmac.new(os.environ["WA_APP_SECRET"].encode(), raw, hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(("sha256="+signature).encode(),
-                               request.headers.get("x-hub-signature-256","").encode()):
-        raise HTTPException(403)
-    try:
-        data = json.loads(raw)
-    except (ValueError, RecursionError):
-        raise HTTPException(400)
-    if not isinstance(data,dict) or data.get("object") != "whatsapp_business_account":
-        raise HTTPException(400)
-    return data
-
-
-def objects(d,key):
-    values = d.get(key)
-    return (v for v in values if isinstance(v,dict)) if isinstance(values,list) else ()
-
-
-def valid_id(value):
-    return isinstance(value,str) and 0<len(value)<=512 and "\x00" not in value
+    return await wa_webhook.signed_body(request, os.environ["WA_APP_SECRET"] if settings() else "")
 
 
 def receive(db,cfg,msg):

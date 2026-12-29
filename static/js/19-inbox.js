@@ -23,6 +23,7 @@ const Inbox = (() => {
         return `<i class="${channel}" title="${channels[channel]}"><svg width="19" height="19" role="img" aria-label="${channels[channel]}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">${path[channel]}</svg></i>`;
     };
     const drafts=new Map();
+    let stopReview;
     let viewer, version=0, listToken=0, paneToken=0, timer, target, patterns, page=1;
     const allowed = () => !!viewer && ['OWNER_ADMIN','OPERATIONS_OFFICER','SALES_AGENT','CREDIT_ADVISOR'].includes(viewer.role);
     const owner = () => viewer?.role==='OWNER_ADMIN';
@@ -56,6 +57,8 @@ const Inbox = (() => {
         switchTab('inbox');
     }
     function navigate(tab) {
+        stopReview?.();
+        stopReview=undefined;
         Integrations.reset();
         version++; listToken++; paneToken++; clearTimeout(timer);
         root.replaceChildren();
@@ -68,10 +71,13 @@ const Inbox = (() => {
             ${btn('new',t('+ Conversación','+ Conversation'),'ib-primary')}</div>
             <p id="ib-error" role="alert"></p>
             <div class="ib-frame"><aside class="ib-side">
+            ${owner()?'<button type="button" id="ib-wa-review" hidden></button>':''}
             <input type="search" id="ib-search" maxlength="120" placeholder="${t('Buscar cliente','Find customer')}" aria-label="${t('Buscar cliente','Find customer')}">
             <div class="ib-line"><select aria-label="${t('Estado','Status')}" id="ib-state">${options({'':t('Todas','All'),...states()})}</select>
             <select aria-label="${t('Canal','Channel')}" id="ib-channel">${options({'':t('Canales','Channels'),...channels})}</select></div>
             <div id="ib-list"></div></aside><div id="ib-pane"></div></div><dialog id="ib-dialog"></dialog>`;
+        if(owner()) stopReview=InboxWhatsApp.mount({$,t,esc,date,dialog,api,picker,viewer,
+            linked:id=>{list(1);openThread(id);}});
         bind('integrations',Integrations.open);
         bind('new',picker);
         bind('manage',()=>manage());
@@ -86,7 +92,7 @@ const Inbox = (() => {
         root.classList.remove('ib-focus');
         $('#ib-pane').dataset.thread=''; highlight();
         $('#ib-pane').innerHTML=`<div class="ib-blank">${icon('email')}<h2>${t('Tu historial de conversaciones','Your conversation history')}</h2>
-            <p>${t('Selecciona un cliente para registrar mensajes. Los canales aún no se sincronizan automáticamente.','Choose a customer to log messages. Channels do not sync automatically yet.')}</p>
+            <p>${t('Elige un cliente para consultar su historial o registrar un mensaje.','Choose a customer to see their history or log a message.')}</p>
             ${btn('start',t('Elegir cliente','Choose customer'))}</div>`;
         bind('start',picker);
     }
@@ -121,9 +127,16 @@ const Inbox = (() => {
         if(!d.open) d.showModal();
         return d;
     }
-    function picker(){
+    function picker(onSelect){
+        const review=typeof onSelect==='function';
         const d=dialog(t('Elegir cliente','Choose customer'),`<input id="ib-find" type="search" maxlength="120" aria-label="${t('Buscar','Search')}" placeholder="${t('Nombre, teléfono o correo','Name, phone or email')}"><div id="ib-results"></div>`);
         const input=$('#ib-find'), box=$('#ib-results');
+        if(review) {
+            const hint=document.createElement('p');
+            hint.textContent=t('Busca la ficha correcta. Varias personas pueden compartir teléfono.',
+                'Find the right contact. Several people may share a phone.');
+            input.before(hint);
+        }
         input.focus();
         let seq=0;
         input.oninput=()=>{
@@ -133,10 +146,14 @@ const Inbox = (() => {
             if(!input.value.trim()) return;
             timer=setTimeout(async()=>{
                 try{
-                    const r=await api('/directory?search='+encodeURIComponent(input.value.trim()));
+                    if(!box.isConnected||!d.open)return;
+                    const r=await api('/directory?'+(review?'active_only=true&':'')+'search='+encodeURIComponent(input.value.trim()));
                     if(seq!==i||!box.isConnected) return;
-                    box.innerHTML=r.items.map((p,j)=>btn('pick'+j,[p.name,p.code,p.phone].filter(Boolean).join(' · '))).join('')||t('Sin resultados','No matches');
-                    r.items.forEach((p,j)=>bind('pick'+j,()=>{d.close();choose(p);}));
+                    box.innerHTML=r.items.map((p,j)=>btn('pick'+j,[p.name,p.code,p.phone,review&&p.shared_phone?t('Teléfono compartido','Shared phone'):''].filter(Boolean).join(' · '))).join('')||t('Sin resultados','No matches');
+                    r.items.forEach((p,j)=>bind('pick'+j,()=>{
+                        if(review) onSelect(p);
+                        else {d.close();choose(p);}
+                    }));
                 }catch(e){error(e,box);}
             },220);
         };
@@ -168,7 +185,8 @@ const Inbox = (() => {
         }catch(e){if(i===paneToken) error(e);}
     }
     function bubble(m){
-        return `<article class="${m.direction}"><small>${directions()[m.direction]} · ${esc(m.author)} · ${date(m.created)}</small><p>${esc(m.body)}</p></article>`;
+        const label=m.source==='whatsapp_cloud'?t('WhatsApp · Vinculó','WhatsApp · Linked by'):directions()[m.direction];
+        return `<article class="${m.direction}"><small>${label} · ${esc(m.author)} · ${date(m.created)}</small><p>${esc(m.body)}</p></article>`;
     }
     function render(r){
         const p=r.person,c=r.channel, commerce=hasModule('COMMERCE',viewer);

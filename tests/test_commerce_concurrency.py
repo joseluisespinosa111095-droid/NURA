@@ -330,3 +330,48 @@ def test_postgres_contact_plan_follows_only_unsold_quotes(register):
         items = contacts()
         assert len(items) == 1 and items[0].id == cid and "COT-PLAN" in items[0].evidence
         assert "COT-PLAN" not in items[0].draft
+
+
+def test_wa_review_one_message_on_concurrent_delivery_and_link(register, monkeypatch):
+    """Exercise real PostgreSQL conflict handling and owner confirmation races."""
+    import json
+    from datetime import datetime, timezone
+    from models import InboxMessage, TenantModuleModel, WhatsAppInboxEvent
+    from routers.wa_inbox import webhook, link, Link
+
+    sessions, tenant, actors, _ = register
+    monkeypatch.setenv("WA_INBOX_ENABLED", "true")
+    monkeypatch.setenv("WA_INBOX_APP_SECRET", "fixture-inbox-secret-only-12345")
+    monkeypatch.setenv("WA_INBOX_VERIFY_TOKEN", "verification-for-fixtures-only")
+    monkeypatch.setenv("WA_INBOX_BINDINGS", json.dumps([
+        dict(tenant_id=tenant, waba_id="123456", phone_id="654321")]))
+    monkeypatch.delenv("WA_PILOT_ENABLED", raising=False)
+    with sessions.begin() as db:
+        db.add(TenantModuleModel(tenant_id=tenant, module_code="CORE", is_enabled=True))
+        customer = db.query(CustomerModel).filter_by(tenant_id=tenant).one()
+        data = Link(kind="customer", contact_id=customer.id, code=customer.customer_number, confirm=True)
+    value = dict(messaging_product="whatsapp", metadata=dict(phone_number_id="654321"), messages=[
+        dict(id="wamid."+uuid4().hex, type="text", timestamp=str(int(datetime.now(timezone.utc).timestamp())),
+             from_user_id="MX.TEST-12345", text={"body": "Test"})])
+    event = dict(entry=[dict(id="123456", changes=[dict(field="messages", value=value)])])
+    barrier = Barrier(2)
+
+    def receive(_):
+        with sessions() as db:
+            barrier.wait(timeout=5)
+            return webhook(event, db)
+
+    def confirm(_):
+        with sessions() as db:
+            user = db.get(UserModel, actors[0])
+            barrier.wait(timeout=5)
+            return link(event_id, data, user, db)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert list(pool.map(receive, range(2))) == [{"ok": True}] * 2
+        with sessions() as db:
+            event_id = db.query(WhatsAppInboxEvent).filter_by(tenant_id=tenant).one().id
+        a, b = pool.map(confirm, range(2))
+        assert a == b
+    with sessions() as db:
+        assert db.query(InboxMessage).filter_by(tenant_id=tenant, thread_id=a["id"]).count() == 1

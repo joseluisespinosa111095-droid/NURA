@@ -1832,6 +1832,29 @@ class InboxTemplate(Base):
     )
 
 
+class WhatsAppInboxEvent(Base):
+    """Retain the provider identity for deduplication. Move text to Inbox only on approval."""
+    __tablename__ = "wa_inbox_events"
+    id = Column(Integer(), primary_key=True)
+    tenant_id = Column(Integer(), ForeignKey("tenants.id"), nullable=False)
+    binding = Column(String(64), nullable=False)
+    provider_id = Column(String(512), nullable=False)
+    sender_id = Column(String(256))
+    phone = Column(String(15))
+    body = Column(Text())
+    created = Column(DateTime(timezone=True), nullable=False)
+    message_key = Column(String(36))
+    __table_args__ = (
+        UniqueConstraint("binding", "provider_id", name="uq_wa_inbox_event"),
+        UniqueConstraint("tenant_id", "message_key", name="uq_wa_inbox_message"),
+        ForeignKeyConstraint(["tenant_id", "message_key"], ["inbox_messages.tenant_id", "inbox_messages.request_key"],
+                                name="fk_wa_inbox_message"),
+        CheckConstraint("(message_key IS NULL) <> (body IS NULL)", name="ck_wa_inbox_body"),
+        CheckConstraint("sender_id IS NOT NULL OR phone IS NOT NULL", name="ck_wa_inbox_sender"),
+        Index("ix_wa_inbox_queue", "tenant_id", "binding", "message_key", "id"),
+    )
+
+
 class WhatsAppPilotMessage(Base):
     """Isolated Meta test-number transcript. No relationship to customer records."""
     __tablename__ = "wa_pilot_messages"

@@ -75,3 +75,35 @@
     .ib-person{flex-wrap:wrap;gap:4px}
     .ib-person button{flex:1}
 }
+
+/* Owner review stays inside the Inbox. */
+#tab-inbox #ib-wa-review {
+    flex:none;
+    text-align:left;
+    color:var(--nura-link);
+    background:var(--nura-brand-soft);
+    border-color:transparent;
+    font-size:14px;
+}
+#ib-dialog .ib-wa-source {
+    display:block;
+    width:100%;
+    margin:12px 0;
+    padding:13px;
+    text-align:left;
+    border:1px solid var(--ib-line);
+    border-radius:14px;
+    font-weight:400;
+    font-size:13px;
+    overflow-wrap:anywhere;
+}
+#ib-dialog .ib-wa-source p {
+    white-space:pre-wrap;
+    max-height:26dvh;
+    overflow:auto;
+    margin:8px 0;
+    font-size:15px;
+}
+#ib-dialog .ib-wa-source span {color:var(--nura-link);font-weight:650}
+#ib-dialog #ib-wa-events button, #ib-dialog #ib-results button {margin-inline:0}
+#ib-dialog #ib-wa-return {border:0;color:var(--nura-link)}

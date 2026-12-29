@@ -67,7 +67,7 @@ EV-E2 mantiene abierta la conciliación de la copia restaurada. Repetir SEG-01 a
 | WA-01 | Resolver error 131031 de Meta | P0 | Bloqueado | Meta | Guardar folio si existe y confirmar entrega con un evento delivered o read. No inferir la causa por facturación. Sin reintentos masivos. |
 | INBOX-03 | Validar el piloto aislado de WhatsApp | P1 | Parcial | WA-01, SEG-01 | Un mensaje entrante se registra una vez. Respuesta manual, estado final y aislamiento comprobados. Desactivar al terminar. |
 | EV-E4 | Condiciones de Meta y Gemini | P1 | Por validar | Proveedores | Registrar opciones por canal y negocio, responsables y presupuesto. Confirmar elegibilidad antes de usar números reales. |
-| INBOX-04 | Recepción integrada en Inbox | P1 | Propuesto | INBOX-03, EV-E4 | No duplica eventos ni une contactos solo por teléfono. Permite asignar conversaciones dudosas para revisión. |
+| INBOX-04 | Recepción integrada en Inbox | P1 | [Solo texto en revisión, falta validar con Meta](INBOX_04.md) | INBOX-03, EV-E4 | No duplica eventos ni une contactos solo por teléfono. Permite asignar conversaciones dudosas para revisión. |
 | INBOX-05 | Respuestas reales con confirmación | P1 | Propuesto | INBOX-04 | Diferencia solicitud, aceptación, entrega y fallo. Impide duplicados y respeta bajas. |
 | INBOX-06 | Bandeja multicanal y seguimientos | P2 | Propuesto | INBOX-05 | Origen visible y seguimiento asignable. Validar permisos por red antes de habilitarla. Envíos programados requieren decisión separada. |
 | WA-02 | Responder consultas de disponibilidad | P2 | Propuesto | RT-02, INBOX-04 | Cuando falte información o esté desactualizada, derivar a una persona. Las promociones requieren fuente aprobada. |

@@ -13,7 +13,8 @@ from sqlalchemy.orm import Session
 from dependencies.auth import require_module, require_roles, verify_csrf
 from dependencies.db import get_db
 from models import (CustomerModel as Customer, LeadModel as Lead, UserModel as User,
-                    InboxThread as Thread, InboxMessage as Message, InboxTemplate as Template)
+                    InboxThread as Thread, InboxMessage as Message, InboxTemplate as Template,
+                    WhatsAppInboxEvent as Event)
 from services.audit import record_audit_event
 
 router = APIRouter(prefix="/api/inbox", dependencies=[Depends(require_module("CORE")), Depends(verify_csrf)])
@@ -140,15 +141,18 @@ def history(kind: Kind, key: int, user: User = Depends(team), db: Session = Depe
 def detail(key: int, before: int | None = Query(None, gt=0),
            user: User = Depends(team), db: Session = Depends(get_db)):
     r = find(db, user, Thread, key)
-    q = db.query(Message, User.full_name).join(
+    q = db.query(Message, User.full_name, Event.id).outerjoin(
+        Event, and_(Event.tenant_id == user.tenant_id, Event.message_key == Message.request_key)
+    ).join(
         User, and_(User.tenant_id == user.tenant_id, User.id == Message.author_id)
     ).filter(Message.tenant_id == user.tenant_id, Message.thread_id == key)
     if before:
         q = q.filter(Message.id < before)
     rows = q.order_by(Message.id.desc()).limit(51).all()
     return dict(id=r.id, person=person(db,user,r), channel=r.channel, state=r.state, more=len(rows)>50,
-                messages=[dict(id=m.id, body=m.body, direction=m.direction, author=a, created=stamp(m.created))
-                          for m,a in reversed(rows[:50])])
+                messages=[dict(id=m.id, body=m.body, direction=m.direction, author=a, created=stamp(m.created),
+                               source="whatsapp_cloud" if event_id else "manual")
+                          for m,a,event_id in reversed(rows[:50])])
 
 
 @router.post("/messages")
