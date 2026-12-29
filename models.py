@@ -1816,6 +1816,34 @@ class InboxMessage(Base):
         ForeignKeyConstraint(["tenant_id","author_id"], ["users.tenant_id","users.id"]),
         CheckConstraint("direction in ('incoming','outgoing','note')", name="ck_im_direction"),
         Index("ix_im_history","tenant_id","thread_id","id"),
+        Index("ix_im_incoming", "tenant_id", "direction", "thread_id", "id"),
+    )
+
+
+class InboxAssignment(Base):
+    __tablename__ = "inbox_assignments"
+    tenant_id = Column(Integer, primary_key=True)
+    thread_id = Column(Integer, primary_key=True)
+    assigned_user_id = Column(Integer)
+    revision = Column(Integer, nullable=False)
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "thread_id"], ["inbox_threads.tenant_id", "inbox_threads.id"]),
+        ForeignKeyConstraint(["tenant_id", "assigned_user_id"], ["users.tenant_id", "users.id"]),
+        CheckConstraint("revision > 0", name="ck_ia_revision"),
+        Index("ix_ia_assigned", "tenant_id", "assigned_user_id"),
+    )
+
+
+class InboxRead(Base):
+    __tablename__ = "inbox_reads"
+    tenant_id = Column(Integer, primary_key=True)
+    thread_id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, primary_key=True)
+    through_id = Column(Integer, nullable=False)
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "thread_id"], ["inbox_threads.tenant_id", "inbox_threads.id"]),
+        ForeignKeyConstraint(["tenant_id", "user_id"], ["users.tenant_id", "users.id"]),
+        CheckConstraint("through_id > 0", name="ck_ir_through"),
     )
 
 

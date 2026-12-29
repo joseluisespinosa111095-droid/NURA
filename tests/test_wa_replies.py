@@ -116,6 +116,7 @@ def test_replay_delivery_isolation_and_audit(channel, d1_env):
     assert trace not in detail.text and "wamid.out" not in detail.text and TOKEN not in detail.text
     assert detail.json()["messages"][-1]["delivery"] == "accepted"
     assert detail.json()["state"] == "pending"
+    assert detail.json()["waiting_since"] and "response_seconds" not in detail.json()
     assert c.get("/api/inbox/threads").json()["items"][0]["delivery"] == "accepted"
     for status, expected in (("sent", "sent"), ("delivered", "delivered"), ("read", "read"),
                              ("delivered", "read"), ("failed", "read")):
@@ -123,6 +124,7 @@ def test_replay_delivery_isolation_and_audit(channel, d1_env):
         data = c.get(view).json()
         assert data["state"] == "open" and len(data["messages"]) == 2
         assert data["messages"][-1]["delivery"] == expected
+        assert "waiting_since" not in data and data["response_seconds"] >= 0
         assert data["messages"][-1]["source"] == "whatsapp_cloud"
     with d1_env["SessionLocal"]() as db:
         audit = db.query(AuditLogModel).filter_by(event_type="WA_INBOX_REPLY").one()
@@ -194,6 +196,7 @@ def test_ambiguous_result_no_retry_and_late_status(channel, monkeypatch, outcome
     assert c.post(api+"/reply", headers=h, json=body).json()["state"] == outcome
     assert c.post(api+"/reply", headers=h, json=body).status_code == 409
     assert len(calls) == 1
+    assert c.get(view).json()["waiting_since"] and "response_seconds" not in c.get(view).json()
     link(msg("second"))
     if outcome == "unknown":
         receipt = dict(id="wamid.late", status="delivered", recipient_id=PHONE,

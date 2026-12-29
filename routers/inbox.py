@@ -6,7 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, case, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -15,11 +15,11 @@ from dependencies.db import get_db
 from models import (CustomerModel as Customer, LeadModel as Lead, UserModel as User,
                     InboxThread as Thread, InboxMessage as Message, InboxTemplate as Template,
                     WhatsAppInboxEvent as Event, WhatsAppInboxReply as Reply)
-from services import wa_replies
+from services import inbox_team, wa_replies
 from services.audit import record_audit_event
 
 router = APIRouter(prefix="/api/inbox", dependencies=[Depends(require_module("CORE")), Depends(verify_csrf)])
-team = require_roles("OWNER_ADMIN", "CREDIT_ADVISOR", "SALES_AGENT", "OPERATIONS_OFFICER")
+team = require_roles(*inbox_team.ROLES)
 admin = require_roles("OWNER_ADMIN")
 Channel = Literal["whatsapp", "email", "instagram", "messenger"]
 State = Literal["pending", "open", "resolved"]
@@ -101,9 +101,52 @@ def stamp(value):
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
 
 
+class Assignment(Input):
+    assigned_user_id: int | None = Field(gt=0, le=2147483647, strict=True)
+    revision: int = Field(ge=0, le=2147483646, strict=True)
+
+
+class Read(Input):
+    last_id: int = Field(gt=0, le=2147483647, strict=True)
+
+
+@router.get("/team")
+def roster(response: Response, user: User = Depends(team), db: Session = Depends(get_db)):
+    response.headers["Cache-Control"] = "no-store"
+    rows = inbox_team.members(db, user.tenant_id).with_entities(User.id, User.full_name).order_by(User.full_name, User.id)
+    return dict(user_id=user.id, items=[dict(id=u.id, name=u.full_name) for u in rows])
+
+
+@router.get("/summary")
+def summary(response: Response, thread_id: int | None = Query(None, gt=0),
+            user: User = Depends(team), db: Session = Depends(get_db)):
+    response.headers["Cache-Control"] = "no-store"
+    unseen = inbox_team.unread(user).subquery()
+    current = case((unseen.c.thread_id == thread_id, unseen.c.id))
+    count, latest, focused = db.execute(select(
+        func.count(unseen.c.id), func.max(unseen.c.id), func.max(current))).one()
+    result = dict(user_id=user.id, tenant_id=user.tenant_id, unread=count, latest=latest)
+    if thread_id:
+        result["thread_latest"] = focused
+    return result
+
+
+@router.post("/threads/{key}/read")
+def mark_read(key: int, data: Read, user: User = Depends(team), db: Session = Depends(get_db)):
+    return inbox_team.mark_read(db, user, key, data.last_id)
+
+
+@router.patch("/threads/{key}/assignment")
+def assign(key: int, data: Assignment, user: User = Depends(team), db: Session = Depends(get_db)):
+    find(db, user, Thread, key, True)
+    return inbox_team.assign(db, user, key, data.assigned_user_id, data.revision)
+
+
 @router.get("/threads")
 def threads(search: str = Query("", max_length=120), state: State | None = None,
             channel: Channel | None = None, page: int = Query(1, ge=1, le=100000),
+            assignee: str | None = Query(None, pattern=r"^(mine|unassigned|[1-9][0-9]{0,9})$"),
+            unread_only: bool = False,
             user: User = Depends(team), db: Session = Depends(get_db)):
     t = user.tenant_id
     latest = select(func.max(Message.id)).where(
@@ -115,6 +158,7 @@ def threads(search: str = Query("", max_length=120), state: State | None = None,
                        Customer.tenant_id == t)).join(
         Message, and_(Message.id == latest, Message.tenant_id == t)).outerjoin(
         Reply, and_(Reply.tenant_id == t, Reply.outgoing_key == Message.request_key)).filter(Thread.tenant_id == t)
+    q = inbox_team.with_team(q, user, assignee, unread_only)
     if state:
         q = q.filter(Thread.state == state)
     if channel:
@@ -122,10 +166,12 @@ def threads(search: str = Query("", max_length=120), state: State | None = None,
     if term := search.strip():
         q = q.filter(name.icontains(term, autoescape=True))
     rows = q.order_by(Thread.updated.desc(), Thread.id.desc()).offset((page-1)*30).limit(31).all()
+    metrics = inbox_team.timings(db, t, [row[0].id for row in rows[:30]])
     return dict(more=len(rows)>30, items=[
         dict(id=r.id, channel=r.channel, name=n, state=r.state, updated=stamp(r.updated), preview=b[:140],
-             delivery=wa_replies.display_state(delivery, created))
-        for r,n,b,created,delivery in rows[:30]])
+             delivery=wa_replies.display_state(delivery, created),
+             **inbox_team.metadata(*info), **metrics.get(r.id, {}))
+        for r,n,b,created,delivery,*info in rows[:30]])
 
 
 @router.get("/contacts/{kind}/{key}")
@@ -143,7 +189,11 @@ def history(kind: Kind, key: int, user: User = Depends(team), db: Session = Depe
 @router.get("/threads/{key}")
 def detail(key: int, response: Response, before: int | None = Query(None, gt=0),
            user: User = Depends(team), db: Session = Depends(get_db)):
-    r = find(db, user, Thread, key)
+    query = db.query(Thread).filter_by(tenant_id=user.tenant_id, id=key)
+    row = inbox_team.with_team(query, user, thread_id=key).first()
+    if row is None:
+        raise HTTPException(404, "Not found")
+    r, *info = row
     response.headers["Cache-Control"] = "no-store"
     q = db.query(Message, User.full_name, Event.id, Reply.state).select_from(Message).outerjoin(
         Reply, and_(Reply.tenant_id == user.tenant_id, Reply.outgoing_key == Message.request_key)
@@ -156,6 +206,7 @@ def detail(key: int, response: Response, before: int | None = Query(None, gt=0),
         q = q.filter(Message.id < before)
     rows = q.order_by(Message.id.desc()).limit(51).all()
     return dict(id=r.id, person=person(db,user,r), channel=r.channel, state=r.state, more=len(rows)>50,
+                **inbox_team.metadata(*info), **inbox_team.timings(db, user.tenant_id, [key]).get(key, {}),
                 whatsapp=wa_replies.options(db, user, r) if before is None else None,
                 messages=[dict(id=m.id, body=m.body, direction=m.direction, author=a, created=stamp(m.created),
                                source="whatsapp_cloud" if event_id or delivery else "manual",
@@ -240,4 +291,3 @@ def remove(key: int, user: User = Depends(admin), db: Session = Depends(get_db))
     db.delete(item)
     save(db,user,"INBOX_TEMPLATE_DELETE",item)
     return dict(id=key)
-

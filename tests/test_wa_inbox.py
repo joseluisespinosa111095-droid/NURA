@@ -90,6 +90,7 @@ def test_manual_confirmation_replay_audit_and_shared_phone(setup, d1_env):
     assert len(items) == 2 and items[0]["phone"] == PHONE
     assert c.get(QUEUE+"?summary=true").json() == {"enabled": True, "count": 2}
     assert c.get("/api/inbox/threads").json()["items"] == []
+    assert c.get("/api/inbox/summary").json()["unread"] == 0
     path = QUEUE + f"/{items[-1]['id']}/link"
     assert c.post(path, json=data).status_code == 403
     assert c.post(path, headers=h, json={**data, "confirm": False}).status_code == 403
@@ -101,6 +102,7 @@ def test_manual_confirmation_replay_audit_and_shared_phone(setup, d1_env):
     assert post(c, msg()).is_success
     assert c.post(path, headers=h, json=data).json() == saved.json()
     assert c.get(QUEUE).json()["items"] == items[:1]
+    assert c.get("/api/inbox/summary").json()["unread"] == 1
     url = f"/api/inbox/threads/{thread}"
     detail = c.get(url).json()
     assert detail["state"] == "pending" and detail["person"]["id"] == data["contact_id"]

@@ -23,7 +23,7 @@ const Inbox = (() => {
         return `<i class="${channel}" title="${channels[channel]}"><svg width="19" height="19" role="img" aria-label="${channels[channel]}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">${path[channel]}</svg></i>`;
     };
     const drafts=new Map();
-    let stopReview;
+    let stopReview, team;
     let viewer, version=0, listToken=0, paneToken=0, timer, target, patterns, page=1;
     const allowed = () => !!viewer && ['OWNER_ADMIN','OPERATIONS_OFFICER','SALES_AGENT','CREDIT_ADVISOR'].includes(viewer.role);
     const owner = () => viewer?.role==='OWNER_ADMIN';
@@ -32,6 +32,9 @@ const Inbox = (() => {
         if(viewer!==user) drafts.clear();
         viewer=user && hasModule('CORE',user) ? user : null;
         document.getElementById('side-btn-inbox').classList.toggle('module-hidden',!allowed());
+        team?.stop();
+        team=allowed() && viewer.id && viewer.tenant_id
+            ? InboxTeam.connect({viewer,root,$,t,api,dialog,error,list,openThread}) : null;
         target=null;
         navigate(root.classList.contains('active')?'inbox':'');
     }
@@ -57,6 +60,7 @@ const Inbox = (() => {
         switchTab('inbox');
     }
     function navigate(tab) {
+        team?.clearView();
         InboxReplies.discard();
         stopReview?.();
         stopReview=undefined;
@@ -76,6 +80,9 @@ const Inbox = (() => {
             <input type="search" id="ib-search" maxlength="120" placeholder="${t('Buscar cliente','Find customer')}" aria-label="${t('Buscar cliente','Find customer')}">
             <div class="ib-line"><select aria-label="${t('Estado','Status')}" id="ib-state">${options({'':t('Todas','All'),...states()})}</select>
             <select aria-label="${t('Canal','Channel')}" id="ib-channel">${options({'':t('Canales','Channels'),...channels})}</select></div>
+            <div class="ib-line"><select id="ib-assignee" aria-label="${t('Responsable','Assignee')}">
+                ${options({'':t('Todo el equipo','Whole team'),mine:t('Mis conversaciones','Assigned to me'),unassigned:t('Sin asignar','Unassigned')})}</select>
+                <button type="button" id="ib-unread" aria-pressed="false">${t('Sin leer','Unread')}</button></div>
             <div id="ib-list"></div></aside><div id="ib-pane"></div></div><dialog id="ib-dialog"></dialog>`;
         if(owner()) stopReview=InboxWhatsApp.mount({$,t,esc,date,dialog,api,picker,viewer,
             linked:id=>{list(1);openThread(id);}});
@@ -83,12 +90,19 @@ const Inbox = (() => {
         bind('new',picker);
         bind('manage',()=>manage());
         $('#ib-search').oninput=()=>{clearTimeout(timer); listToken++; timer=setTimeout(()=>list(1),250);};
-        $('#ib-state').onchange=$('#ib-channel').onchange=()=>list(1);
+        $('#ib-state').onchange=$('#ib-channel').onchange=$('#ib-assignee').onchange=()=>list(1);
+        bind('unread',e=>{
+            const button=e.currentTarget;
+            button.setAttribute('aria-pressed',String(button.getAttribute('aria-pressed')!=='true'));
+            list(1);
+        });
+        team?.enter();
         list(1);
         idle();
         if(requested) choose(requested);
     }
     function idle(){
+        team?.clearView();
         paneToken++;
         root.classList.remove('ib-focus');
         $('#ib-pane').dataset.thread=''; highlight();
@@ -104,14 +118,18 @@ const Inbox = (() => {
     async function list(n=page) {
         const token=++listToken, box=$('#ib-list');
         const query=new URLSearchParams({page:n,search:$('#ib-search').value});
-        for(const key of ['state','channel']) if($('#ib-'+key).value) query.set(key,$('#ib-'+key).value);
+        if($('#ib-unread').getAttribute('aria-pressed')==='true') query.set('unread_only','true');
+        for(const key of ['state','channel','assignee']) if($('#ib-'+key).value) query.set(key,$('#ib-'+key).value);
         try{
             const r=await api('/threads?'+query);
             if(token!==listToken) return;
+            if(!r.items.length && n>1)return list(n-1);
+            team?.sync(r.items);
             page=n;
             box.innerHTML=r.items.map(x=>`<button type="button" class="ib-item" data-thread="${x.id}">
                 ${icon(x.channel)}<span><strong>${esc(x.name)}</strong><span>${esc(x.preview)}</span>
-                <small>${x.delivery?InboxReplies.label(x.delivery,t)+' · ':''}${states()[x.state]} · ${date(x.updated)}</small></span>${x.state==='pending'?'<b>●</b>':''}</button>`).join('')||
+                <small>${x.delivery?InboxReplies.label(x.delivery,t)+' · ':''}${states()[x.state]} · ${date(x.updated)}</small>
+                ${InboxTeam.row(x,viewer,t,esc)}</span>${x.unread?`<b class="ib-unseen" aria-label="${x.unread} ${t('sin leer','unread')}">${x.unread}</b>`:''}</button>`).join('')||
                 `<p>${t('Sin conversaciones en esta vista.','No conversations in this view.')}</p>`;
             box.querySelectorAll('[data-thread]').forEach(b=>b.onclick=()=>openThread(Number(b.dataset.thread)));
             highlight();
@@ -200,6 +218,7 @@ const Inbox = (() => {
         highlight();
         $('#ib-pane').innerHTML=`<div class="ib-chat"><div class="ib-line ib-bar">${btn('back','‹ Inbox')}${icon(c)}
             <strong>${esc(p.name)}</strong>${r.id?btn('toggle',r.state==='resolved'?t('Reabrir','Reopen'):t('Resolver','Resolve')):''}</div>
+            ${r.id&&team?'<div id="ib-team" class="ib-line"></div>':''}
             <div class="ib-log">${r.more?btn('older',t('Ver anteriores','Load earlier')):''}${r.messages.map(bubble).join('')}</div>
             <div id="ib-wa-actions" hidden></div>
             <div class="ib-compose"><div class="ib-line">
@@ -222,6 +241,7 @@ const Inbox = (() => {
         InboxReplies.mount({r,$,t,esc,date,dialog,api,viewer,reload:()=>{list();openThread(r.id);}});
         const log=$('.ib-log'),issue=$('#ib-issue'),body=$('#ib-body'),dir=$('#ib-direction');
         log.scrollTop=log.scrollHeight;
+        team?.show(r);
         let oldest=r.messages[0]?.id;
         bind('older',async e=>{
             const b=e.currentTarget;

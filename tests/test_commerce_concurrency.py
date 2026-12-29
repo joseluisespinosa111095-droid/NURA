@@ -410,3 +410,46 @@ def test_wa_review_one_message_on_concurrent_delivery_and_link(register, monkeyp
     with sessions() as db:
         assert db.query(WhatsAppInboxReply).filter_by(tenant_id=tenant).count() == 1
         assert db.query(InboxMessage).filter_by(tenant_id=tenant, thread_id=a["id"]).count() == 2
+
+
+def test_shared_inbox_concurrent_assignment_and_reads(register):
+    from fastapi import Response
+    from models import InboxMessage, InboxRead
+    from routers.inbox import Assignment, Entry, Read, append, assign, detail, mark_read, summary
+
+    sessions, tenant, actors, _ = register
+    with sessions() as db:
+        cid = db.query(CustomerModel).filter_by(tenant_id=tenant).one().id
+        for _ in range(2):
+            data = Entry(kind="customer", contact_id=cid, channel="email", direction="incoming",
+                         body="Test", request_key=uuid4())
+            thread = append(data, db.get(UserModel, actors[0]), db)["id"]
+        ids = [m.id for m in db.query(InboxMessage).filter_by(tenant_id=tenant).order_by(InboxMessage.id)]
+    barrier = Barrier(2)
+
+    def claim(actor):
+        with sessions() as db:
+            user = db.get(UserModel, actor)
+            barrier.wait(timeout=5)
+            try:
+                assign(thread, Assignment(assigned_user_id=actor, revision=0), user, db)
+                return 200
+            except HTTPException as exc:
+                return exc.status_code
+
+    def read(mid):
+        with sessions() as db:
+            user = db.get(UserModel, actors[0])
+            barrier.wait(timeout=5)
+            return mark_read(thread, Read(last_id=mid), user, db)["id"]
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(claim, actors)) == [200, 409]
+        assert list(pool.map(read, ids)) == [thread, thread]
+    with sessions() as db:
+        assert db.get(InboxRead, (tenant, thread, actors[0])).through_id == ids[-1]
+        user = db.get(UserModel, actors[1])
+        assert summary(Response(), thread, user, db)["thread_latest"] == ids[-1]
+        view = detail(thread, Response(), None, user, db)
+        assert view["assigned_user_id"] in actors and view["revision"] == 1
+        assert view["unread"] == 2 and view["waiting_since"]

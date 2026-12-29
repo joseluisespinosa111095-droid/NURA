@@ -127,3 +127,31 @@
     #tab-inbox #ib-wa-reply {flex-grow:1}
     #tab-inbox #ib-wa-actions button {padding-inline:6px}
 }
+
+/* Shared Inbox */
+#ib-count[hidden]{display:none!important}
+#ib-count,#ib-list .ib-unseen{
+    flex:none;background:var(--nura-brand,#0066cc);color:white;
+    min-width:22px;text-align:center;font-size:12px;border-radius:20px;padding:3px 6px
+}
+#ib-count{margin-left:auto}
+#tab-inbox #ib-unread{white-space:nowrap;flex:none}
+#tab-inbox #ib-unread[aria-pressed=true]{
+    box-shadow:inset 0 0 0 2px var(--nura-link,#0066cc);
+    color:var(--nura-link,#0066cc)
+}
+#ib-team{padding:0 12px 8px}
+#ib-team :is(button,strong,small){min-width:0;font-size:12px;line-height:1.25}
+#ib-team :is(button,strong){max-width:39%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ib-team #ib-reload{margin-left:auto;flex-shrink:0}
+#tab-inbox #ib-team button{font-size:12px;min-height:34px;padding:6px 9px}
+#ib-team small{flex:1}
+#ib-pane .ib-log{min-height:76px}
+#ib-pane .ib-chat{overflow:auto}
+#tab-inbox .ib-side{min-width:0}
+@media(max-width:850px){
+    #ib-team{padding:0 8px 6px}
+    #tab-inbox #ib-team button{min-height:40px}
+    #ib-pane .ib-person{max-height:107px}
+    .ib-side{gap:7px}
+}
