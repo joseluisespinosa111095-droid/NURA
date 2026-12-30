@@ -35,9 +35,11 @@ Para ajustar los avisos del equipo, abre **Tu Día → Ajustar seguimientos** co
 4. En el chat vinculado, pulsa **+** para ver las acciones disponibles según tu rol y los módulos del negocio. Puedes agendar, cotizar, registrar una venta, crear un seguimiento, abrir el perfil o guardar una nota interna. Las notas quedan en NURA y son visibles para el equipo.
 5. Consulta el estado de cada envío. **Aceptado** indica que Meta recibió la solicitud. **Entregado** confirma la entrega. Si el resultado está sin confirmar, revisa el estado antes de volver a enviar.
 
-**Alcance del piloto.** Solo una cuenta autorizada puede responder a los dos números de prueba con consentimiento. El acceso temporal de Meta requiere renovación. Si varios envíos fallan, comprueba su vigencia y los permisos de la línea antes de reintentar. Consulta la [guía de operación](docs/INBOX_05.md).
+**Alcance del piloto.** Solo una cuenta autorizada puede responder a los dos números de prueba con consentimiento. Si se usa un acceso temporal de Meta, hay que renovarlo. Si varios envíos fallan, comprueba su vigencia y los permisos de la línea antes de reintentar. Consulta la [guía de operación](docs/INBOX_05.md).
 
-**Pendiente de ampliar.** El piloto se limita a texto. Quedan pendientes el acceso de larga duración, la actualización en tiempo real del chat abierto, las notificaciones en segundo plano, los archivos multimedia y la conexión de una línea propia por negocio.
+**Actualización automática.** Con el Inbox visible, el operador del piloto recibe avisos de cambios en los chats vinculados, los de **Sin registrar** y los estados de entrega. El chat se actualiza sin pulsar **Actualizar**. Si se corta la conexión, las consultas periódicas siguen activas. El contador de no leídos solo incluye el historial compartido.
+
+**Pendiente de ampliar.** El piloto se limita a texto. Quedan pendientes las notificaciones en segundo plano, los archivos multimedia y la conexión de una línea propia por negocio.
 
 ## Technical overview
 
@@ -143,7 +145,7 @@ Disabled by default. This separate webhook accepts signed text messages for expl
 
 ### INBOX-06 · Shared Inbox
 
-CORE teams can claim and transfer conversations, filter by assignee and unread status, and see waiting and response times. The sidebar counter and in-app notices are personal. While NURA is visible, it checks for unread messages every 25 seconds. Choose **Ver nuevos** to refresh an open conversation. They only cover entries already in the shared history. See [permissions and timing rules](docs/INBOX_06.md).
+CORE teams can claim and transfer conversations, filter by assignee and unread status, and see waiting and response times. The sidebar counter and in-app notices are personal. While NURA is visible, it checks for unread messages every 25 seconds. Outside the live WhatsApp pilot, choose **Ver nuevos** to refresh an open conversation. They only cover entries already in the shared history. See [permissions and timing rules](docs/INBOX_06.md).
 
 ### INBOX-07 · Appointment reminders
 

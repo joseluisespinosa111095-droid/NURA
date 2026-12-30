@@ -19,7 +19,7 @@ from models import (CustomerModel, LeadModel, TenantModel, UserModel, InboxThrea
                     WhatsAppPendingReply as Pending)
 from schemas.core_crm import CustomerCreateRequest
 from routers.customers import stage_customer
-from services import wa_pending, wa_contacts, wa_webhook, wa_replies, wa_appointments
+from services import wa_live, wa_pending, wa_contacts, wa_webhook, wa_replies, wa_appointments
 from services.wa_webhook import bindings, scope_key
 from services.audit import record_audit_event
 from services.modules import is_module_enabled
@@ -67,6 +67,7 @@ def parse_text(msg):
 def webhook(data: dict = Depends(authenticated_event), db: Session = Depends(get_db)):
     routes = {pair: (tid, origin) for tid, (pair, origin) in wa_webhook.inbox_routes().items()}
     insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else postgres_insert
+    changed = set()
     for entry in wa_webhook.objects(data, "entry"):
         for change in wa_webhook.objects(entry, "changes"):
             value = change.get("value")
@@ -93,13 +94,34 @@ def webhook(data: dict = Depends(authenticated_event), db: Session = Depends(get
                     if saved is not None:
                         wa_replies.receive_stop(db, tid, scope_key(pair), fields)
                         wa_contacts.route_incoming(db, db.get(Event, saved))
+                        if pilot:
+                            changed.add((tid, scope_key(pair)))
             for status in wa_webhook.objects(value, "statuses"):
                 if pilot and (not isinstance(status.get("recipient_id"), str)
                               or status["recipient_id"] not in pilot.recipients):
                     continue
-                wa_replies.receipt(db, tid, scope_key(pair), status, pilot=pilot)
+                if wa_replies.receipt(db, tid, scope_key(pair), status, pilot=pilot) and pilot:
+                    changed.add((tid, scope_key(pair)))
     db.commit()
+    for scope in changed:
+        wa_live.publish(scope)
     return {"ok": True}
+
+
+def live_scope(user: UserModel = Depends(owner), db: Session = Depends(get_db)):
+    cfg = wa_replies.configuration(user)
+    if not cfg or not cfg.get("pilot"):
+        raise HTTPException(403)
+    scope = (user.tenant_id, cfg["binding"])
+    db.close()  # Release the authentication transaction before waiting.
+    return scope
+
+
+@router.get("/changes", dependencies=review)
+async def changes(request: Request, response: Response, scope=Depends(live_scope),
+                  after: str = Query(..., pattern=r"^[0-9a-f]{32}$")):
+    response.headers["Cache-Control"] = "no-store"
+    return {"cursor": await wa_live.wait(scope, after, request)}
 
 
 def queue(db, tid, pair):
@@ -120,7 +142,9 @@ def pending(response: Response, before: int | None = Query(None, gt=0, le=214748
         ids = q.with_entities(func.max(Event.id)).group_by(Event.phone, Event.sender_id)
         q = q.filter(Event.id.in_(ids))
     if summary:
-        return {"enabled": True, "count": q.count(), **({"grouped": True} if grouped else {})}
+        # Snapshot before counting so an arrival during the query wakes the next wait.
+        live = {"grouped": True, "cursor": wa_live.version((user.tenant_id, cfg["binding"]))} if grouped else {}
+        return {"enabled": True, "count": q.count(), **live}
     if before:
         q = q.filter(Event.id < before)
     rows = q.order_by(Event.id.desc()).limit(21).all()

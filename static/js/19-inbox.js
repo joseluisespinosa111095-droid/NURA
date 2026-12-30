@@ -48,7 +48,7 @@ const Inbox = (() => {
         target=null;
         navigate(root.classList.contains('active')?'inbox':'');
     }
-    async function api(path, method='GET',data) {
+    async function api(path, method='GET',data,signal) {
         const v=version;
         const checkSession=()=>{
             if(v!==version) throw Error('stale');
@@ -59,7 +59,7 @@ const Inbox = (() => {
         };
         checkSession();
         const url=path.startsWith('/directory?')||path.startsWith('/directory/')?'/api'+path:'/api/inbox'+path;
-        const res=await fetch(url,{method,headers:{'Content-Type':'application/json','X-CSRF-Token':session},
+        const res=await fetch(url,{method,signal,headers:{'Content-Type':'application/json','X-CSRF-Token':session},
             body:data ? JSON.stringify(data) : undefined,cache:'no-store'});
         if(!res.ok) throw Error(String(res.status));
         const json=await res.json();
@@ -113,6 +113,11 @@ const Inbox = (() => {
             <div id="ib-list"></div></aside><div id="ib-pane"></div></div><dialog id="ib-dialog"></dialog>`;
         if(owner())$('#ib-private').hidden=true;
         if(owner()) review=InboxWhatsApp.mount({$,t,esc,date,dialog,api,picker,viewer,
+            onLive:()=>{
+                team?.refresh();
+                list();
+                $('#ib-wa-actions')?.dispatchEvent(new Event('wa-update'));
+            },
             onQueue:items=>{privateRows=items;drawPrivate();},
             linked:id=>{chooseFilter('all');openThread(id);}});
         bind('integrations',Integrations.open);

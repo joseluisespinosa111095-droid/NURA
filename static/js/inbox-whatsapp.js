@@ -1,12 +1,49 @@
 /* Private review and explicit owner approval. Only the restricted operator can send to an approved, signed source. */
 const InboxWhatsApp = (() => {
-    function mount({$,t,esc,date,dialog,api,picker,viewer,linked,onQueue}) {
+    function mount({$,t,esc,date,dialog,api,picker,viewer,linked,onQueue,onLive}) {
         const entry=$('#ib-wa-review'), modal=$('#ib-dialog'), csrf=getCookie('csrf_token');
         const path='/whatsapp/pending';
         let timer, revision=0, polling=0, reviewing=false, active=true;
         const valid=()=>active && entry.isConnected && !document.hidden && viewer===currentUser &&
             viewer.role==='OWNER_ADMIN' && csrf===getCookie('csrf_token');
         const current=seq=>valid() && reviewing && modal.open && revision===seq;
+        let watch, cursor, retry;
+        const isCursor=value=>typeof value==='string' && /^[a-f0-9]{32}$/.test(value);
+        function stopWatch(){
+            clearTimeout(retry);
+            watch?.abort();
+            watch=null;
+        }
+        function changed(){
+            onLive();
+            modal.querySelector('.ib-private')?.dispatchEvent(new Event('wa-update'));
+        }
+        // A single bounded long poll per visible pilot Inbox. Keep the ordinary
+        // reconciliation timers during restarts, lost requests and offline use.
+        async function listen(){
+            if(watch || !valid() || !isCursor(cursor))return;
+            const controller=watch=new AbortController();
+            const deadline=setTimeout(()=>controller.abort(),28000);
+            let delay=5000;
+            try{
+                const next=await api('/whatsapp/changes?after='+cursor,'GET',undefined,controller.signal);
+                if(controller!==watch || !valid() || !isCursor(next.cursor))return;
+                delay=500;
+                if(next.cursor!==cursor){
+                    cursor=next.cursor;
+                    changed();
+                    refresh();
+                }
+            }catch(e){
+                if(['401','403','404','stale'].includes(e.message))cursor=null;
+            }finally{
+                clearTimeout(deadline);
+                if(controller===watch){
+                    watch=null;
+                    if(valid() && cursor)retry=setTimeout(listen,delay);
+                }
+            }
+        }
         function closeReview() {
             if(!reviewing)return;
             reviewing=false;
@@ -16,13 +53,17 @@ const InboxWhatsApp = (() => {
         }
         function onClose(){ if(!modal.open)closeReview(); }
         function visibility(){
+            stopWatch();
             clearTimeout(timer);
             polling++;
             if(!valid()){
                 entry.hidden=true;
                 onQueue([]);
                 closeReview();
-            }else refresh();
+            }else{
+                if(cursor)changed();
+                refresh();
+            }
         }
         async function refresh() {
             clearTimeout(timer);
@@ -31,6 +72,10 @@ const InboxWhatsApp = (() => {
             try{
                 const r=await api(path+'?summary=true');
                 if(ticket!==polling || !valid())return;
+                if(r.enabled && r.grouped && isCursor(r.cursor)){
+                    if(!cursor)cursor=r.cursor;
+                    if(!watch){clearTimeout(retry);listen();}
+                }else{stopWatch();cursor=null;}
                 if(!r.enabled){onQueue([]);entry.hidden=true;closeReview();return;}
                 entry.textContent=t('WhatsApp · Por vincular','WhatsApp · To link')+' ('+r.count+')';
                 entry.hidden=false;
@@ -46,7 +91,7 @@ const InboxWhatsApp = (() => {
             }catch(e){
                 if(ticket!==polling || !valid())return;
                 onQueue([]);
-                if(e.message==='401'||e.message==='403'){entry.hidden=true;closeReview();return;}
+                if(e.message==='401'||e.message==='403'){stopWatch();cursor=null;entry.hidden=true;closeReview();return;}
                 entry.classList.remove('ib-grouped');
                 entry.textContent=t('WhatsApp · Reintentar','WhatsApp · Retry');
                 entry.hidden=false;
@@ -284,7 +329,12 @@ const InboxWhatsApp = (() => {
                     const r=await api(base+'/chat');
                     if(ready()&&tick===ticket)display(r,follow);
                 }catch(e){
-                    if(ready()&&tick===ticket){pending=null;warning(e);}
+                    if(ready()&&tick===ticket){
+                        pending=null;
+                        warning(e);
+                        if(!['401','403','404','409','stale'].includes(e.message))
+                            timeout=setTimeout(()=>update(),7000);
+                    }
                 }finally{
                     if(ready()&&tick===ticket){
                         controls();
@@ -330,6 +380,7 @@ const InboxWhatsApp = (() => {
                     e.preventDefault();send.click();
                 }
             };
+            box.addEventListener('wa-update',()=>update());
             controls();await update(true);
         }
         async function show(before){
@@ -412,14 +463,17 @@ const InboxWhatsApp = (() => {
         entry.onclick=()=>show();
         modal.addEventListener('close',onClose);
         document.addEventListener('visibilitychange',visibility);
+        window.addEventListener('pagehide',stopWatch);
         window.addEventListener('pagehide',closeReview);
         refresh();
         return {openPrivate,stop:()=>{
             active=false;
+            stopWatch();
             clearTimeout(timer);
             closeReview();
             modal.removeEventListener('close',onClose);
             document.removeEventListener('visibilitychange',visibility);
+            window.removeEventListener('pagehide',stopWatch);
             window.removeEventListener('pagehide',closeReview);
         }};
     }

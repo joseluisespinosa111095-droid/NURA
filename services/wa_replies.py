@@ -399,7 +399,7 @@ def receipt(db, tenant, binding, status, *, pilot=None):
     item.provider_id, item.state = mid, state
     db.flush()
     if private or item.appointment_id is not None:
-        return  # A proactive reminder never answers a pending question.
+        return True  # A proactive reminder never answers a pending question.
     # A late receipt must not resolve a subsequent inbound or undo a manual resolution.
     sent = db.query(Message).filter_by(tenant_id=tenant, request_key=item.outgoing_key).one()
     thread = db.query(Thread).filter_by(tenant_id=tenant, id=sent.thread_id).with_for_update().first()
@@ -410,3 +410,4 @@ def receipt(db, tenant, binding, status, *, pilot=None):
                     Reply.tenant_id == tenant, Reply.appointment_id.isnot(None)))).first():
         thread.state = "pending" if state == "failed" else "open"
         db.flush()
+    return True
