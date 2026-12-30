@@ -218,6 +218,7 @@ def test_media_in_chat(width):
         const person={kind:'customer',id:42,name:'Ana Test',state:'ACTIVE'};
         const created=new Date().toISOString(),sent=[],check={};
         const item={id:21,channel:'whatsapp',name:person.name,preview:'Foto',state:'open',updated:created};
+        const png=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg=='),ch=>ch.charCodeAt(0));
         const incoming={id:13,body:'Foto',author:'Ana',created,direction:'incoming',source:'whatsapp_cloud',
                         media:{id:'uuid',kind:'image',name:'Foto.png',mime:'image/png'}};
         const wa={chat:true,reply_to:13,until:new Date(Date.now()+3600000).toISOString(),hint:'•••• 1111'};
@@ -229,7 +230,7 @@ def test_media_in_chat(width):
                 return Response.json({id:21,state:'accepted'});
             }
             if(url==='/api/inbox/threads/21')return Response.json({...item,messages:[incoming],person,whatsapp:wa});
-            if(url.endsWith('/media/uuid'))return new Response(new Blob(['test'],{type:'image/png'}));
+            if(url.endsWith('/media/uuid'))return new Response(new Blob([png],{type:'image/png'}));
             if(url.includes('quote_id='))return new Response(new Blob(['%PDF-'],{type:'application/pdf'}),
                 {headers:{'X-Quote-Version':'version'}});
             if(url.includes('/quotes?'))return Response.json({items:[{id:8,number:'Q8',amount:12,status:'quoted'}]});
@@ -249,7 +250,7 @@ def test_media_in_chat(width):
         const draft=get('#ib-wa-text');draft.value='Borrador';
         click('#ib-plus');click('#ib-file');
         const input=get('#ib-media input'),dt=new DataTransfer();
-        dt.items.add(new File(['test'],'foto.png',{type:'image/png'}));
+        dt.items.add(new File([png],'foto.png',{type:'image/png'}));
         Object.defineProperty(input,'files',{value:dt.files});
         input.dispatchEvent(new Event('change'));
         check.review=!sent.length&&!get('#ib-media-send').hidden&&get('#ib-media').scrollWidth<=get('#ib-media').clientWidth+2;
@@ -284,6 +285,7 @@ def test_media_in_chat(width):
         again.dispatchEvent(new Event('change'));
         click('#ib-media-send');
         await wait(()=>get('#ib-media [role=status]')?.textContent.includes('131030'));
+        get('#ib-media img').dispatchEvent(new Event('error'));
         check.failure=sent.length===3&&get('#ib-media-send').hidden&&
             get('#ib-media [role=status]').textContent.includes('destinatario');
         close();

@@ -83,8 +83,12 @@ const InboxMedia = (() => {
                 if(kind==='audio'||kind==='video'){player.controls=true;player.playsInline=true;}
                 if(kind==='iframe')player.title=name;
                 if(kind==='img')player.alt=name;
+                // Decoding may finish after the send. Never overwrite delivery information.
+                player.onerror=()=>{
+                    if(!preview.contains(player))return;
+                    player.replaceWith(document.createTextNode(t('Sin vista previa en este dispositivo.','No preview on this device.')));
+                };
                 player.src=url;
-                player.onerror=()=>{status.textContent=t('Sin vista previa en este dispositivo.','No preview on this device.');};
             }
             if(download){
                 const a=el('a',t('Descargar','Download'),preview);
