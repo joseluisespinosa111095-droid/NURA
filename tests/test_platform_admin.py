@@ -592,6 +592,7 @@ def test_c_fastapi_route_inventory_and_effective_dependency_coverage(p3_env):
         ("GET", "/api/wa-pilot/webhook"),
         ("POST", "/api/wa-pilot/webhook"),
         ("GET", "/"),
+        ("GET", "/privacidad"),
         ("GET", "/api/health"),
     }
     AUTH_OWN_ACCOUNT_ROUTES = {
