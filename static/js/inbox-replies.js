@@ -74,12 +74,14 @@ const InboxReplies = (() => {
         // Keep the live editor mounted across receipts, incoming texts and our own sends.
         async function refresh(afterSend){
             if(!area.isConnected)return;
-            if(!valid() || (busy&&!afterSend)){schedule();return;}
+            if(!valid() || (busy&&!afterSend) || (!afterSend && ($('#ib-dialog')?.open || $('#ib-tools')?.open))){
+                schedule();return;
+            }
             const ticket=++sequence;
             try{
                 const next=await api('/threads/'+r.id);
                 if(ticket!==sequence||!area.isConnected)return;
-                if(!valid())return;
+                if(!valid() || (!afterSend && ($('#ib-dialog')?.open || $('#ib-tools')?.open)))return;
                 const wa=next.whatsapp;
                 if(next.id!==r.id || !wa?.chat || wa.reason || wa.hint!==hint ||
                    next.person.id!==r.person.id || next.person.kind!==r.person.kind ||
@@ -149,6 +151,9 @@ const InboxReplies = (() => {
                 submit();
             }
         };
+        area.addEventListener('wa-update',()=>{
+            if(!busy && valid())schedule(80);
+        });
         schedule();
     }
     function mount({r,$,t,esc,date,dialog,api,reload,viewer,drafts,syncChat,reviewPending}){
@@ -207,10 +212,14 @@ const InboxReplies = (() => {
                 }
                 paused();
                 // Resume after an inbound, receipt or review in another tab without closing a dialog.
+                let timer,checking=false;
                 const check=async()=>{
+                    clearTimeout(timer);
+                    if(checking)return;
                     if(!area.isConnected)return;
                     if(valid()&&!modal.open&&!$('#ib-tools')?.open&&!$('.ib-manual')?.open){
                         try{
+                            checking=true;
                             const next=await api('/threads/'+r.id);
                             if(valid()&&!modal.open&&!$('#ib-tools')?.open&&!$('.ib-manual')?.open&&
                                 (next.whatsapp?.reason!==wa.reason||next.whatsapp?.review_id!==wa.review_id||
@@ -219,9 +228,11 @@ const InboxReplies = (() => {
                             }
                         }catch(e){if(e.message==='stale')return;}
                     }
-                    if(area.isConnected)setTimeout(check,12000);
+                    checking=false;
+                    if(area.isConnected)timer=setTimeout(check,12000);
                 };
-                setTimeout(check,12000);
+                area.addEventListener('wa-update',check);
+                timer=setTimeout(check,12000);
             }
             if(!wa.chat && !wa.reason && source)action(t('Responder por WhatsApp','Reply on WhatsApp'),()=>open(false),'reply',true);
             if(wa.reminders && viewer.role==='OWNER_ADMIN' && !['blocked','not_allowed','ambiguous','changed'].includes(wa.reason)){

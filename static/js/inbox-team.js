@@ -196,7 +196,7 @@ const InboxTeam = (() => {
             document.removeEventListener('visibilitychange',visible);
             reset();
         }
-        return {enter,show,sync,clearView,stop};
+        return {enter,show,sync,clearView,stop,refresh};
     }
     return {row,connect};
 })();

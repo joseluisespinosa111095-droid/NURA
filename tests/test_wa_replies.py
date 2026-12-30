@@ -823,3 +823,110 @@ def test_private_review_from_linked_pilot_never_publishes_on_open(channel, contr
     assert len(detail["messages"]) == 2 and not calls
     assert c.post(api+"/reply", headers=h, json=dict(payload(c, view),chat=True)).is_success
     assert len(calls)==1 and calls[0]["to"] == PHONE
+
+
+def test_live_pilot_scope_and_committed_changes(channel, controlled_pilot, monkeypatch):
+    c, h, link, calls, _ = channel
+    changes = ROOT + "/changes"
+
+    def cursor():
+        return c.get(QUEUE + "?summary=true").json()["cursor"]
+
+    initial = cursor()
+    assert c.get(changes, params={"after": "bad"}).status_code == 422
+    assert post(c, msg("bad"), secret="invalid").status_code == 403
+    assert post(c, msg("other", **{"from": "14155550124"})).is_success
+    assert cursor() == initial
+    view, api = urls(link(msg("first")))
+    linked = cursor()
+    assert linked != initial
+    assert post(c, msg("first")).is_success and cursor() == linked
+    assert c.post(api + "/reply", json=payload(c, view), headers=h).is_success
+    status = dict(id="wamid.out", status="delivered", recipient_id=PHONE)
+    assert post(c, statuses=[dict(status, recipient_id="14155550123")]).is_success
+    assert cursor() == linked
+    assert post(c, statuses=[status]).is_success
+    delivered = cursor()
+    assert delivered != linked
+    result = c.get(changes, params={"after": linked})
+    assert result.json() == {"cursor": delivered} and result.headers["cache-control"] == "no-store"
+    assert post(c, statuses=[status]).is_success and cursor() == delivered
+    assert post(c, msg("second", **{"from": "14155550123"})).is_success
+    assert cursor() != delivered and len(calls) == 1
+    other, _ = _login("ventas@clinicasur.mx")
+    assert other.get(changes, params={"after": linked}).status_code == 403
+    monkeypatch.setenv("WA_INBOX_SEND", "false")
+    assert c.get(changes, params={"after": linked}).status_code == 403
+    assert "cursor" not in c.get(QUEUE + "?summary=true").json()
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_live_whatsapp_inbox_without_manual_refresh(width):
+    from tests.test_broker_frontend import _run_cdp_eval
+    result = _run_cdp_eval("""(async()=>{
+        const get=s=>document.querySelector(s);
+        const wait=async fn=>{
+            for(let i=0;i<160;i++){
+                if(fn())return;
+                await new Promise(r=>setTimeout(r,15));
+            }
+            throw Error('Timeout '+fn);
+        };
+        await new Promise(r=>setTimeout(r,150));
+        currentUser={id:3,tenant_id:8,role:'OWNER_ADMIN',enabled_modules:['CORE'],full_name:'Test'};
+        NuraI18n.currentLang='es';
+        document.cookie='csrf_token=demo; path=/';
+        get('#auth-view').classList.add('hidden');
+        get('#app-view').classList.remove('hidden');
+        const person={kind:'customer',id:42,name:'Ana Test',state:'ACTIVE'};
+        const created=new Date().toISOString(),base='/api/inbox/whatsapp/pending';
+        const item={id:21,channel:'whatsapp',name:person.name,preview:'Hola',state:'open',updated:created};
+        const m={id:31,phone:'14155551111',created,body:'Nuevo',direction:'incoming'};
+        const pending=[m],messages=[{...m,id:13,source:'whatsapp_cloud'}];
+        const writes=[],checks={};
+        let release,signal,version=0;
+        const cursor=()=>String(version).padStart(32,'0');
+        window.fetch=async(url,opts={})=>{
+            if(opts.method==='POST')writes.push(url);
+            if(url===base+'?summary=true')return Response.json({enabled:true,grouped:true,count:1,cursor:cursor()});
+            if(url===base)return Response.json({enabled:true,grouped:true,items:[m]});
+            if(url===base+'/31/chat')return Response.json({messages:pending,phone:m.phone,event_ids:pending.map(x=>x.id),last_reply:0});
+            if(url==='/api/inbox/whatsapp/changes?after='+cursor()){
+                signal=opts.signal;
+                return new Promise(done=>release=()=>{
+                    version++;release=null;done(Response.json({cursor:cursor()}));
+                });
+            }
+            if(url.includes('/summary'))return Response.json({user_id:3,tenant_id:8,unread:0});
+            if(url.endsWith('/team'))return Response.json({user_id:3,items:[]});
+            if(url.endsWith('/templates'))return Response.json({items:[],business:'Test'});
+            if(url.endsWith('/threads/21'))return Response.json({...item,messages,person,whatsapp:{
+                chat:true,reply_to:messages.at(-1).id,until:created,hint:'1111'}});
+            return Response.json({items:[item]});
+        };
+        applyShellMode(false,currentUser);switchTab('inbox');
+        await wait(()=>release && get('[data-thread]'));
+        get('button[data-thread]').click();
+        await wait(()=>get('#ib-wa-text'));
+        const input=get('#ib-wa-text');
+        input.focus();input.value='Borrador';input.dispatchEvent(new Event('input'));
+        messages.push({...messages[0],id:14,body:'Llegó <em>nuevo</em>'});
+        release();
+        await wait(()=>get('[data-message="14"]'));
+        checks.linked=document.activeElement===input && input.value==='Borrador' && !get('.ib-log em');
+        get('#ib-back').click();
+        await wait(()=>get('[data-private]') && release);
+        get('[data-private]').click();
+        await wait(()=>get('#ib-pending-text') && !get('#ib-pending-text').disabled);
+        const draft=get('#ib-pending-text');
+        draft.value='Privado';draft.dispatchEvent(new Event('input'));
+        pending.push({...m,id:32,body:'Segunda pregunta'});
+        release();
+        await wait(()=>get('.ib-private .ib-log').textContent.includes('Segunda pregunta'));
+        checks.private=draft===get('#ib-pending-text') && draft.value==='Privado' && !writes.length;
+        await wait(()=>release);
+        Inbox.configure(null);
+        checks.logout=signal.aborted && !get('#tab-inbox').textContent;
+        return checks;
+    })()""", viewport_width=width)
+    assert result and all(result.values()), result
