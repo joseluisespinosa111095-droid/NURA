@@ -2,7 +2,7 @@
 
 Disabled by default. The restricted pilot provides a continuous manual chat for consenting participants. This change has no jobs, automatic sends, production credentials, client onboarding, marketing or approved-template management. Keep the integration disabled outside an explicitly authorized test. Receiving or linking a message never grants permission to contact a person.
 
-## Private media · review branch
+## Private media
 
 Migration 043 stores bytes in PostgreSQL and ties each file to an inbound event by business and line. Linking preserves the same attachment. Access requires the active pilot operator and an allowed number. Turning off pilot sending also closes file access. Monitor database and backup growth. Archived builds cannot downgrade while media rows exist.
 
@@ -12,7 +12,7 @@ Test with synthetic files first. Check microphone permission over HTTPS, cancel 
 
 ## Restricted pilot on Render
 
-Use the signed webhook in [INBOX-04](INBOX_04.md) with migration 042 and the updated public notice. Deploy the code before replacing the original receive-only binding. No testing against live contacts.
+Use the signed webhook in [INBOX-04](INBOX_04.md) with migration 043 and the updated public notice. Deploy the code before replacing the original receive-only binding. No testing against live contacts.
 
 1. Verify the owning tenant, dedicated Meta account and business line. Keep exactly one private WA_INBOX_BINDINGS row with the existing tenant_id, waba_id and phone_id. Replace test_from with test_senders (one or two unique full international digit strings), reply_operator (exact unique account email of one active OWNER_ADMIN) and reply_to (a separate array of consenting numbers drawn from test_senders, empty for no replies). Verify consent to storage and replies separately. Never put production values into source or logs.
 2. Keep WA_PILOT_ENABLED, WA_PILOT_SEND and WA_INBOX_REMINDERS false. Begin with WA_INBOX_SEND=false. For authorized manual replies, set a dedicated WA_INBOX_REPLY_TOKEN in private service variables and WA_INBOX_GRAPH_VERSION to a supported version. Enable WA_INBOX_SEND only for that test. Development WA_INBOX_SENDERS entries do not grant pilot access. A temporary token needs renewal before expiry. Disable sending and revoke it at the end of the test.

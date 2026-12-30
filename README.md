@@ -2,7 +2,7 @@
 
 NURA CRM reúne conversaciones, citas, cotizaciones, ventas y cobros en el historial de cada cliente. Cada negocio tiene sus propios datos, permisos y módulos.
 
-**Estado al 30 de diciembre de 2026** · [Inbox 2.0 · PR #57](https://github.com/joseluisespinosa111095-droid/NURA/pull/57) · Alembic `043` en esta rama de revisión
+**Estado al 30 de diciembre de 2026** · [WhatsApp en el Inbox · PR #60](https://github.com/joseluisespinosa111095-droid/NURA/pull/60) · Alembic `043`
 
 [Guía rápida](#guía-rápida) · [WhatsApp](#whatsapp-en-el-inbox) · [Modules](#what-is-available) · [Local setup](#local-development) · [Deployment](#deployment-and-schema-checks) · [Tests](#tests)
 
@@ -13,7 +13,7 @@ NURA CRM reúne conversaciones, citas, cotizaciones, ventas y cobros en el histo
 | Inicio y Tu Día | Consultar las citas de hoy debajo de las acciones de venta y cotización, revisar pendientes y retomar contactos. |
 | Agenda | Configurar horarios y pausas por integrante, consultar disponibilidad y reprogramar citas sin perder el historial. |
 | Inbox compartido | Asignar conversaciones, filtrar mensajes sin leer y consultar tiempos de respuesta. Cada integrante tiene su propio contador. |
-| WhatsApp · piloto restringido | Recibir textos, responder desde NURA antes de registrar al contacto y vincular el historial revisado. En el piloto se comprobó la entrega de mensajes. |
+| WhatsApp · piloto restringido | Responder desde NURA con texto, respuestas rápidas, notas de voz y archivos. Enviar cotizaciones en PDF desde una ficha vinculada. |
 | Comercio | Importar el catálogo desde Excel o CSV, cotizar, registrar ventas directas o con cotización, cobrar en abonos y consultar el corte de caja. Las existencias importadas son informativas. |
 | [NURA Intelligence](docs/INTELLIGENCE.md) | Los dueños autorizados pueden consultar indicadores en **Mi negocio** y pedir sugerencias de seguimiento. El dueño decide qué acciones realizar. |
 
@@ -35,13 +35,26 @@ Para ajustar los avisos del equipo, abre **Tu Día → Ajustar seguimientos** co
 4. En el chat vinculado, pulsa **+** para ver las acciones disponibles según tu rol y los módulos del negocio. Puedes agendar, cotizar, registrar una venta, crear un seguimiento, abrir el perfil o guardar una nota interna. Las notas quedan en NURA y son visibles para el equipo.
 5. Consulta el estado de cada envío. **Aceptado** indica que Meta recibió la solicitud. **Entregado** confirma la entrega. Si el resultado está sin confirmar, revisa el estado antes de volver a enviar.
 
-**Alcance del piloto.** Solo una cuenta autorizada puede responder a los dos números de prueba con consentimiento. Si se usa un acceso temporal de Meta, hay que renovarlo. Si varios envíos fallan, comprueba su vigencia y los permisos de la línea antes de reintentar. Consulta la [guía de operación](docs/INBOX_05.md).
+**Alcance del piloto.** Solo una cuenta autorizada puede responder a los dos números de prueba con consentimiento. El plazo de 24 horas se cuenta desde el último mensaje entrante. Una respuesta del negocio no reinicia el plazo. La palabra **BAJA** bloquea nuevos envíos. No se envían recordatorios ni respuestas automáticas. Consulta la [guía de operación](docs/INBOX_05.md).
 
 **Actualización automática.** Con el Inbox visible, el operador del piloto recibe avisos de cambios en los chats vinculados, los de **Sin registrar** y los estados de entrega. El chat se actualiza sin pulsar **Actualizar**. Si se corta la conexión, las consultas periódicas siguen activas. El contador combina los mensajes compartidos sin leer con un aviso por chat sin registrar, visible solo para el operador del piloto. Abrir el chat privado descarta su aviso en la sesión actual. Al recargar la página se reinician las lecturas privadas. En **Más filtros → Activar sonido** puedes habilitar un aviso sonoro mientras NURA está visible.
 
 **Respuestas rápidas.** Guarda plantillas de WhatsApp o de ambos canales en **Inbox → Plantillas**. En un chat habilitado usa **+ → Respuestas rápidas** o escribe `/` en el campo vacío. Revisa los datos y pulsa **Usar borrador**. Un contacto sin registrar requiere completar el nombre si la plantilla lo usa. Solo se envía al pulsar Enviar o usar el atajo habitual de teclado. Las plantillas locales no permiten iniciar conversaciones fuera de la ventana de respuesta.
 
-**Multimedia en revisión · PR #60.** Desde **+** puedes adjuntar una foto, video, audio, PDF, Word o Excel, o grabar una nota de voz de hasta tres minutos. Escucha la grabación antes de confirmar. El límite de entrada del piloto es de 16 MiB por archivo. Para enviar una cotización de la ficha vinculada, abre **+ → Enviar PDF**, elige el folio, revisa el documento y confirma. Los adjuntos solo se abren con la cuenta del operador autorizado. El equipo puede ver el texto de las conversaciones ya vinculadas.
+#### Archivos, voz y cotizaciones
+
+| Acción | Pasos desde el chat |
+|---|---|
+| Adjuntar un archivo | Pulsa **+ → Adjuntar**, elige una foto, video, audio, PDF, Word o Excel y comprueba el destinatario. El límite de entrada es de 16 MiB por archivo. |
+| Grabar una nota de voz | Pulsa **+ → Nota de voz** y permite el acceso al micrófono. Pulsa **Detener** para escucharla antes de enviarla o **Cerrar** para descartarla. La grabación dura hasta tres minutos. |
+| Revisar un adjunto | Pulsa **Ver** en el mensaje. Puedes reproducir audio y video, ver fotos y consultar PDF si el navegador lo permite. Word y Excel muestran un extracto de texto. |
+| Enviar una cotización | Con Comercio habilitado, abre el chat de la ficha vinculada y pulsa **+ → Enviar PDF**. Selecciona la cotización, revisa el documento y confirma con **Enviar por WhatsApp**. |
+
+La selección de un archivo o una cotización no envía nada por sí sola. Si cambian los mensajes o la cotización durante el envío, vuelve a abrir el chat y comprueba el historial antes de repetir la operación.
+
+**Privacidad.** Los adjuntos se guardan en PostgreSQL, asociados al negocio, la línea y el mensaje. Solo la cuenta autorizada del piloto puede abrirlos en NURA. Al vincular un chat, el equipo puede consultar el texto del historial confirmado. Consulta el [aviso de privacidad y eliminación de datos](https://nura-crm-oregon.onrender.com/privacidad#whatsapp).
+
+**Validación del piloto.** Las pruebas automáticas usan WhatsApp simulado. Queda por comprobar el envío y la recepción de archivos con la línea del piloto, incluido el uso del micrófono y la reproducción en un iPhone físico.
 
 **Pendiente de ampliar.** Quedan pendientes las notificaciones en segundo plano y la conexión de una línea propia por negocio.
 
@@ -139,13 +152,13 @@ Off by default. An owner can open Integrations from Settings or Inbox. The pilot
 
 Run `python -m pytest tests/test_wa_pilot.py -q` with mocked delivery and synthetic fixtures. The implementation follows [Meta verification](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/create-webhook-endpoint) and [delivery status events](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/status).
 
-### INBOX-04 · WhatsApp text review
+### INBOX-04 · WhatsApp message review
 
-Disabled by default. This separate webhook accepts signed text messages for explicitly mapped businesses. It never imports the INBOX-03 test transcript. In **Inbox → WhatsApp · Por vincular**, owners can select a contact or create one, then share just this message or explicitly remember the sender. Remembering a link does not enable replies or grant consent. See [configuration and test scope](docs/INBOX_04.md).
+Disabled by default. This separate webhook accepts signed text messages for explicitly mapped businesses. The restricted pilot also accepts supported media from approved senders. It never imports the INBOX-03 test transcript. In **Inbox → WhatsApp · Por vincular**, owners can select a contact or create one, then share just this message or explicitly remember the sender. Remembering a link does not enable replies or grant consent. See [configuration and test scope](docs/INBOX_04.md).
 
 ### INBOX-05 · Direct WhatsApp replies
 
-[Optional outbound testing](docs/INBOX_05.md) has separate server-side controls. In the restricted pilot the authorized owner can send successive texts within 24 hours of the last signed inbound message. Unregistered numbers stay in **WhatsApp · Por vincular** until the owner explicitly shares the reviewed conversation with a new or existing contact. States distinguish requested, accepted, sent, delivered, read, failed and unconfirmed. A manual entry cannot trigger a provider request. The two-participant Render pilot restricts replies to a single configured owner and keeps reminders disabled.
+[Optional outbound testing](docs/INBOX_05.md) has separate server-side controls. In the restricted pilot the authorized owner can send text, attachments and voice notes within 24 hours of the last signed inbound message. Unregistered numbers stay in **WhatsApp · Por vincular** until the owner explicitly shares the reviewed conversation with a new or existing contact. States distinguish requested, accepted, sent, delivered, read, failed and unconfirmed. A manual entry cannot trigger a provider request. The two-participant Render pilot restricts replies to a single configured owner and keeps reminders disabled. The server checks the recipient, conversation and opt-out state again after the media upload. Quote PDFs require COMMERCE and a matching linked contact. See [private storage and file processing](docs/INBOX_05.md#private-media).
 
 ### INBOX-06 · Shared Inbox
 
@@ -160,7 +173,7 @@ CORE teams can claim and transfer conversations, filter by assignee and unread s
 | Workflow | Behavior |
 |---|---|
 | Profile and Inbox drafts | Staff review and send externally. Opening WhatsApp or recording a manual confirmation does not verify delivery. |
-| WhatsApp Cloud API | Isolated test sender, reviewed Inbox queue, controlled replies and appointment reminders, all disabled by default. A passing test suite does not establish live delivery. |
+| WhatsApp Cloud API | Isolated test sender, reviewed Inbox queue and controlled replies are disabled by default. The restricted pilot supports multimedia and keeps appointment reminders off. A passing test suite does not establish live delivery. |
 | Resend | Optional password recovery only. See [email setup](#activating-password-recovery-by-email). |
 
 ### Visual catalog
