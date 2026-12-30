@@ -9,7 +9,8 @@ const InboxReplies = (() => {
     }
     function mount({r,$,t,esc,date,dialog,api,reload,viewer}){
         const wa=r.whatsapp, area=$('#ib-wa-actions'), modal=$('#ib-dialog');
-        if(!area || (!wa && !r.messages.some(m=>m.delivery)))return;
+        if(!area || (!wa && !r.remembered && !r.messages.some(m=>m.delivery || m.source==='whatsapp_cloud')))return;
+        const menu=$('#ib-wa-menu');
         const csrf=getCookie('csrf_token'), source=r.messages.find(m=>m.id===wa?.reply_to);
         const valid=()=>area.isConnected && viewer===currentUser && !document.hidden &&
             csrf===getCookie('csrf_token') && $('#ib-pane')?.dataset.thread===String(r.id);
@@ -17,8 +18,13 @@ const InboxReplies = (() => {
             const b=document.createElement('button');
             b.type='button'; b.textContent=text; b.id='ib-wa-'+id;
             if(primary)b.className='ib-primary';
-            b.onclick=()=>{if(valid())handler();};
-            area.append(b);
+            b.onclick=()=>{
+                if(!valid())return;
+                if(menu)menu.parentElement.open=false;
+                handler();
+            };
+            if(id==='stop' && menu)menu.append(b);
+            else area.append(b);
         };
         area.hidden=false;
         if(wa) {
@@ -26,12 +32,12 @@ const InboxReplies = (() => {
             hint.textContent=({
                 blocked:t('Baja registrada. Envíos bloqueados.','Opted out. Sending blocked.'),
                 not_allowed:t('Destinatario sin autorización.','Recipient not authorized.'),
-                ambiguous:t('Este remitente aparece en varias fichas. Envío bloqueado.', 'This sender appears on multiple contacts. Sending blocked.'),
+                ambiguous:t('Revisa las identidades vinculadas. Envío bloqueado.', 'Check linked identities. Sending blocked.'),
                 changed:t('Revisa los mensajes recientes antes de responder.','Review recent messages before replying.'),
                 expired:t('Ventana de 24 h cerrada.','24-hour window closed.'),
                 attempted:t('Respuesta registrada. Revisa su estado.','Reply recorded. Check its status.'),
                 closed:t('Sin respuesta pendiente.','No reply pending.')
-            })[wa.reason] || (source?t('Hasta ','Until ')+date(wa.until):t('Revisa el mensaje original.','Check the original message.'));
+            })[wa.reason] || (source?t('Puedes responder hasta el ','Reply until ')+date(wa.until):t('Revisa el mensaje original.','Check the original message.'));
             area.append(hint);
             if(!wa.reason && source)action(t('Responder por WhatsApp','Reply on WhatsApp'),()=>open(false),'reply',true);
             if(wa.reminders && viewer.role==='OWNER_ADMIN' && !['blocked','not_allowed','ambiguous','changed'].includes(wa.reason)){
@@ -39,8 +45,14 @@ const InboxReplies = (() => {
                     ()=>InboxAppointments.open({r,$,t,esc,dialog,api,reload,valid,discard}),'reminder');
             }
             if(wa.reason!=='blocked')action(t('Registrar baja','Opt out'),()=>open(true),'stop');
+            if(menu && !menu.childElementCount)menu.parentElement.hidden=true;
+        }else{
+            const hint=document.createElement('small');
+            hint.textContent=t('Solo recepción · No puedes responder desde esta cuenta en este chat.',
+                'Receive only · Replies are unavailable for this account in this chat.');
+            area.append(hint);
         }
-        action(t('Actualizar','Refresh'),reload,'sync');
+        if(!$('#ib-team'))action(t('Actualizar','Refresh'),reload,'sync');
 
         function open(stop){
             const identity=`<strong>${esc(r.person.name)}</strong> · ${esc(wa.hint)}`;
@@ -89,6 +101,7 @@ const InboxReplies = (() => {
                               'Unconfirmed. Refresh and check history before continuing.');
                         if(form.isConnected && modal.open)discard();
                         area.querySelectorAll('button:not(#ib-wa-sync)').forEach(b=>b.disabled=true);
+                        if($('#ib-wa-stop'))$('#ib-wa-stop').disabled=true;
                         return;
                     }
                     if(!valid())return;

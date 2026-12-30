@@ -77,26 +77,25 @@ def webhook(data: dict = Depends(authenticated_event), db: Session = Depends(get
             pair = (entry.get("id"), meta.get("phone_number_id"))
             if not all(isinstance(key, str) for key in pair):
                 continue
-            tid, test_from = routes.get(pair, (None, None))
+            tid, pilot = routes.get(pair, (None, None))
             if not tid or not is_module_enabled(db, tid, "CORE"):
                 continue
             if not db.query(TenantModel.id).filter_by(id=tid, is_active=True).first():
                 continue
             for msg in wa_webhook.objects(value, "messages"):
-                if test_from is not None and msg.get("from") != test_from:
-                    continue
                 fields = parse_text(msg)
-                if fields:
+                if fields and (not pilot or fields["phone"] in pilot.senders):
                     saved = db.scalar(insert(Event).values(tenant_id=tid, binding=scope_key(pair), **fields)
                                       .on_conflict_do_nothing(index_elements=["binding", "provider_id"])
                                       .returning(Event.id))
                     if saved is not None:
                         wa_replies.receive_stop(db, tid, scope_key(pair), fields)
                         wa_contacts.route_incoming(db, db.get(Event, saved))
-            if test_from is not None:
-                continue
             for status in wa_webhook.objects(value, "statuses"):
-                wa_replies.receipt(db, tid, scope_key(pair), status)
+                if pilot and (not isinstance(status.get("recipient_id"), str)
+                              or status["recipient_id"] not in pilot.recipients):
+                    continue
+                wa_replies.receipt(db, tid, scope_key(pair), status, pilot=pilot)
     db.commit()
     return {"ok": True}
 

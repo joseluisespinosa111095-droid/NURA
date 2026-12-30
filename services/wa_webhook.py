@@ -4,6 +4,7 @@ import hmac
 import json
 import os
 import re
+from typing import NamedTuple
 
 from fastapi import HTTPException, Request
 from fastapi.responses import PlainTextResponse
@@ -53,8 +54,27 @@ def valid_id(value):
     return isinstance(value,str) and 0 < len(value) <= 512 and value.isascii() and value.isprintable() and bool(value.strip())
 
 
+class Pilot(NamedTuple):
+    senders: frozenset[str]
+    operator: str | None = None
+    recipients: frozenset[str] = frozenset()
+
+
+def pilot_scope(row):
+    senders, recipients, operator = row["test_senders"], row["reply_to"], row["reply_operator"]
+    if (not isinstance(senders, list) or not 1 <= len(senders) <= 2
+            or not isinstance(recipients, list) or len(recipients) > len(senders)
+            or not all(isinstance(p, str) and re.fullmatch(r"[1-9][0-9]{6,14}", p)
+                       for p in senders + recipients)
+            or len(set(senders)) != len(senders) or len(set(recipients)) != len(recipients)
+            or not set(recipients) <= set(senders)
+            or not isinstance(operator, str) or not re.fullmatch(r"[^@\s*]+@[^@\s*]+", operator)):
+        raise ValueError("Invalid pilot scope")
+    return Pilot(frozenset(senders), operator, frozenset(recipients))
+
+
 def inbox_routes():
-    """Map each business to ((account, phone ID), permitted test origin or None)."""
+    """Each business maps to one line and an optional, mandatory-on-Render pilot scope."""
     secret = os.getenv("WA_INBOX_APP_SECRET", "")
     token = os.getenv("WA_INBOX_VERIFY_TOKEN", "")
     if (os.getenv("WA_INBOX_ENABLED") != "true" or min(len(secret.strip()), len(token.strip())) < 24
@@ -73,22 +93,28 @@ def inbox_routes():
         for row in rows:
             tid, phone, account = row["tenant_id"], row["phone_id"], row["waba_id"]
             keys = {"tenant_id", "phone_id", "waba_id"}
-            test_from = None
-            if is_production() or "test_from" in row:
-                # Extra key also prevents an older release from accepting this as unrestricted.
-                keys.add("test_from")
-                test_from = row["test_from"]
-                if (len(rows) != 1 or not isinstance(test_from, str)
-                        or not re.fullmatch(r"[1-9][0-9]{6,14}", test_from)
-                        or any(os.getenv(flag, "false") != "false" for flag in
-                               ("WA_INBOX_SEND", "WA_INBOX_REMINDERS", "WA_PILOT_ENABLED", "WA_PILOT_SEND"))):
+            pilot = None
+            if is_production() or "test_from" in row or "test_senders" in row:
+                if len(rows) != 1 or any(os.getenv(flag, "false") != "false" for flag in
+                                         ("WA_INBOX_REMINDERS", "WA_PILOT_ENABLED", "WA_PILOT_SEND")):
                     return {}
+                if "test_senders" in row:
+                    keys.update(("test_senders", "reply_operator", "reply_to"))
+                    pilot = pilot_scope(row)
+                else:
+                    # Old bindings remain strictly receive-only, including during a rollback.
+                    keys.add("test_from")
+                    origin = row["test_from"]
+                    if (not isinstance(origin, str) or not re.fullmatch(r"[1-9][0-9]{6,14}", origin)
+                            or os.getenv("WA_INBOX_SEND", "false") != "false"):
+                        return {}
+                    pilot = Pilot(frozenset([origin]))
             if (set(row) != keys or
                     type(tid) is not int or not 0 < tid <= 2147483647 or tid in result or
                     not all(re.fullmatch(r"[0-9]{5,24}", n) for n in (phone, account)) or phone in numbers):
                 return {}
             numbers.add(phone)
-            result[tid] = ((account, phone), test_from)
+            result[tid] = ((account, phone), pilot)
     except (KeyError, ValueError, TypeError, RecursionError):
         return {}
     return result

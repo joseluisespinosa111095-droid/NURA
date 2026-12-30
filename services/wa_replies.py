@@ -16,7 +16,7 @@ from models import (CustomerModel, LeadModel, InboxThread as Thread, InboxMessag
                     WhatsAppInboxEvent as Event, WhatsAppInboxReply as Reply,
                     WhatsAppInboxBlock as Block)
 from services.audit import record_audit_event
-from services.wa_webhook import bindings, scope_key, valid_id
+from services.wa_webhook import bindings, inbox_routes, scope_key, valid_id
 
 ORDER = {"pending": 0, "unknown": 1, "accepted": 2, "sent": 3, "failed": 4, "delivered": 5, "read": 6}
 STOP = {"stop", "stopall", "unsubscribe", "end", "quit", "baja", "cancelar suscripción",
@@ -35,10 +35,19 @@ def configuration(user):
     """A receive binding alone grants no outbound rights. No default sender or token."""
     if os.getenv("WA_INBOX_SEND") != "true":
         return None
-    pair = bindings().get(user.tenant_id)
+    pair, pilot = inbox_routes().get(user.tenant_id, (None, None))
     version = os.getenv("WA_INBOX_GRAPH_VERSION", "")
     if not pair or not re.fullmatch(r"v[0-9]{2}\.0", version):
         return None
+    if pilot:
+        token = os.getenv("WA_INBOX_REPLY_TOKEN", "").strip()
+        if (user.role != "OWNER_ADMIN" or user.email != pilot.operator or not user.is_active
+                or not pilot.recipients or len(token) < 24 or not token.isascii()
+                or not token.isprintable() or " " in token
+                or token in (os.getenv("WA_INBOX_APP_SECRET"), os.getenv("WA_INBOX_VERIFY_TOKEN"))):
+            return None
+        return dict(binding=scope_key(pair), phone_id=pair[1], token=token, version=version,
+                    allowed=pilot.recipients, waba_id=pair[0], appointment_templates=set(), pilot=True)
     try:
         items = json.loads(os.environ["WA_INBOX_SENDERS"])
         if not isinstance(items, list):
@@ -144,8 +153,18 @@ def target(db, thread, cfg):
 def reason(db, thread, cfg, event, mid):
     if blocked(db, event):
         return "blocked"
-    if (event.sender_id or event.phone) not in cfg["allowed"]:
+    destination = event.phone if cfg.get("pilot") else (event.sender_id or event.phone)
+    if destination not in cfg["allowed"]:
         return "not_allowed"
+    if cfg.get("pilot"):
+        # A second identity in the same thread must not silently change the recipient.
+        conflict = db.query(Event.id).join(Message, (Message.request_key == Event.message_key)
+                                            & (Message.tenant_id == Event.tenant_id)).filter(
+            Event.tenant_id == thread.tenant_id, Event.binding == event.binding,
+            Message.thread_id == thread.id, or_(Event.phone.is_distinct_from(event.phone),
+                                                Event.sender_id.is_distinct_from(event.sender_id)))
+        if conflict.first():
+            return "ambiguous"
     issue = review_issue(db, thread, event)
     if issue:
         return issue
@@ -188,7 +207,8 @@ def options(db, user, thread):
     event, mid = row
     return dict(reply_to=mid, until=utc(event.created) + timedelta(hours=24),
                 reminders=bool(cfg["appointment_templates"]),
-                hint="ID …" + event.sender_id[-6:] if event.sender_id else "•••• " + event.phone[-4:],
+                hint=("ID …" + event.sender_id[-6:] if event.sender_id and not cfg.get("pilot")
+                      else "•••• " + event.phone[-4:] if event.phone else "—"),
                 reason=reason(db, thread, cfg, event, mid))
 
 
@@ -266,7 +286,12 @@ def send(db, user, thread_id, data):
 
 def reserve_and_submit(db, user, thread, event, cfg, body, content, **reminder):
     tenant, thread_id, key = user.tenant_id, thread.id, str(uuid4())
-    destination = {"recipient": event.sender_id} if event.sender_id else {"to": event.phone}
+    if cfg.get("pilot"):
+        if reminder or event.phone not in cfg["allowed"] or event.binding != cfg["binding"]:
+            raise HTTPException(403)
+        destination = {"to": event.phone}
+    else:
+        destination = {"recipient": event.sender_id} if event.sender_id else {"to": event.phone}
     payload = dict(messaging_product="whatsapp", recipient_type="individual",
                    biz_opaque_callback_data=key, **destination, **content)
     thread.updated = now()
@@ -306,7 +331,7 @@ def reserve_and_submit(db, user, thread, event, cfg, body, content, **reminder):
     return {"id": thread_id, "state": result}
 
 
-def receipt(db, tenant, binding, status):
+def receipt(db, tenant, binding, status, *, pilot=None):
     mid, state = status.get("id"), status.get("status")
     if not valid_id(mid) or state not in ("sent", "delivered", "read", "failed"):
         return
@@ -323,7 +348,12 @@ def receipt(db, tenant, binding, status):
             or status.get("recipient_type") == "group"):
         return
     source = db.query(Event).filter_by(tenant_id=tenant, binding=binding, message_key=item.incoming_key).one()
-    if source.sender_id:
+    if pilot:
+        if (source.phone not in pilot.recipients or status.get("recipient_id") != source.phone
+                or (status.get("recipient_user_id") is not None
+                    and status["recipient_user_id"] != source.sender_id) or item.appointment_id is not None):
+            return
+    elif source.sender_id:
         if status.get("recipient_user_id") != source.sender_id:
             return
     elif status.get("recipient_id") != source.phone:
