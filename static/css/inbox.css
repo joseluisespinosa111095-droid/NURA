@@ -232,6 +232,7 @@
 #tab-inbox #ib-wa-actions {justify-content:center;padding:8px 12px;border:0;gap:6px}
 #tab-inbox #ib-wa-actions small {flex:1 1 100%;text-align:center}
 #tab-inbox #ib-wa-reply {flex:1;min-height:44px;font-size:15px;border-radius:14px}
+#tab-inbox .ib-manual:not([open]) .ib-compose, #tab-inbox .ib-more:not([open]) #ib-wa-menu {display:none}
 #tab-inbox .ib-manual {flex:none;border-top:1px solid var(--ib-line)}
 #tab-inbox .ib-manual summary {color:var(--nura-text-muted,#526984);font-size:13px;gap:6px}
 .ib-manual summary::before {content:'+';font-size:17px}
