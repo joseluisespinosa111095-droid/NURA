@@ -222,6 +222,7 @@ const Inbox = (() => {
         }catch(e){if(i===paneToken) error(e);}
     }
     function bubble(m){
+        if(m.auto_linked)return `<article class="incoming"><small>WhatsApp · ${t('Vínculo guardado','Saved link')} · ${date(m.created)}</small><p>${esc(m.body)}</p></article>`;
         const prefix=m.template?t('WhatsApp · Recordatorio · ','WhatsApp · Reminder · '):'WhatsApp · ';
         const label=m.delivery?prefix+InboxReplies.label(m.delivery,t):
             m.source==='whatsapp_cloud'?t('WhatsApp · Vinculó','WhatsApp · Linked by'):directions()[m.direction];
@@ -237,6 +238,8 @@ const Inbox = (() => {
         $('#ib-pane').innerHTML=`<div class="ib-chat"><div class="ib-line ib-bar">${btn('back','‹ Inbox')}${icon(c)}
             <strong>${esc(p.name)}</strong>${r.id?btn('toggle',r.state==='resolved'?t('Reabrir','Reopen'):t('Resolver','Resolve')):''}</div>
             ${r.id&&team?'<div id="ib-team" class="ib-line"></div>':''}
+            ${owner()&&r.remembered?`<div class="ib-line ib-remembered"><small>${t('WhatsApp vinculado','WhatsApp linked')}</small>
+                ${btn('wa-forget',t('Dejar de recordar','Forget link'))}</div>`:''}
             <div class="ib-log">${r.more?btn('older',t('Ver anteriores','Load earlier')):''}${r.messages.map(bubble).join('')}</div>
             <div id="ib-wa-actions" hidden></div>
             <div class="ib-compose"><div class="ib-line">
@@ -256,6 +259,23 @@ const Inbox = (() => {
         bind('quote',()=>openCommerceQuoteModal(p.kind,p.id));
         bind('sale',()=>NuraSales.direct(p));
         bind('back',idle);
+        bind('wa-forget',()=>{
+            const d=dialog(t('Dejar de recordar','Forget link'),`
+                <p>${t('Los próximos mensajes volverán a «Por vincular». El historial del chat se conserva.',
+                    'New messages will return to the review queue. Chat history is preserved.')}</p>
+                ${btn('wa-forget-confirm',t('Confirmar','Confirm'),'ib-primary')}`);
+            bind('wa-forget-confirm',async e=>{
+                const button=e.currentTarget;
+                button.disabled=true;
+                try{
+                    await api('/whatsapp/threads/'+r.id+'/forget','POST',{confirm:true,source_key:r.remembered});
+                    if(!button.isConnected||!d.open)return;
+                    d.close();
+                    d.replaceChildren();
+                    openThread(r.id);
+                }catch(err){if(button.isConnected)error(err,$('#ib-warning'));}
+            });
+        });
         InboxReplies.mount({r,$,t,esc,date,dialog,api,viewer,reload:()=>{list();openThread(r.id);}});
         const log=$('.ib-log'),issue=$('#ib-issue'),body=$('#ib-body'),dir=$('#ib-direction');
         log.scrollTop=log.scrollHeight;

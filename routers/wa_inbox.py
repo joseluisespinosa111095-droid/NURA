@@ -3,10 +3,9 @@ import os
 import re
 from datetime import date, datetime, timezone
 from typing import Literal
-from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictBool, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
@@ -15,8 +14,10 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from dependencies.auth import require_module, require_roles, verify_csrf
 from dependencies.db import get_db
 from models import (CustomerModel, LeadModel, TenantModel, UserModel, InboxThread,
-                    InboxMessage, WhatsAppInboxEvent as Event)
-from services import wa_webhook, wa_replies, wa_appointments
+                    InboxMessage, WhatsAppContactLink, WhatsAppInboxEvent as Event)
+from schemas.core_crm import CustomerCreateRequest
+from routers.customers import stage_customer
+from services import wa_contacts, wa_webhook, wa_replies, wa_appointments
 from services.wa_webhook import bindings, scope_key
 from services.audit import record_audit_event
 from services.modules import is_module_enabled
@@ -91,6 +92,7 @@ def webhook(data: dict = Depends(authenticated_event), db: Session = Depends(get
                                       .returning(Event.id))
                     if saved is not None:
                         wa_replies.receive_stop(db, tid, scope_key(pair), fields)
+                        wa_contacts.route_incoming(db, db.get(Event, saved))
             if test_from is not None:
                 continue
             for status in wa_webhook.objects(value, "statuses"):
@@ -139,11 +141,13 @@ def stop_pending(event_id: int, data: Withdrawal, user: UserModel = Depends(owne
     event = queue(db, user.tenant_id, pair).filter(Event.id == event_id).with_for_update().first()
     if not event:
         raise HTTPException(404)
+    for prior in wa_contacts.matches(db, event):
+        wa_contacts.remove(db, prior, user)
     if not wa_replies.blocked(db, event):
         wa_replies.suppress(db, user.tenant_id, event.binding, event.sender_id, event.phone)
         record_audit_event(db, "WA_INBOX_STOP", "wa_inbox_events", "SUCCESS", actor=user,
                            resource_id=str(event.id), commit=False)
-        db.commit()
+    db.commit()
     return {"blocked": True}
 
 
@@ -153,6 +157,7 @@ class Link(BaseModel):
     contact_id: int = Field(gt=0, le=2147483647, strict=True)
     code: str = Field(min_length=1, max_length=100)
     confirm: StrictBool
+    remember: StrictBool = False
 
 
 @router.post("/pending/{event_id}/link", dependencies=review)
@@ -166,6 +171,7 @@ def link(event_id: int, data: Link, user: UserModel = Depends(owner), db: Sessio
     event = db.query(Event).filter_by(tenant_id=tid, binding=scope_key(pair), id=event_id).with_for_update().first()
     if not event:
         raise HTTPException(404)
+    existing = wa_contacts.matches(db, event)
     customer = data.kind == "customer"
     model = CustomerModel if customer else LeadModel
     person = db.query(model).filter_by(tenant_id=tid, id=data.contact_id).with_for_update().first()
@@ -189,26 +195,76 @@ def link(event_id: int, data: Link, user: UserModel = Depends(owner), db: Sessio
     if not thread:
         thread = InboxThread(**match)
         db.add(thread)
-    thread.state = "pending"
-    thread.updated = datetime.now(timezone.utc)
+    return finish_link(db, event, thread, person, user, data.remember, existing)
+
+
+def finish_link(db, event, thread, person, user, remember, existing):
     try:
-        db.flush()
-        key, thread_id = str(uuid4()), thread.id
-        db.add(InboxMessage(tenant_id=tid, thread_id=thread_id, author_id=user.id, direction="incoming",
-                            created=event.created, request_key=key, body=event.body))
-        db.flush()
-        # Also guard engines where SELECT FOR UPDATE is a no-op.
-        changed = queue(db, tid, pair).filter_by(id=event.id).update(
-            {"message_key": key, "body": None}, synchronize_session=False)
-        if changed != 1:
-            raise HTTPException(409, "Already linked")
-        record_audit_event(db, "WA_INBOX_LINK", "wa_inbox_events", "SUCCESS", actor=user,
-                           resource_id=str(event.id), commit=False)
+        result = wa_contacts.confirm(db, event, thread, person, user, remember, existing)
         db.commit()
+        return result
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, "Refresh conversation")
-    return {"id": thread_id}
+
+
+class NewContact(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    first_name: str = Field(min_length=1, max_length=50, pattern=r"^[^\x00]+$")
+    last_name: str = Field(min_length=1, max_length=75, pattern=r"^[^\x00]+$")
+    email: EmailStr | None = Field(default=None, max_length=255)
+    confirm: StrictBool
+    remember: StrictBool = False
+
+
+@router.post("/pending/{event_id}/customer", dependencies=review)
+def create_from_message(event_id: int, data: NewContact, request: Request,
+                        user: UserModel = Depends(owner), db: Session = Depends(get_db)):
+    tid = user.tenant_id
+    pair = bindings().get(tid)
+    if not pair or not data.confirm:
+        raise HTTPException(403)
+    if not 0 < event_id <= 2147483647:
+        raise HTTPException(404)
+    event = queue(db, tid, pair).filter_by(id=event_id).with_for_update().first()
+    if not event:
+        raise HTTPException(404)
+    if not wa_contacts.numbers(event.phone):
+        raise HTTPException(422, "A visible phone number is required")
+    existing = wa_contacts.matches(db, event)
+    customers, leads = wa_contacts.contacts(db, event)
+    if existing or customers.first() or leads.first() or (data.email and db.query(LeadModel.id).filter_by(
+            tenant_id=tid, email=data.email.lower(), converted_customer_id=None).first()):
+        raise HTTPException(409, "Review existing contact")
+    payload = CustomerCreateRequest(first_name=data.first_name, last_name=data.last_name,
+                                    phone_primary="+" + event.phone, email=data.email)
+    try:
+        person = stage_customer(payload, request, True, user, db)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Refresh directory")
+    thread = InboxThread(tenant_id=tid, customer_id=person.id, channel="whatsapp")
+    db.add(thread)
+    return finish_link(db, event, thread, person, user, data.remember, existing)
+
+
+class Forget(Withdrawal):
+    source_key: str = Field(min_length=36, max_length=36)
+
+
+@router.post("/threads/{thread_id}/forget", dependencies=review)
+def forget(thread_id: int, data: Forget, user: UserModel = Depends(owner), db: Session = Depends(get_db)):
+    if not data.confirm:
+        raise HTTPException(403)
+    if not 0 < thread_id <= 2147483647:
+        raise HTTPException(404)
+    link = db.query(WhatsAppContactLink).filter_by(
+        tenant_id=user.tenant_id, thread_id=thread_id, source_key=data.source_key).with_for_update().first()
+    if not link:
+        raise HTTPException(404)
+    wa_contacts.remove(db, link, user)
+    db.commit()
+    return {"remembered": False}
 
 
 operator = require_roles("OWNER_ADMIN", "CREDIT_ADVISOR", "SALES_AGENT", "OPERATIONS_OFFICER")

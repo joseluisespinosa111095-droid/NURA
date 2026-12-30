@@ -168,3 +168,16 @@
 
 #ib-dialog #ib-wa-events .ib-wa-source{margin-bottom:0}
 #ib-dialog #ib-wa-events .ib-wa-optout{display:block;margin:2px 0 14px auto;border:0;font-size:13px;background:transparent}
+#ib-dialog .ib-wa-options, #tab-inbox .ib-remembered {
+    display:flex;gap:6px;align-items:center;justify-content:space-between;flex-wrap:wrap
+}
+#ib-dialog .ib-wa-options {margin:4px 0 14px}
+#ib-dialog #ib-wa-events .ib-wa-options .ib-wa-optout {margin:0 0 0 auto}
+#ib-dialog .ib-wa-new, #ib-dialog #ib-wa-copy {color:var(--nura-link);background:transparent}
+#ib-dialog #ib-wa-create-form input, #ib-dialog #ib-wa-create-form textarea {font-size:16px}
+#ib-dialog #ib-wa-create-form input[readonly] {background:#eef6ff;color:#154875}
+#ib-dialog #ib-wa-create-form summary {cursor:pointer;font-weight:600;color:var(--nura-link);padding:8px 0}
+#ib-dialog .ib-wa-decide button {display:block;width:100%;min-height:44px;margin:10px 0}
+#ib-dialog .ib-wa-decide small {display:block;font-size:13px}
+#tab-inbox .ib-remembered {padding:4px 10px;border-bottom:1px solid var(--ib-line)}
+#tab-inbox #ib-wa-forget {font-size:13px}

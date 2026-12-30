@@ -1,4 +1,4 @@
-/* Read-only provider channel. An owner must release each message to a team thread. */
+/* Private review and explicit owner approval. No outbound provider calls. */
 const InboxWhatsApp = (() => {
     function mount({$,t,esc,date,dialog,api,picker,viewer,linked}) {
         const entry=$('#ib-wa-review'), modal=$('#ib-dialog'), csrf=getCookie('csrf_token');
@@ -50,6 +50,64 @@ const InboxWhatsApp = (() => {
                 t('No se pudo confirmar la operación. Actualiza la lista antes de continuar.',
                   'Could not confirm the result. Refresh the list before continuing.');
         }
+        function linkActions(eligible,create) {
+            const once=create?t('Crear y vincular solo este mensaje','Create and link this message only'):
+                t('Vincular solo este mensaje','Link this message only');
+            const remember=create?t('Crear, vincular y recordar','Create, link and remember'):
+                t('Vincular y recordar','Link and remember');
+            return `<div class="ib-wa-decide">
+                <p>${t('Tu equipo verá el mensaje en esta conversación.','Your team will see this message in this conversation.')}</p>
+                ${eligible?`<small>${t('Recuerda el vínculo solo si verificaste que el número es personal. Los mensajes nuevos irán a este chat. Puedes dejar de recordarlo en cualquier momento.',
+                    'Remember only if you verified that this number belongs to one person. New messages will go to this chat. You can forget the link at any time.')}</small>
+                    <button type="button" class="ib-primary" id="ib-wa-remember">${remember}</button>`:''}
+                <button type="button" id="ib-wa-confirm">${once}</button>
+            </div>`;
+        }
+        function bindActions(m,seq,person) {
+            const form=$('#ib-wa-create-form');
+            let busy=false;
+            async function save(remember) {
+                if(busy||!current(seq)||(form&&!form.reportValidity()))return;
+                const data=person?{kind:person.kind,contact_id:person.id,code:person.code}:{
+                    first_name:form.elements.first_name.value.trim(),
+                    last_name:form.elements.last_name.value.trim(),
+                    email:form.elements.email.value.trim()||null
+                };
+                const buttons=modal.querySelectorAll('button:not(#ib-close)');
+                busy=true;
+                buttons.forEach(b=>b.disabled=true);
+                try {
+                    const saved=await api(path+'/'+m.id+(person?'/link':'/customer'),'POST',
+                                          {...data,confirm:true,remember});
+                    if(!current(seq))return;
+                    closeReview();
+                    refresh();
+                    linked(saved.id);
+                } catch(err) {
+                    if(!current(seq))return;
+                    const warn=$('#ib-warning');
+                    if(err.message==='409') {
+                        warn.textContent=person?
+                            t('No se pudo guardar el vínculo. Revisa la ficha, posibles números compartidos o una baja. Puedes vincular solo este mensaje tras verificar la identidad.',
+                              'Check the contact, shared numbers and opt-outs. After verifying identity you can link this message only.'):
+                            t('Revisa si el teléfono o correo ya tiene ficha, o si hay una baja. No se creó otro cliente.',
+                              'Check for an existing phone, email or opt-out. No new customer was created.');
+                    } else if(err.message==='422'){
+                        warn.textContent=t('Revisa el nombre, los apellidos y el correo.','Check the first name, last name and email.');
+                    } else warning(err);
+                    busy=false;
+                    buttons.forEach(b=>b.disabled=false);
+                    warn.scrollIntoView({block:'nearest'});
+                }
+            }
+            $('#ib-wa-confirm').onclick=()=>save(false);
+            const remember=$('#ib-wa-remember');
+            if(remember)remember.onclick=()=>save(true);
+            if(form)form.onsubmit=e=>e.preventDefault();
+            $('#ib-wa-return').onclick=()=>show();
+            $('#ib-wa-change').onclick=()=>select(m);
+            modal.scrollTop=0;
+        }
         function confirmLink(m,p) {
             if(!valid()||!reviewing)return;
             const seq=++revision;
@@ -59,33 +117,63 @@ const InboxWhatsApp = (() => {
                 <strong>${esc(p.name)}</strong>
                 <p>${esc(p.code)} · ${esc(p.phone||t('Sin teléfono','No phone'))}</p>
                 ${p.shared_phone?'<strong>'+t('Teléfono compartido. Verifica la identidad.','Shared phone. Check identity.')+'</strong>':''}
-                <p>${t('El equipo verá este mensaje en la ficha elegida. Los mensajes futuros se revisarán por separado.',
-                    'The team will see this message on the selected contact. Future messages require separate review.')}</p>
+                ${linkActions(m.phone?.length>=10&&!p.shared_phone,false)}
                 <button type="button" id="ib-wa-change">${t('Cambiar ficha','Change contact')}</button>
-                <button type="button" class="ib-primary" id="ib-wa-confirm">${t('Vincular mensaje','Link message')}</button>
                 <button type="button" id="ib-wa-return">${t('Volver a la lista','Back to list')}</button>`);
-            $('#ib-wa-return').onclick=()=>show();
-            $('#ib-wa-change').onclick=()=>select(m);
-            $('#ib-wa-confirm').onclick=async e=>{
-                if(!current(seq)||e.currentTarget.disabled)return;
-                e.currentTarget.disabled=$('#ib-wa-change').disabled=true;
-                try{
-                    const saved=await api(path+'/'+m.id+'/link','POST',{
-                        kind:p.kind,contact_id:p.id,code:p.code,confirm:true
-                    });
+            bindActions(m,seq,p);
+        }
+        function create(m) {
+            if(!valid()||!reviewing)return;
+            const seq=++revision;
+            const request=t('¡Hola! Para registrarte, ¿me compartes tu nombre y apellidos? Si quieres, también puedes incluir tu correo electrónico.',
+                'Hi! Could you share your first and last name so I can register you? You can also include your email if you like.');
+            dialog(t('Nuevo cliente','New customer'),`
+                <form id="ib-wa-create-form" autocomplete="off">
+                    <label>${t('WhatsApp de origen','Incoming WhatsApp number')}
+                        <input readonly dir="ltr" value="${esc(sender(m))}"></label>
+                    <label>${t('Nombre(s)','First name')}<input required name="first_name" maxlength="50"></label>
+                    <label>${t('Apellidos','Last name')}<input required name="last_name" maxlength="75"></label>
+                    <label>${t('Correo electrónico (opcional)','Email (optional)')}
+                        <input type="email" name="email" maxlength="255"></label>
+                    <details><summary>${t('¿Te faltan datos?','Missing details?')}</summary>
+                        <textarea aria-label="${t('Texto para pedir datos','Text to request details')}" rows="4" readonly>${esc(request)}</textarea>
+                        <button id="ib-wa-copy" type="button">${t('Copiar texto','Copy text')}</button>
+                        <small role="status">${t('NURA no enviará este texto.','NURA will not send this text.')}</small>
+                    </details>
+                    ${linkActions(true,true)}
+                </form>
+                <button type="button" id="ib-wa-change">${t('Buscar ficha existente','Find existing contact')}</button>
+                <button type="button" id="ib-wa-return">${t('Volver','Back')}</button>`);
+            $('#ib-wa-copy').onclick=async()=>{
+                const status=$('#ib-wa-create-form [role=status]');
+                try {
+                    await navigator.clipboard.writeText(request);
+                    status.textContent=t('Copiado. No se envió ningún mensaje.','Copied. No message was sent.');
+                } catch {
                     if(!current(seq))return;
-                    closeReview();
-                    refresh();
-                    linked(saved.id);
-                }catch(err){
-                    if(current(seq))warning(err);
+                    $('#ib-wa-create-form textarea').select();
+                    status.textContent=t('Selecciona Copiar en tu dispositivo.','Choose Copy on your device.');
                 }
             };
+            bindActions(m,seq,null);
         }
         function select(m){
             if(!valid()||!reviewing)return;
             const seq=++revision;
             picker(p=>{if(current(seq))confirmLink(m,p);});
+            const input=$('#ib-find');
+            if(m.phone){
+                input.value=m.phone.length===11&&m.phone.startsWith('1')?m.phone.slice(1):m.phone;
+                input.select();
+                input.dispatchEvent(new Event('input'));
+            }
+            if(m.phone?.length>=10){
+                const add=document.createElement('button');
+                add.type='button';
+                add.textContent=t('+ Crear cliente','+ Create customer');
+                add.onclick=()=>create(m);
+                $('#ib-results').after(add);
+            }
         }
         function withdraw(m,before) {
             if(!valid() || !reviewing)return;
@@ -116,8 +204,8 @@ const InboxWhatsApp = (() => {
             const seq=++revision;
             reviewing=true;
             dialog(t('WhatsApp · Por vincular','WhatsApp · To link'),`
-                <small>${t('Solo recepción. Revisa quién escribió antes de vincular cada mensaje.',
-                    'Receive only. Check the sender before linking each message.')}</small>
+                <small>${t('Verifica quién escribió. Elige una ficha o crea un cliente.',
+                    'Verify the sender. Choose a contact or create a customer.')}</small>
                 <button type="button" id="ib-wa-refresh">${t('Actualizar','Refresh')}</button>
                 <div id="ib-wa-events" aria-live="polite">${t('Cargando…','Loading…')}</div>`);
             $('#ib-wa-refresh').onclick=()=>{refresh();show();};
@@ -140,7 +228,18 @@ const InboxWhatsApp = (() => {
                     stop.className='ib-wa-optout';
                     stop.textContent=t('Registrar baja','Opt out');
                     stop.onclick=()=>withdraw(m,before);
-                    box.append(button,stop);
+                    const actions=document.createElement('div');
+                    actions.className='ib-wa-options';
+                    if(m.phone?.length>=10){
+                        const add=document.createElement('button');
+                        add.type='button';
+                        add.className='ib-wa-new';
+                        add.textContent=t('+ Crear cliente','+ Create customer');
+                        add.onclick=()=>create(m);
+                        actions.append(add);
+                    }
+                    actions.append(stop);
+                    box.append(button,actions);
                 }
                 if(r.more){
                     const next=document.createElement('button');

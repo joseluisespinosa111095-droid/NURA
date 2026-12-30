@@ -34,7 +34,7 @@ def verify_database_schema_compatibility(db_engine):
         inspector = inspect(db_engine)
         tables = set(inspector.get_table_names())
         base_required_tables = {
-            "wa_appointment_consents", "wa_inbox_replies", "wa_inbox_blocks", "wa_inbox_events", "wa_pilot_messages", "inbox_assignments", "inbox_reads", "inbox_threads", "inbox_messages", "inbox_templates",
+            "wa_contact_links", "wa_appointment_consents", "wa_inbox_replies", "wa_inbox_blocks", "wa_inbox_events", "wa_pilot_messages", "inbox_assignments", "inbox_reads", "inbox_threads", "inbox_messages", "inbox_templates",
             "tenants", "tenant_sequences", "calendar_settings",
             "platform_modules", "platform_module_dependencies", "tenant_modules",
             "re_media",
@@ -54,6 +54,9 @@ def verify_database_schema_compatibility(db_engine):
         if not base_required_tables.issubset(tables):
             missing = base_required_tables - tables
             raise RuntimeError(f"Database schema is missing required tables: {missing}")
+
+        if "auto_linked" not in {c["name"] for c in inspector.get_columns("wa_inbox_events")}:
+            raise RuntimeError("Missing WhatsApp link provenance")
 
         reminder = {"appointment_id", "consent_id", "template_id", "template_name", "template_language"}
         if reminder - {c["name"] for c in inspector.get_columns("wa_inbox_replies")}:
