@@ -7,7 +7,148 @@ const InboxReplies = (() => {
             delivered:t('Entregado','Delivered'),read:t('Leído','Read'),failed:t('Fallido','Failed')
         })[state] || t('Sin confirmar','Unconfirmed');
     }
-    function mount({r,$,t,esc,date,dialog,api,reload,viewer}){
+    function fitKeyboard(input,frame,log){
+        const vp=window.visualViewport;
+        if(!vp||!frame)return;
+        function fit(){
+            if(!input.isConnected){reset();return;}
+            const follow=log.scrollHeight-log.scrollTop-log.clientHeight<64;
+            frame.style.setProperty('--ib-visible',Math.round(vp.height)+'px');
+            frame.classList.toggle('ib-keyboard',vp.height<window.innerHeight-100);
+            if(follow)log.scrollTop=log.scrollHeight;
+        }
+        function reset(){
+            vp.removeEventListener('resize',fit);
+            frame.style.removeProperty('--ib-visible');
+            frame.classList.remove('ib-keyboard');
+        }
+        input.addEventListener('focus',()=>{fit();vp.addEventListener('resize',fit);});
+        input.addEventListener('blur',reset);
+    }
+    // Only the server can grant this composer. Its drafts never use the manual log.
+    function mountChat({r,$,t,api,area,drafts,valid,reload,syncChat}){
+        const scope=['wa',r.id,r.person.kind,r.person.id,r.whatsapp.hint].join('/');
+        const hint=r.whatsapp.hint;
+        const wrap=document.createElement('div');
+        wrap.className='ib-wa-chat';
+        wrap.innerHTML=`<textarea rows="1" maxlength="3000" dir="auto" id="ib-wa-text"
+            autocomplete="off" enterkeyhint="enter"></textarea>
+            <button type="button" class="ib-primary" id="ib-wa-send" disabled>
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="23" height="23" fill="currentColor">
+                <path d="M3.3 3.4a.9.9 0 0 0-1.2 1l1.5 6.2 10 1.4-10 1.4-1.5 6.2a.9.9 0 0 0 1.2 1l18-7.8a.9.9 0 0 0 0-1.6z"/>
+            </svg></button>`;
+        const input=wrap.querySelector('textarea'),send=wrap.querySelector('button');
+        const log=$('.ib-log'), notice=document.createElement('small');
+        notice.setAttribute('role','status');
+        notice.hidden=true;
+        area.append(wrap,notice);
+        input.placeholder=t('Escribe un mensaje…','Write a message…');
+        input.setAttribute('aria-label',t('Mensaje de WhatsApp para ','WhatsApp message to ')+hint);
+        send.title=t('Enviar por WhatsApp a ','Send via WhatsApp to ')+hint;
+        send.setAttribute('aria-label',send.title);
+        let busy=false,stale=false,timer,sequence=0;
+        function report(text){
+            notice.hidden=!text;
+            notice.textContent=text;
+        }
+        function resize(){
+            input.style.height='auto';
+            input.style.height=Math.min(112,Math.max(44,input.scrollHeight+2))+'px';
+            send.disabled=busy||stale||!input.value.trim();
+        }
+        function changed(){
+            if(input.value) drafts.set(scope,input.value); else drafts.delete(scope);
+            resize();
+        }
+        input.value=drafts.get(scope)||'';
+        input.oninput=changed;
+        fitKeyboard(input,area.closest('.ib-frame'),log);
+        resize();
+        function schedule(delay=8000){
+            clearTimeout(timer);
+            if(area.isConnected)timer=setTimeout(()=>refresh(false),delay);
+        }
+        // Keep the live editor mounted across receipts, incoming texts and our own sends.
+        async function refresh(afterSend){
+            if(!area.isConnected)return;
+            if(!valid() || (busy&&!afterSend)){schedule();return;}
+            const ticket=++sequence;
+            try{
+                const next=await api('/threads/'+r.id);
+                if(ticket!==sequence||!area.isConnected)return;
+                if(!valid())return;
+                const wa=next.whatsapp;
+                if(next.id!==r.id || !wa?.chat || wa.reason || wa.hint!==hint ||
+                   next.person.id!==r.person.id || next.person.kind!==r.person.kind ||
+                   next.remembered!==r.remembered || next.messages.at(-1)?.id<r.messages.at(-1).id){
+                    stale=true;
+                    resize();
+                    reload();
+                    return;
+                }
+                if(afterSend && next.messages.at(-1).id===r.messages.at(-1).id)throw Error('outdated');
+                syncChat(next,afterSend);
+                if(stale){stale=false;report('');}
+            }catch(e){
+                if(ticket!==sequence || !area.isConnected || e.message==='stale')return;
+                if(afterSend || ['403','401','404'].includes(e.message)){
+                    stale=true;
+                    report(t('Actualiza el chat para comprobar el envío.','Refresh the chat to check the send status.'));
+                }
+            }finally{
+                if(ticket===sequence){resize();schedule(afterSend?2500:8000);}
+            }
+        }
+        async function submit(){
+            const text=input.value.trim();
+            if(!text||!valid()||busy||stale||send.disabled)return;
+            const data={reply_to:r.whatsapp.reply_to,last_id:r.messages.at(-1).id,body:text,confirm:true,chat:true};
+            busy=true;
+            sequence++;
+            clearTimeout(timer);
+            report('');
+            input.value='';
+            changed();
+            input.focus({preventScroll:true});
+            const pending=document.createElement('article');
+            pending.className='outgoing ib-sending';
+            const p=document.createElement('p'),status=document.createElement('small');
+            p.dir='auto';p.textContent=text;
+            status.textContent=t('Enviando…','Sending…');
+            pending.append(p,status);
+            log.append(pending);
+            log.scrollTop=log.scrollHeight;
+            try{
+                const saved=await api('/whatsapp/threads/'+r.id+'/reply','POST',data);
+                if(!area.isConnected)return;
+                if(saved.state==='failed')report(t('No se pudo enviar. Revisa la conexión con Meta.','Send failed. Check the Meta connection.'));
+                await refresh(true);
+            }catch(err){
+                if(!area.isConnected || err.message==='stale')return;
+                // No silent retry. A failed connection may still have delivered the text.
+                const rejected=['409','403','404','422'].includes(err.message);
+                if(rejected && !input.value){input.value=text;changed();}
+                stale=true;
+                report(rejected?t('No se envió. Actualiza el chat y revisa tu mensaje.','Not sent. Refresh and review your message.'):
+                    t('Envío sin confirmar. Revisa el historial antes de volver a enviar.','Unconfirmed. Check the conversation before sending again.'));
+                schedule();
+            }finally{
+                pending.remove();
+                busy=false;
+                resize();
+            }
+        }
+        send.onmousedown=e=>e.preventDefault();
+        send.onclick=submit;
+        input.onkeydown=e=>{
+            if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!e.repeat&&matchMedia('(pointer:fine)').matches){
+                e.preventDefault();
+                submit();
+            }
+        };
+        schedule();
+    }
+    function mount({r,$,t,esc,date,dialog,api,reload,viewer,drafts,syncChat}){
         const wa=r.whatsapp, area=$('#ib-wa-actions'), modal=$('#ib-dialog');
         if(!area || (!wa && !r.remembered && !r.messages.some(m=>m.delivery || m.source==='whatsapp_cloud')))return;
         const menu=$('#ib-wa-menu');
@@ -35,11 +176,16 @@ const InboxReplies = (() => {
                 ambiguous:t('Revisa las identidades vinculadas. Envío bloqueado.', 'Check linked identities. Sending blocked.'),
                 changed:t('Revisa los mensajes recientes antes de responder.','Review recent messages before replying.'),
                 expired:t('Ventana de 24 h cerrada.','24-hour window closed.'),
+                unconfirmed:t('Envío pendiente de confirmación. Actualiza el chat.','Unconfirmed send. Refresh the chat.'),
                 attempted:t('Respuesta registrada. Revisa su estado.','Reply recorded. Check its status.'),
                 closed:t('Sin respuesta pendiente.','No reply pending.')
             })[wa.reason] || (source?t('Puedes responder hasta el ','Reply until ')+date(wa.until):t('Revisa el mensaje original.','Check the original message.'));
-            area.append(hint);
-            if(!wa.reason && source)action(t('Responder por WhatsApp','Reply on WhatsApp'),()=>open(false),'reply',true);
+            if(wa.chat && !wa.reason)mountChat({r,$,t,api,area,drafts,valid,reload,syncChat});
+            else area.append(hint);
+            if(wa.chat && wa.reason==='unconfirmed'){
+                setTimeout(()=>{if(valid()&&!modal.open)reload();},8000);
+            }
+            if(!wa.chat && !wa.reason && source)action(t('Responder por WhatsApp','Reply on WhatsApp'),()=>open(false),'reply',true);
             if(wa.reminders && viewer.role==='OWNER_ADMIN' && !['blocked','not_allowed','ambiguous','changed'].includes(wa.reason)){
                 action(t('Recordar cita','Remind about appointment'),
                     ()=>InboxAppointments.open({r,$,t,esc,dialog,api,reload,valid,discard}),'reminder');
@@ -57,7 +203,7 @@ const InboxReplies = (() => {
         function open(stop){
             const identity=`<strong>${esc(r.person.name)}</strong> · ${esc(wa.hint)}`;
             const quote=`<div class="ib-wa-source">${identity}<p dir="auto">${esc(source?.body)}</p></div>`;
-            const snapshot={reply_to:wa.reply_to,last_id:r.messages.at(-1).id,confirm:true};
+            const snapshot={reply_to:r.whatsapp.reply_to,last_id:r.messages.at(-1).id,confirm:true};
             const title=t('Responder por WhatsApp','Reply on WhatsApp');
             const active=()=>valid() && modal.open && !!$('#ib-wa-compose');
             function write(text=''){
@@ -123,5 +269,5 @@ const InboxReplies = (() => {
     }
     document.addEventListener('visibilitychange',()=>{if(document.hidden)discard();});
     window.addEventListener('pagehide',discard);
-    return {mount,label,discard};
+    return {mount,label,discard,fitKeyboard};
 })();

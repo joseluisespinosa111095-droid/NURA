@@ -234,13 +234,15 @@ const Inbox = (() => {
         const info=label+(!m.auto_linked&&m.author?' · '+m.author:'');
         const time=new Date(m.created).toLocaleTimeString(t('es-MX','en-US'),{hour:'numeric',minute:'2-digit'});
         const inbound=m.direction==='incoming' && m.source==='whatsapp_cloud';
-        return `<article class="${m.direction}" title="${esc(info)}">
+        const compact=m.delivery&&!m.template;
+        const status=compact?InboxReplies.label(m.delivery,t):info;
+        return `<article class="${m.direction}" data-message="${m.id}" title="${esc(info)}">
             <p dir="auto">${esc(m.body)}</p>
-            <small><span class="${inbound?'ib-sr':''}">${esc(info)}</span>
+            <small><span class="${inbound?'ib-sr':''}">${esc(status)}</span>
             <time datetime="${esc(m.created)}">${esc(time)}</time></small></article>`;
     }
-    function transcript(messages){
-        let previous;
+    function transcript(messages,prior){
+        let previous=prior && new Date(prior.created).toLocaleDateString(t('es-MX','en-US'),{day:'numeric',month:'short',year:'numeric'});
         return messages.map(m=>{
             const day=new Date(m.created).toLocaleDateString(t('es-MX','en-US'),{day:'numeric',month:'short',year:'numeric'});
             const divider=day===previous?'':`<div class="ib-day">${esc(day)}</div>`;
@@ -261,7 +263,7 @@ const Inbox = (() => {
             <button type="button" id="ib-back" aria-label="${t('Volver al Inbox','Back to Inbox')}">‹</button>
             ${avatar(p.name,c)}
             <div class="ib-contact"><strong title="${esc(p.name)}">${esc(p.name)}</strong>
-            <small>${remembered?t('WhatsApp vinculado','WhatsApp linked'):channels[c]}</small></div>
+            <small>${remembered?t('WhatsApp vinculado','WhatsApp linked'):channels[c]}${r.whatsapp?.chat?' · '+esc(r.whatsapp.hint):''}</small></div>
             ${r.id?btn('toggle',r.state==='resolved'?t('Reabrir','Reopen'):t('Resolver','Resolve')):''}
             ${remembered||r.whatsapp?`<details class="ib-more">
             <summary aria-label="${t('Opciones de WhatsApp','WhatsApp options')}">•••</summary>
@@ -307,8 +309,30 @@ const Inbox = (() => {
                 }catch(err){if(button.isConnected)error(err,$('#ib-warning'));}
             });
         });
-        InboxReplies.mount({r,$,t,esc,date,dialog,api,viewer,reload:()=>{list();openThread(r.id);}});
         const log=$('.ib-log'),issue=$('#ib-issue'),body=$('#ib-body'),dir=$('#ib-direction');
+        const reload=()=>{list();openThread(r.id);};
+        function syncChat(next,afterSend){
+            const last=r.messages.at(-1);
+            if(!next.messages.some(m=>m.id===last.id)){reload();return;}
+            const follow=afterSend || log.scrollHeight-log.clientHeight-log.scrollTop<70;
+            const fresh=next.messages.filter(m=>m.id>last.id);
+            const receipts=next.messages.filter(m=>m.id<=last.id && m.delivery &&
+                r.messages.some(old=>old.id===m.id && old.delivery!==m.delivery));
+            for(const m of receipts){
+                const old=log.querySelector('[data-message="'+m.id+'"]');
+                if(old)old.outerHTML=bubble(m);
+            }
+            if(fresh.length) log.insertAdjacentHTML('beforeend',transcript(fresh,last));
+            const changed=fresh.length||receipts.length||next.revision!==r.revision||next.state!==r.state;
+            Object.assign(r,next);
+            if(changed){
+                if(follow)log.scrollTop=log.scrollHeight;
+                const bar=$('#ib-team');
+                if(bar){bar.replaceChildren();team.show(r);}
+                list();
+            }
+        }
+        InboxReplies.mount({r,$,t,esc,date,dialog,api,viewer,drafts,reload,syncChat});
         log.scrollTop=log.scrollHeight;
         team?.show(r);
         let oldest=r.messages[0]?.id;

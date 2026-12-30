@@ -2,6 +2,8 @@
 
 This receiver is off by default. [INBOX-05](INBOX_05.md) documents separate reply controls for the restricted pilot and isolated development environments. No sending token is required. The INBOX-03 transcript stays separate.
 
+With chat enabled for the designated pilot operator, **Por vincular** groups private texts by business line and exact sender identity. The count represents conversations. Answering leaves registration pending. Confirming a link shares the reviewed history, including replies. Saving a link for future messages remains optional.
+
 ## Single-sender test on Render
 
 Only use a dedicated test number with an authorized business and participant. For the original receive-only mode, WA_INBOX_BINDINGS must contain exactly one row with the three identifiers described below and a fourth field, `test_from`. Set it to the complete international digits of the authorized participant as a string, without a plus sign. Keep the row private. Leave WA_PILOT_ENABLED, WA_PILOT_SEND, WA_INBOX_SEND and WA_INBOX_REMINDERS false. A missing filter, a second route or an incompatible flag disables the receiver.

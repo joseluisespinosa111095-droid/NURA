@@ -1881,6 +1881,7 @@ class WhatsAppInboxEvent(Base):
                                 name="fk_wa_inbox_message"),
         CheckConstraint("(message_key IS NULL) <> (body IS NULL)", name="ck_wa_inbox_body"),
         CheckConstraint("sender_id IS NOT NULL OR phone IS NOT NULL", name="ck_wa_inbox_sender"),
+        Index("ux_wa_private_event", "tenant_id", "binding", "id", unique=True),
         Index("ix_wa_event_sender_id", "tenant_id", "binding", "sender_id", "created"),
         Index("ix_wa_event_phone", "tenant_id", "binding", "phone", "created"),
         Index("ix_wa_inbox_queue", "tenant_id", "binding", "message_key", "id"),
@@ -1935,6 +1936,7 @@ class WhatsAppInboxReply(Base):
     binding = Column(String(64), nullable=False)
     incoming_key = Column(String(36), nullable=False)
     outgoing_key = Column(String(36), nullable=False)
+    after_message_id = Column(Integer)
     appointment_id = Column(Integer)
     consent_id = Column(Integer)
     template_id = Column(String(32))
@@ -1945,8 +1947,11 @@ class WhatsAppInboxReply(Base):
     __table_args__ = (
         ForeignKeyConstraint(["tenant_id", "incoming_key"], ["wa_inbox_events.tenant_id", "wa_inbox_events.message_key"]),
         ForeignKeyConstraint(["tenant_id", "outgoing_key"], ["inbox_messages.tenant_id", "inbox_messages.request_key"]),
-        Index("uq_war_service", "tenant_id", "incoming_key", unique=True,
-              postgresql_where=text("appointment_id IS NULL"), sqlite_where=text("appointment_id IS NULL")),
+        Index("uq_war_chat_position", "tenant_id", "after_message_id", unique=True),
+        Index("uq_war_legacy", "tenant_id", "incoming_key", unique=True,
+              postgresql_where=text("appointment_id IS NULL AND after_message_id IS NULL"),
+              sqlite_where=text("appointment_id IS NULL AND after_message_id IS NULL")),
+        Index("ix_war_origin", "tenant_id", "incoming_key", "id"),
         UniqueConstraint("tenant_id", "appointment_id", name="uq_war_appointment"),
         ForeignKeyConstraint(["tenant_id", "appointment_id"], ["interactions.tenant_id", "interactions.id"],
                              name="fk_war_appointment"),
@@ -1960,6 +1965,33 @@ class WhatsAppInboxReply(Base):
         UniqueConstraint("binding", "provider_id", name="uq_war_provider"),
         CheckConstraint("state in ('pending','unknown','accepted','sent','delivered','read','failed')",
                         name="ck_war_state"),
+    )
+
+
+
+class WhatsAppPendingReply(Base):
+    """Private outbound text before the owner confirms a directory contact."""
+    __tablename__ = "wa_pending_replies"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, nullable=False)
+    binding = Column(String(64), nullable=False)
+    event_id = Column(Integer, nullable=False)
+    author_id = Column(Integer, nullable=False)
+    previous = Column(Integer, nullable=False)
+    outgoing_key = Column(String(36), nullable=False)
+    provider_id = Column(String(512))
+    body = Column(Text, nullable=False)
+    created = Column(DateTime(timezone=True), nullable=False)
+    state = Column(String(16), nullable=False)
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "author_id"], ["users.tenant_id", "users.id"]),
+        ForeignKeyConstraint(["tenant_id", "binding", "event_id"],
+                             ["wa_inbox_events.tenant_id", "wa_inbox_events.binding", "wa_inbox_events.id"]),
+        UniqueConstraint("tenant_id", "event_id", "previous", name="uq_pending_position"),
+        UniqueConstraint("tenant_id", "outgoing_key", name="uq_pending_key"),
+        UniqueConstraint("binding", "provider_id", name="uq_pending_provider"),
+        CheckConstraint("state in ('pending','unknown','accepted','sent','delivered','read','failed')",
+                        name="ck_pending_state"),
     )
 
 
