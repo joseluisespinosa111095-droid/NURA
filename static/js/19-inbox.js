@@ -48,7 +48,7 @@ const Inbox = (() => {
         target=null;
         navigate(root.classList.contains('active')?'inbox':'');
     }
-    async function api(path, method='GET',data,signal) {
+    async function api(path, method='GET',data,signal,binary=false) {
         const v=version;
         const checkSession=()=>{
             if(v!==version) throw Error('stale');
@@ -59,13 +59,21 @@ const Inbox = (() => {
         };
         checkSession();
         const url=path.startsWith('/directory?')||path.startsWith('/directory/')?'/api'+path:'/api/inbox'+path;
-        const res=await fetch(url,{method,signal,headers:{'Content-Type':'application/json','X-CSRF-Token':session},
-            body:data ? JSON.stringify(data) : undefined,cache:'no-store'});
+        const headers={'X-CSRF-Token':session};
+        const upload=data?.blob instanceof Blob;
+        headers['Content-Type']=upload?'application/octet-stream':'application/json';
+        if(upload)headers['X-Inbox-File']=encodeURIComponent(JSON.stringify(data.meta));
+        const res=await fetch(url,{method,signal,headers,cache:'no-store',
+            body:upload?data.blob:data?JSON.stringify(data):undefined});
         if(!res.ok) throw Error(String(res.status));
-        const json=await res.json();
+        const json=binary?{blob:await res.blob(),headers:res.headers}:await res.json();
         checkSession();
         return json;
     }
+    root.addEventListener('click',event=>{
+        const button=event.target.closest('.ib-attachment');
+        if(button&&sameSession())InboxMedia.open({root,api,t,mode:'view',source:button.dataset});
+    });
     function error(e,box=$('#ib-error')) {
         if(!box || e.message==='stale') return;
         box.textContent=e.message==='409'?t('Conflicto. Actualiza la conversación o revisa el nombre de la plantilla.','Conflict. Refresh the conversation or check the template name.'):
@@ -310,7 +318,7 @@ const Inbox = (() => {
         const ticks={sent:'✓ ',delivered:'✓✓ ',read:'✓✓ '};
         const status=compact?(ticks[m.delivery]||'')+InboxReplies.label(m.delivery,t):info;
         return `<article class="${m.direction}" data-message="${m.id}" title="${esc(info)}">
-            <p dir="auto">${esc(m.body)}</p>
+            <p dir="auto">${esc(m.body)}</p>${InboxMedia.link(m.media,t,esc)}
             <small><span class="${inbound?'ib-sr':''}">${esc(status)}</span>
             <time datetime="${esc(m.created)}">${esc(time)}</time></small></article>`;
     }
@@ -384,6 +392,10 @@ const Inbox = (() => {
                 <div class="ib-line"><h2 id="ib-tools-title">${t('Acciones','Actions')}</h2>${btn('dismiss',t('Cerrar','Close'))}</div>
                 <p>${esc(p.name)}</p>
                 <div class="ib-grid">
+                ${r.whatsapp?.chat&&!r.whatsapp.reason?
+                    tile('file',t('Adjuntar','Attach'),'M20 11 11 20a6 6 0 0 1-8-8L13 2a4 4 0 0 1 6 6l-9 9a2 2 0 0 1-3-3l8-8')+
+                    tile('voice',t('Nota de voz','Voice note'),'M9 5a3 3 0 1 1 6 0v7a3 3 0 0 1-6 0zM5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8')+
+                    (commerce?tile('quotes',t('Enviar PDF','Send PDF'),'M5 3h10l4 4v14H5zM14 3v5h5M8 13h8m-8 4h6'):''):''}
                 ${available?tile('book',t('Agendar','Schedule'),'M4 5h16v15H4zM8 3v4m8-4v4M4 10h16m-8 2v6m-3-3h6'):''}
                 ${available&&commerce&&viewer.role!=='OPERATIONS_OFFICER'?tile('quote',t('Cotizar','Quote'),'M5 3h10l4 4v14H5zM14 3v5h5M8 12h8m-8 4h5'):''}
                 ${available&&commerce&&NuraSales.canCollect()?tile('sale',t('Venta','Sale'),'M3 7h18v13H3zM8 9V6a4 4 0 0 1 8 0v3M9 14l2 2 4-4'):''}
@@ -456,6 +468,11 @@ const Inbox = (() => {
         const reviewPending=()=>review?.openPrivate(r.whatsapp.review_id,{...p,remembered});
         InboxReplies.mount({r,$,t,esc,date,dialog,api,viewer,drafts,reload,syncChat,reviewPending});
         const chatInput=$('#ib-wa-actions .ib-wa-chat textarea');
+        if(chatInput)for(const mode of ['file','voice','quotes']){
+            launch(mode,()=>InboxMedia.open({root,api,t,mode,recipient:p.name+' · '+r.whatsapp.hint,
+                base:'/whatsapp/threads/'+r.id,snapshot:{reply_to:r.whatsapp.reply_to,last_id:r.messages.at(-1).id},
+                done:()=>{if(chatInput.isConnected)$('#ib-wa-actions').dispatchEvent(new Event('wa-update'));}}));
+        }
         if(chatInput)launch('quick',quick(chatInput,p.name));
         const plus=document.createElement('button');
         plus.type='button';plus.id='ib-plus';plus.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 4v16M4 12h16"/></svg>';

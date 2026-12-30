@@ -2046,3 +2046,25 @@ class CommercialReminder(Base):
     visit_days = Column(Integer, nullable=False)
     return_days = Column(Integer, nullable=False)
     revision = Column(Integer, nullable=False)
+
+
+class WhatsAppMedia(Base):
+    """An incoming event or outgoing reservation, stable across manual/automatic linking."""
+    __tablename__ = "wa_inbox_media"
+    id = Column(String(36), primary_key=True)
+    tenant_id = Column(Integer, nullable=False)
+    binding = Column(String(64), nullable=False)
+    event_id = Column(Integer, nullable=False)
+    origin = Column(String(36), nullable=False)
+    kind = Column(String(12), nullable=False)
+    filename = Column(String(160), nullable=False)
+    mime = Column(String(120), nullable=False)
+    remote_id = Column(String(32))
+    digest = Column(String(64))
+    content = deferred(Column(LargeBinary))
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "binding", "event_id"],
+            ["wa_inbox_events.tenant_id", "wa_inbox_events.binding", "wa_inbox_events.id"]),
+        UniqueConstraint("tenant_id", "binding", "origin", name="uq_media_origin"),
+        CheckConstraint("content IS NOT NULL OR remote_id IS NOT NULL", name="ck_media_source"),
+    )

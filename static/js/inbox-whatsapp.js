@@ -274,6 +274,9 @@ const InboxWhatsApp = (() => {
                 </div>
                 <small role="status"></small>
                 <div id="ib-private-tools" hidden><div class="ib-private-options">
+                    <button type="button" id="ib-private-file">${t('Adjuntar','Attach')}</button>
+                    <button type="button" id="ib-private-voice">${t('Nota de voz','Voice note')}</button>
+                </div><div class="ib-private-options">
                     <button type="button" id="ib-private-quick">${t('Respuestas rápidas','Quick replies')}</button>
                     <button type="button" id="ib-wa-request">${t('Pedir nombre','Ask for name')}</button>
                     <button type="button" id="ib-wa-refresh">${t('Actualizar','Refresh')}</button>
@@ -301,7 +304,7 @@ const InboxWhatsApp = (() => {
             function controls(){
                 const off=!pending||!!pending.reason;
                 input.disabled=ask.disabled=off;
-                $('#ib-private-quick').disabled=off||busy;
+                $('#ib-private-file').disabled=$('#ib-private-voice').disabled=$('#ib-private-quick').disabled=off||busy;
                 send.disabled=off||busy||!input.value.trim();
                 link.disabled=add.disabled=!pending||busy;
                 input.style.height='auto';
@@ -312,7 +315,7 @@ const InboxWhatsApp = (() => {
                 pending=r;
                 const bottom=log.scrollHeight-log.scrollTop-log.clientHeight<60;
                 const html=r.messages.map(x=>`<article class="${x.direction==='incoming'?'incoming':'outgoing'}">
-                      <p dir="auto">${esc(x.body)}</p><small>${x.delivery?esc(InboxReplies.label(x.delivery,t))+' · ':''}${esc(time(x.created))}</small></article>`).join('');
+                      <p dir="auto">${esc(x.body)}</p>${InboxMedia.link(x.media,t,esc)}<small>${x.delivery?esc(InboxReplies.label(x.delivery,t))+' · ':''}${esc(time(x.created))}</small></article>`).join('');
                 if(html!==logHTML){log.innerHTML=html;logHTML=html;if(bottom||follow)log.scrollTop=log.scrollHeight;}
                 status.textContent=({
                     blocked:t('Baja registrada.','Opted out.'),
@@ -358,6 +361,14 @@ const InboxWhatsApp = (() => {
             add.onclick=()=>create(m);
             input.onfocus=()=>toggleTools(false);
             input.oninput=controls;
+            for(const mode of ['file','voice']){
+                $('#ib-private-'+mode).onclick=()=>{
+                    if(!ready()||busy||!pending||pending.reason)return;
+                    toggleTools(false);
+                    InboxMedia.open({root:modal.closest('#tab-inbox'),api,t,mode,base,recipient:label,
+                        snapshot:{history:m.history},done:()=>{if(ready()){update(true);refresh();}}});
+                };
+            }
             const openQuick=quick?.(input);
             $('#ib-private-quick').onclick=()=>{toggleTools(false);openQuick?.();};
             InboxReplies.fitKeyboard(input,modal,log);

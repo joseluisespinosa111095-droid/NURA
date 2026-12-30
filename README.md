@@ -2,7 +2,7 @@
 
 NURA CRM reúne conversaciones, citas, cotizaciones, ventas y cobros en el historial de cada cliente. Cada negocio tiene sus propios datos, permisos y módulos.
 
-**Estado al 30 de diciembre de 2026** · [Inbox 2.0 · PR #57](https://github.com/joseluisespinosa111095-droid/NURA/pull/57) · Alembic `042`
+**Estado al 30 de diciembre de 2026** · [Inbox 2.0 · PR #57](https://github.com/joseluisespinosa111095-droid/NURA/pull/57) · Alembic `043` en esta rama de revisión
 
 [Guía rápida](#guía-rápida) · [WhatsApp](#whatsapp-en-el-inbox) · [Modules](#what-is-available) · [Local setup](#local-development) · [Deployment](#deployment-and-schema-checks) · [Tests](#tests)
 
@@ -41,7 +41,9 @@ Para ajustar los avisos del equipo, abre **Tu Día → Ajustar seguimientos** co
 
 **Respuestas rápidas.** Guarda plantillas de WhatsApp o de ambos canales en **Inbox → Plantillas**. En un chat habilitado usa **+ → Respuestas rápidas** o escribe `/` en el campo vacío. Revisa los datos y pulsa **Usar borrador**. Un contacto sin registrar requiere completar el nombre si la plantilla lo usa. Solo se envía al pulsar Enviar o usar el atajo habitual de teclado. Las plantillas locales no permiten iniciar conversaciones fuera de la ventana de respuesta.
 
-**Pendiente de ampliar.** El piloto se limita a texto. Quedan pendientes las notificaciones en segundo plano, los archivos multimedia y la conexión de una línea propia por negocio.
+**Multimedia en revisión · PR #60.** Desde **+** puedes adjuntar una foto, video, audio, PDF, Word o Excel, o grabar una nota de voz de hasta tres minutos. Escucha la grabación antes de confirmar. El límite de entrada del piloto es de 16 MiB por archivo. Para enviar una cotización de la ficha vinculada, abre **+ → Enviar PDF**, elige el folio, revisa el documento y confirma. Los adjuntos solo se abren con la cuenta del operador autorizado. El equipo puede ver el texto de las conversaciones ya vinculadas.
+
+**Pendiente de ampliar.** Quedan pendientes las notificaciones en segundo plano y la conexión de una línea propia por negocio.
 
 ## Technical overview
 
@@ -193,7 +195,7 @@ Owners, sales agents and credit advisors can manage items. Operations officers h
 |---|---|
 | [main.py](main.py), [index.html](index.html) | Application assembly and router registration, SPA markup and authoritative script loading order |
 | [core](core), [dependencies](dependencies), [schemas](schemas) | Configuration, security, schema checks, session, permissions and request contracts |
-| [db_config.py](db_config.py), [models.py](models.py), [alembic/versions](alembic/versions) | Connection settings, ORM and migrations 001–042 |
+| [db_config.py](db_config.py), [models.py](models.py), [alembic/versions](alembic/versions) | Connection settings, ORM and migrations 001–043 |
 | [routers](routers) | HTTP endpoints. Calendar lives in leads, sales under /api/commerce |
 | [services](services), [services/external](services/external) | Domain rules, serializers, audit and provider adapters |
 | [static/css](static/css), [static/js](static/js) | app.css and real-estate.css, directory.css, inbox.css, integrations.css, scripts 00–20 including 09b |
@@ -210,16 +212,17 @@ Names below are file stems. A row groups related code for navigation. It does no
 | Direct credit | loans | financial_engine, serializers_lending | 01-financial-engine, 07-loans-payments, 09b-lending-extensions |
 | Brokerage | broker | broker | 10-broker |
 | Quotations and sales | commerce, sales | commerce, whatsapp_helper, sales, sales_pdf, cash_close | 13-commerce, 14-sales |
-| Inbox and test messaging | inbox, wa_pilot, wa_inbox | wa_webhook, wa_replies, wa_appointments, inbox_team | 19-inbox, inbox-whatsapp, inbox-replies, inbox-appointments, inbox-team, 20-integrations |
+| Inbox and test messaging | inbox, wa_pilot, wa_inbox | wa_webhook, wa_replies, wa_media, wa_files, wa_appointments, inbox_team | 19-inbox, inbox-whatsapp, inbox-media, inbox-replies, inbox-appointments, inbox-team, 20-integrations |
 | Setup and reporting | activation | activation | 16-activation |
 | Private property pilot | real_estate | real_estate, estate_media, estate_opportunities, estate_referrals, estate_followups | 17-real-estate |
 
 ### Schema and documentation precedence
 
-The single expected head is **042**. Check [core/config.py](core/config.py), [core/schema_guard.py](core/schema_guard.py) and [the migration chain](alembic/versions) together. Back up the database and verify restoration before a downgrade.
+The single expected head is **043**. Check [core/config.py](core/config.py), [core/schema_guard.py](core/schema_guard.py) and [the migration chain](alembic/versions) together. Back up the database and verify restoration before a downgrade.
 
 | Revision | Change | Data removed on downgrade |
 |---|---|---|
+| [043](alembic/versions/043_wa_media.py) | Private WhatsApp attachments | Downgrade blocked while files or pending downloads exist |
 | [042](alembic/versions/042_wa_chat.py) | WhatsApp Inbox | Private conversations and one reservation per send position |
 | [041](alembic/versions/041_wa_contact_links.py) | WhatsApp Inbox | Owner-confirmed sender links and automatic message provenance |
 | [040](alembic/versions/040_wa_appointments.py) | Opt-in and reminders | Evidence, template references and one attempt per appointment |
@@ -286,7 +289,7 @@ $env:MIGRATION_DATABASE_URL = $env:DATABASE_URL
 
 Render builds with `pip install -r requirements.txt` and starts with
 `alembic upgrade head && python -m scripts.check_private_db && uvicorn main:app --host 0.0.0.0 --port 10000`.
-Render applies pending migrations and runs the private database check before FastAPI validates the schema at startup. After deployment, verify the commit in Render and check `GET /api/health` for HTTP 200. The expected Alembic revision is `042`. Verify [release controls](docs/OPERATIONS.md) before merging.
+Render applies pending migrations and runs the private database check before FastAPI validates the schema at startup. After deployment, verify the commit in Render and check `GET /api/health` for HTTP 200. The expected Alembic revision is `043`. Verify [release controls](docs/OPERATIONS.md) before merging.
 Use the current schema and startup command above when consulting the older [operations guide](docs/OPERATIONS.md) before changing a schema, region or access rule.
 
 ## Tests

@@ -15,7 +15,7 @@ from dependencies.db import get_db
 from models import (CustomerModel as Customer, LeadModel as Lead, UserModel as User,
                     InboxThread as Thread, InboxMessage as Message, InboxTemplate as Template,
                     WhatsAppInboxEvent as Event, WhatsAppInboxReply as Reply, WhatsAppContactLink)
-from services import inbox_team, wa_replies
+from services import inbox_team, wa_replies, wa_media
 from services.audit import record_audit_event
 
 router = APIRouter(prefix="/api/inbox", dependencies=[Depends(require_module("CORE")), Depends(verify_csrf)])
@@ -205,6 +205,9 @@ def detail(key: int, response: Response, before: int | None = Query(None, gt=0),
     if before:
         q = q.filter(Message.id < before)
     rows = q.order_by(Message.id.desc()).limit(51).all()
+    attachments = wa_media.lookup(db, user, [
+        "in:"+str(eid) if eid else m.request_key for m,_,eid,*_rest in rows
+    ]) if r.channel == "whatsapp" else {}
     wa = wa_replies.options(db, user, r) if before is None else None
     remembered = None
     if before is None and user.role == "OWNER_ADMIN" and r.channel == "whatsapp":
@@ -213,7 +216,8 @@ def detail(key: int, response: Response, before: int | None = Query(None, gt=0),
     return dict(id=r.id, remembered=remembered, person=person(db,user,r), channel=r.channel, state=r.state, more=len(rows)>50,
                 **inbox_team.metadata(*info), **inbox_team.timings(db, user.tenant_id, [key]).get(key, {}),
                 whatsapp=wa, pause_external=before is None and wa_replies.pause_external(db, r, wa),
-                messages=[dict(id=m.id, body=m.body, direction=m.direction, author=a, created=stamp(m.created),
+                messages=[dict(**attachments.get("in:"+str(event_id) if event_id else m.request_key, {}),
+                               id=m.id, body=m.body, direction=m.direction, author=a, created=stamp(m.created),
                                auto_linked=bool(automatic), source="whatsapp_cloud" if event_id or delivery else "manual",
                                template=template, delivery=wa_replies.display_state(delivery, m.created))
                           for m,a,event_id,automatic,delivery,template in reversed(rows[:50])])
