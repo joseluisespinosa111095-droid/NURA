@@ -853,11 +853,15 @@ def test_live_pilot_scope_and_committed_changes(channel, controlled_pilot, monke
     assert post(c, statuses=[status]).is_success and cursor() == delivered
     assert post(c, msg("second", **{"from": "14155550123"})).is_success
     assert cursor() != delivered and len(calls) == 1
+    summary = c.get(QUEUE + "?summary=true").json()
+    assert len(summary["latest_ids"]) == summary["count"] == 1
+    assert summary["latest_ids"] == [c.get(QUEUE).json()["items"][0]["id"]]
     other, _ = _login("ventas@clinicasur.mx")
     assert other.get(changes, params={"after": linked}).status_code == 403
     monkeypatch.setenv("WA_INBOX_SEND", "false")
     assert c.get(changes, params={"after": linked}).status_code == 403
     assert "cursor" not in c.get(QUEUE + "?summary=true").json()
+    assert "latest_ids" not in c.get(QUEUE + "?summary=true").json()
 
 
 @pytest.mark.parametrize("width", [390, 1280])
@@ -888,7 +892,7 @@ def test_live_whatsapp_inbox_without_manual_refresh(width):
         const cursor=()=>String(version).padStart(32,'0');
         window.fetch=async(url,opts={})=>{
             if(opts.method==='POST')writes.push(url);
-            if(url===base+'?summary=true')return Response.json({enabled:true,grouped:true,count:1,cursor:cursor()});
+            if(url===base+'?summary=true')return Response.json({enabled:true,grouped:true,count:1,cursor:cursor(),latest_ids:[pending.at(-1).id]});
             if(url===base)return Response.json({enabled:true,grouped:true,items:[m]});
             if(url===base+'/31/chat')return Response.json({messages:pending,phone:m.phone,event_ids:pending.map(x=>x.id),last_reply:0});
             if(url==='/api/inbox/whatsapp/changes?after='+cursor()){
@@ -899,7 +903,8 @@ def test_live_whatsapp_inbox_without_manual_refresh(width):
             }
             if(url.includes('/summary'))return Response.json({user_id:3,tenant_id:8,unread:0});
             if(url.endsWith('/team'))return Response.json({user_id:3,items:[]});
-            if(url.endsWith('/templates'))return Response.json({items:[],business:'Test'});
+            if(url.endsWith('/templates'))return Response.json({items:[{name:'Correo',channel:'email',body:'NO'},
+                {name:'Saludo',channel:'both',body:'Hola {{cliente}} de {{negocio}}'}],business:'Test'});
             if(url.endsWith('/threads/21'))return Response.json({...item,messages,person,whatsapp:{
                 chat:true,reply_to:messages.at(-1).id,until:created,hint:'1111'}});
             return Response.json({items:[item]});
@@ -909,6 +914,19 @@ def test_live_whatsapp_inbox_without_manual_refresh(width):
         get('button[data-thread]').click();
         await wait(()=>get('#ib-wa-text'));
         const input=get('#ib-wa-text');
+        checks.badge=get('#ib-count').textContent==='1' && get('#ib-sound').getAttribute('aria-pressed')==='false';
+        get('#ib-plus').click();get('#ib-quick').click();
+        await wait(()=>get('#ib-quick-dialog select'));
+        checks.filter=get('#ib-pattern').options.length===1;
+        get('#ib-quick-close').click();
+        await wait(()=>!get('#ib-quick-dialog'));
+        input.focus();
+        document.execCommand('insertText',false,'/');
+        await wait(()=>get('#ib-quick-dialog select'));
+        checks.slash=input.value==='';
+        get('#ib-fields').requestSubmit();
+        await wait(()=>!get('#ib-quick-dialog'));
+        checks.quick=input.value==='Hola Ana Test de Test' && !writes.length;
         input.focus();input.value='Borrador';input.dispatchEvent(new Event('input'));
         messages.push({...messages[0],id:14,body:'Llegó <em>nuevo</em>'});
         release();
@@ -919,6 +937,15 @@ def test_live_whatsapp_inbox_without_manual_refresh(width):
         get('[data-private]').click();
         await wait(()=>get('#ib-pending-text') && !get('#ib-pending-text').disabled);
         const draft=get('#ib-pending-text');
+        checks.read=get('#ib-count').hidden;
+        get('#ib-private-plus').click();get('#ib-private-quick').click();
+        await wait(()=>get('#ib-quick-dialog select'));
+        const name=get('#ib-fields input[name=cliente]');
+        checks.noLeak=name.value==='';
+        name.value='Sol';name.dispatchEvent(new Event('input',{bubbles:true}));
+        get('#ib-fields').requestSubmit();
+        await wait(()=>!get('#ib-quick-dialog'));
+        checks.quickPrivate=draft.value==='Hola Sol de Test'&&!writes.length;
         draft.value='Privado';draft.dispatchEvent(new Event('input'));
         pending.push({...m,id:32,body:'Segunda pregunta'});
         release();

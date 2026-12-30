@@ -144,7 +144,11 @@ def pending(response: Response, before: int | None = Query(None, gt=0, le=214748
     if summary:
         # Snapshot before counting so an arrival during the query wakes the next wait.
         live = {"grouped": True, "cursor": wa_live.version((user.tenant_id, cfg["binding"]))} if grouped else {}
-        return {"enabled": True, "count": q.count(), **live}
+        if grouped:
+            # The restricted pilot has a bounded recipient list. No addresses or bodies in alerts.
+            latest = [row[0] for row in q.with_entities(Event.id).all()]
+            return {"enabled": True, "count": len(latest), "latest_ids": latest, **live}
+        return {"enabled": True, "count": q.count()}
     if before:
         q = q.filter(Event.id < before)
     rows = q.order_by(Event.id.desc()).limit(21).all()

@@ -28,7 +28,70 @@ const InboxTeam = (() => {
         const valid = () => !closed && viewer===currentUser && csrf===getCookie('csrf_token');
         const active = () => root.classList.contains('active') && !!$('#ib-list');
         const current = view => valid() && active() && view?.bar.isConnected;
+        let audio, sound=false, latest=[], highWater=null;
+        const seen=new Set();
+        function paint(){
+            const shared=previous?.unread||0;
+            const privateCount=latest.filter(id=>!seen.has(id)).length;
+            const total=shared+privateCount;
+            badge.hidden=!total;
+            badge.textContent=total?String(total):'';
+            badge.setAttribute('aria-label',shared+t(' sin leer',' unread')+
+                (privateCount?', '+privateCount+t(' sin registrar sin leer',' unregistered unread'):''));
+        }
+        function chime(){
+            if(!sound || !valid() || document.hidden || audio?.state!=='running')return;
+            try{
+                const tone=audio.createOscillator(), gain=audio.createGain(), now=audio.currentTime;
+                tone.frequency.value=740;
+                gain.gain.setValueAtTime(.001,now);
+                gain.gain.exponentialRampToValueAtTime(.08,now+.015);
+                gain.gain.exponentialRampToValueAtTime(.001,now+.20);
+                tone.connect(gain);gain.connect(audio.destination);
+                tone.start();tone.stop(now+.21);
+            }catch{}
+        }
+        function installSound(){
+            const button=$('#ib-sound');
+            if(!button)return;
+            function label(){
+                button.setAttribute('aria-pressed',String(sound));
+                button.textContent=sound?t('Sonido activo','Sound on'):t('Activar sonido','Enable sound');
+            }
+            label();
+            button.onclick=async()=>{
+                if(sound){sound=false;label();return;}
+                try{
+                    button.disabled=true;
+                    audio??=new (window.AudioContext||window.webkitAudioContext)();
+                    await audio.resume();
+                    if(!valid()||!button.isConnected)return;
+                    sound=audio.state==='running';
+                    if(!sound)throw Error();
+                    label();chime();
+                }catch{if(valid())NuraUI.toast(t('Sonido no disponible.','Sound unavailable.'));}
+                finally{button.disabled=false;}
+            };
+        }
+        function privateSummary(r){
+            if(!valid()||viewer.role!=='OWNER_ADMIN'||document.hidden)return;
+            const enabled=r?.enabled&&r.grouped&&Array.isArray(r.latest_ids);
+            latest=enabled?r.latest_ids.filter(Number.isSafeInteger):[];
+            const newest=Math.max(0,...latest);
+            if(enabled && highWater!==null && newest>highWater){
+                NuraUI.toast(t('Nuevo mensaje en Sin registrar.','New message in Unregistered.'));
+                chime();
+            }
+            highWater=enabled?Math.max(highWater||0,newest):null;
+            paint();
+        }
+        function readPrivate(ids){
+            if(!valid()||document.hidden||!active())return;
+            for(const id of ids)seen.add(id);
+            paint();
+        }
         function reset() {
+            previous=undefined;latest=[];highWater=null;
             badge.textContent='';
             badge.hidden=true;
             badge.removeAttribute('aria-label');
@@ -47,12 +110,19 @@ const InboxTeam = (() => {
                 const result=await api('/summary'+(view?'?thread_id='+view.item.id:''));
                 if(seq!==ticket || !valid() || document.hidden)return;
                 if(result.user_id!==viewer.id || result.tenant_id!==viewer.tenant_id){reset();return;}
-                badge.hidden=!result.unread;
-                badge.textContent=result.unread ? String(result.unread) : '';
-                badge.setAttribute('aria-label',result.unread+t(' sin leer',' unread'));
+
                 const arrived=previous && (result.unread>previous.unread || result.latest>(previous.latest||0));
                 previous=result;
-                if(arrived) NuraUI.toast(t('Tienes mensajes nuevos en Inbox.','New messages in Inbox.'));
+                paint();
+                if(arrived){NuraUI.toast(t('Tienes mensajes nuevos en Inbox.','New messages in Inbox.'));chime();}
+                if(periodic && !active() && viewer.role==='OWNER_ADMIN'){
+                    try{
+                        const r=await api('/whatsapp/pending?summary=true');
+                        if(seq===ticket && !active())privateSummary(r);
+                    }catch(e){
+                        if(seq===ticket && ['401','403'].includes(e.message))privateSummary(null);
+                    }
+                }
                 if(current(view)){
                     const incoming=result.thread_latest>view.last;
                     view.bar.querySelector('small').textContent=timing(view.item,t);
@@ -111,6 +181,7 @@ const InboxTeam = (() => {
             }
         }
         async function enter() {
+            installSound();
             focused=null;
             refresh();
             const select=$('#ib-assignee');
@@ -191,12 +262,13 @@ const InboxTeam = (() => {
         tick();
         function stop(){
             closed=true;
+            audio?.close().catch(()=>{});seen.clear();
             ticket++;
             clearTimeout(timer);
             document.removeEventListener('visibilitychange',visible);
             reset();
         }
-        return {enter,show,sync,clearView,stop,refresh};
+        return {enter,show,sync,clearView,stop,refresh,privateSummary,readPrivate,unseen:id=>latest.includes(id)&&!seen.has(id)};
     }
     return {row,connect};
 })();

@@ -37,7 +37,9 @@ Para ajustar los avisos del equipo, abre **Tu Día → Ajustar seguimientos** co
 
 **Alcance del piloto.** Solo una cuenta autorizada puede responder a los dos números de prueba con consentimiento. Si se usa un acceso temporal de Meta, hay que renovarlo. Si varios envíos fallan, comprueba su vigencia y los permisos de la línea antes de reintentar. Consulta la [guía de operación](docs/INBOX_05.md).
 
-**Actualización automática.** Con el Inbox visible, el operador del piloto recibe avisos de cambios en los chats vinculados, los de **Sin registrar** y los estados de entrega. El chat se actualiza sin pulsar **Actualizar**. Si se corta la conexión, las consultas periódicas siguen activas. El contador de no leídos solo incluye el historial compartido.
+**Actualización automática.** Con el Inbox visible, el operador del piloto recibe avisos de cambios en los chats vinculados, los de **Sin registrar** y los estados de entrega. El chat se actualiza sin pulsar **Actualizar**. Si se corta la conexión, las consultas periódicas siguen activas. El contador combina los mensajes compartidos sin leer con un aviso por chat sin registrar, visible solo para el operador del piloto. Abrir el chat privado descarta su aviso en la sesión actual. Al recargar la página se reinician las lecturas privadas. En **Más filtros → Activar sonido** puedes habilitar un aviso sonoro mientras NURA está visible.
+
+**Respuestas rápidas.** Guarda plantillas de WhatsApp o de ambos canales en **Inbox → Plantillas**. En un chat habilitado usa **+ → Respuestas rápidas** o escribe `/` en el campo vacío. Revisa los datos y pulsa **Usar borrador**. Un contacto sin registrar requiere completar el nombre si la plantilla lo usa. Solo se envía al pulsar Enviar o usar el atajo habitual de teclado. Las plantillas locales no permiten iniciar conversaciones fuera de la ventana de respuesta.
 
 **Pendiente de ampliar.** El piloto se limita a texto. Quedan pendientes las notificaciones en segundo plano, los archivos multimedia y la conexión de una línea propia por negocio.
 

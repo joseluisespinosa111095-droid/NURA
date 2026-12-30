@@ -402,3 +402,13 @@
 #ib-dialog .ib-private {display:flex;flex-direction:column}
 #ib-dialog .ib-private .ib-log {flex:auto}
 #ib-dialog .ib-private [role=status]:empty {display:none}
+
+#tab-inbox #ib-quick-dialog{margin:auto;width:min(450px,94vw);max-height:85dvh;overflow:auto;
+  padding:18px;border:0;border-radius:20px;color:inherit;background:var(--nura-surface,#fff)}
+#ib-quick-dialog::backdrop{background:#10233a66}
+#ib-quick-dialog :is(label,p,select,input){display:block;margin:10px 0;overflow-wrap:anywhere}
+#ib-quick-dialog :is(select,input){width:100%;font-size:16px;min-width:0}
+#ib-quick-dialog .ib-preview{white-space:pre-wrap;padding:12px;border-radius:12px;background:var(--nura-brand-soft,#eef6ff)}
+#ib-quick-dialog .ib-line{justify-content:space-between}
+#ib-quick-dialog .ib-primary{width:100%;min-height:44px}
+#tab-inbox #ib-sound[aria-pressed=true]{background:var(--nura-brand-soft);color:var(--nura-link)}
