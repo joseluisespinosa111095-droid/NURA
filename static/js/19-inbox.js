@@ -65,7 +65,15 @@ const Inbox = (() => {
         if(upload)headers['X-Inbox-File']=encodeURIComponent(JSON.stringify(data.meta));
         const res=await fetch(url,{method,signal,headers,cache:'no-store',
             body:upload?data.blob:data?JSON.stringify(data):undefined});
-        if(!res.ok) throw Error(String(res.status));
+        if(!res.ok){
+            const error=Error(String(res.status));
+            if(upload&&res.status===502){
+                const data=await res.json().catch(()=>null);
+                checkSession();
+                error.meta_error_code=data?.detail?.meta_error_code;
+            }
+            throw error;
+        }
         const json=binary?{blob:await res.blob(),headers:res.headers}:await res.json();
         checkSession();
         return json;
@@ -308,7 +316,7 @@ const Inbox = (() => {
     }
     function bubble(m){
         const prefix=m.template?t('WhatsApp · Recordatorio · ','WhatsApp · Reminder · '):'WhatsApp · ';
-        const label=m.delivery?prefix+InboxReplies.label(m.delivery,t):
+        const label=m.delivery?prefix+InboxReplies.label(m.delivery,t,m.meta_error_code):
             m.auto_linked?t('WhatsApp · Vínculo guardado','WhatsApp · Saved link'):
             m.source==='whatsapp_cloud'?t('WhatsApp · Vinculó','WhatsApp · Linked by'):directions()[m.direction];
         const info=label+(!m.auto_linked&&m.author?' · '+m.author:'');
@@ -316,7 +324,7 @@ const Inbox = (() => {
         const inbound=m.direction==='incoming' && m.source==='whatsapp_cloud';
         const compact=m.delivery&&!m.template;
         const ticks={sent:'✓ ',delivered:'✓✓ ',read:'✓✓ '};
-        const status=compact?(ticks[m.delivery]||'')+InboxReplies.label(m.delivery,t):info;
+        const status=compact?(ticks[m.delivery]||'')+InboxReplies.label(m.delivery,t,m.meta_error_code):info;
         return `<article class="${m.direction}" data-message="${m.id}" title="${esc(info)}">
             <p dir="auto">${esc(m.body)}</p>${InboxMedia.link(m.media,t,esc)}
             <small><span class="${inbound?'ib-sr':''}">${esc(status)}</span>

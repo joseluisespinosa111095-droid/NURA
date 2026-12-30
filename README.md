@@ -2,7 +2,7 @@
 
 NURA CRM reúne conversaciones, citas, cotizaciones, ventas y cobros en el historial de cada cliente. Cada negocio tiene sus propios datos, permisos y módulos.
 
-**Estado al 30 de diciembre de 2026** · [WhatsApp en el Inbox · PR #60](https://github.com/joseluisespinosa111095-droid/NURA/pull/60) · Alembic `043`
+**Estado al 30 de diciembre de 2026** · [WhatsApp en el Inbox · PR #60](https://github.com/joseluisespinosa111095-droid/NURA/pull/60) · Alembic `044`
 
 [Guía rápida](#guía-rápida) · [WhatsApp](#whatsapp-en-el-inbox) · [Modules](#what-is-available) · [Local setup](#local-development) · [Deployment](#deployment-and-schema-checks) · [Tests](#tests)
 
@@ -33,7 +33,7 @@ Para ajustar los avisos del equipo, abre **Tu Día → Ajustar seguimientos** co
 2. Pulsa **Enviar** para mandar el texto directamente. Puedes escribir de nuevo sin esperar otra respuesta. La ventana de 24 horas se cuenta desde el último mensaje recibido. En computadora, Enter envía y Mayús + Enter agrega una línea.
 3. Cuando identifiques a la persona, elige un contacto existente o crea uno. Revisa el historial antes de compartirlo con el equipo. Contestar deja el número pendiente de registro hasta que confirmes la vinculación.
 4. En el chat vinculado, pulsa **+** para ver las acciones disponibles según tu rol y los módulos del negocio. Puedes agendar, cotizar, registrar una venta, crear un seguimiento, abrir el perfil o guardar una nota interna. Las notas quedan en NURA y son visibles para el equipo.
-5. Consulta el estado de cada envío. **Aceptado** indica que Meta recibió la solicitud. **Entregado** confirma la entrega. Si el resultado está sin confirmar, revisa el estado antes de volver a enviar.
+5. Consulta el estado de cada envío. **Aceptado** indica que Meta recibió la solicitud. **Entregado** confirma la entrega. Si el resultado está sin confirmar, revisa el estado antes de volver a enviar. Si aparece **Fallido**, el operador verá el código de Meta cuando esté disponible y una orientación para los errores conocidos. Los intentos anteriores sin código mantienen su estado original.
 
 **Alcance del piloto.** Solo una cuenta autorizada puede responder a los dos números de prueba con consentimiento. El plazo de 24 horas se cuenta desde el último mensaje entrante. Una respuesta del negocio no reinicia el plazo. La palabra **BAJA** bloquea nuevos envíos. No se envían recordatorios ni respuestas automáticas. Consulta la [guía de operación](docs/INBOX_05.md).
 
@@ -208,7 +208,7 @@ Owners, sales agents and credit advisors can manage items. Operations officers h
 |---|---|
 | [main.py](main.py), [index.html](index.html) | Application assembly and router registration, SPA markup and authoritative script loading order |
 | [core](core), [dependencies](dependencies), [schemas](schemas) | Configuration, security, schema checks, session, permissions and request contracts |
-| [db_config.py](db_config.py), [models.py](models.py), [alembic/versions](alembic/versions) | Connection settings, ORM and migrations 001–043 |
+| [db_config.py](db_config.py), [models.py](models.py), [alembic/versions](alembic/versions) | Connection settings, ORM and migrations 001–044 |
 | [routers](routers) | HTTP endpoints. Calendar lives in leads, sales under /api/commerce |
 | [services](services), [services/external](services/external) | Domain rules, serializers, audit and provider adapters |
 | [static/css](static/css), [static/js](static/js) | app.css and real-estate.css, directory.css, inbox.css, integrations.css, scripts 00–20 including 09b |
@@ -231,10 +231,11 @@ Names below are file stems. A row groups related code for navigation. It does no
 
 ### Schema and documentation precedence
 
-The single expected head is **043**. Check [core/config.py](core/config.py), [core/schema_guard.py](core/schema_guard.py) and [the migration chain](alembic/versions) together. Back up the database and verify restoration before a downgrade.
+The single expected head is **044**. Check [core/config.py](core/config.py), [core/schema_guard.py](core/schema_guard.py) and [the migration chain](alembic/versions) together. Back up the database and verify restoration before a downgrade.
 
 | Revision | Change | Data removed on downgrade |
 |---|---|---|
+| [044](alembic/versions/044_wa_rejections.py) | WhatsApp delivery diagnostics | Numeric rejection codes only |
 | [043](alembic/versions/043_wa_media.py) | Private WhatsApp attachments | Downgrade blocked while files or pending downloads exist |
 | [042](alembic/versions/042_wa_chat.py) | WhatsApp Inbox | Private conversations and one reservation per send position |
 | [041](alembic/versions/041_wa_contact_links.py) | WhatsApp Inbox | Owner-confirmed sender links and automatic message provenance |
@@ -302,7 +303,7 @@ $env:MIGRATION_DATABASE_URL = $env:DATABASE_URL
 
 Render builds with `pip install -r requirements.txt` and starts with
 `alembic upgrade head && python -m scripts.check_private_db && uvicorn main:app --host 0.0.0.0 --port 10000`.
-Render applies pending migrations and runs the private database check before FastAPI validates the schema at startup. After deployment, verify the commit in Render and check `GET /api/health` for HTTP 200. The expected Alembic revision is `043`. Verify [release controls](docs/OPERATIONS.md) before merging.
+Render applies pending migrations and runs the private database check before FastAPI validates the schema at startup. After deployment, verify the commit in Render and check `GET /api/health` for HTTP 200. The expected Alembic revision is `044`. Verify [release controls](docs/OPERATIONS.md) before merging.
 Use the current schema and startup command above when consulting the older [operations guide](docs/OPERATIONS.md) before changing a schema, region or access rule.
 
 ## Tests

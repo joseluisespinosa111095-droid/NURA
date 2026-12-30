@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 
 from models import (WhatsAppInboxEvent as Event, WhatsAppPendingReply as Pending,
                     WhatsAppInboxReply as Reply, InboxMessage as Message)
-from services import wa_replies as wa, wa_contacts
+from services import wa_replies as wa, wa_contacts, wa_errors
 from services.audit import record_audit_event
 
 
@@ -57,7 +57,7 @@ def detail(db, user, event):
     media = lookup(db, user, ["in:"+str(e.id) for e in events] + [m.outgoing_key for m in sent])
     rows = [dict(**media.get("in:"+str(e.id), {}), body=e.body, created=wa.utc(e.created), direction="incoming") for e in events]
     rows.extend(dict(**media.get(m.outgoing_key, {}), body=m.body, created=wa.utc(m.created), direction="outgoing",
-                     delivery=wa.display_state(m.state, m.created)) for m in sent)
+                     delivery=wa.display_state(m.state, m.created), **wa_errors.diagnostic(m.state, m.meta_error_code)) for m in sent)
     rows.sort(key=lambda m: m["created"])
     return dict(**snapshot(events, sent), messages=rows, phone=latest.phone,
                 reason=reason(db, wa.configuration(user), events, sent))
@@ -90,20 +90,20 @@ def send(db, user, event, data, *, media=None, content=None, label=None):
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, "Already submitted")
-    state, mid = wa.submit(cfg, payload)
+    state, mid, code = wa.submit(cfg, payload)
     item = db.query(Pending).filter_by(binding=cfg["binding"], outgoing_key=key,
         tenant_id=user.tenant_id).populate_existing().with_for_update().first()
     if not item:
-        return {"state": state}  # A signed receipt and a confirmed link arrived first.
+        return {"state": state, **wa_errors.diagnostic(state, code)}  # A signed receipt and a confirmed link arrived first.
     if item.state == "pending":
-        item.state, item.provider_id = state, mid
-    result = item.state
+        item.state, item.provider_id, item.meta_error_code = state, mid, code
+    result = {"state": item.state, **wa_errors.diagnostic(item.state, item.meta_error_code)}
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
         return {"state":"unknown"}
-    return {"state": result}
+    return result
 
 
 def link_batch(db, event, review, user):
@@ -143,7 +143,7 @@ def publish(db, batch, thread, person, user, remember, existing):
                            request_key=row.outgoing_key, direction="outgoing", body=row.body, created=row.created))
             db.flush()
             db.add(Reply(tenant_id=user.tenant_id, binding=row.binding, incoming_key=keys[row.event_id],
-                         outgoing_key=row.outgoing_key, provider_id=row.provider_id, state=row.state,
+                         outgoing_key=row.outgoing_key, provider_id=row.provider_id, state=row.state, meta_error_code=row.meta_error_code,
                          after_message_id=previous.id))
             if row.state in ("sent", "delivered", "read"):
                 thread.state = "open"

@@ -15,7 +15,7 @@ from dependencies.db import get_db
 from models import (CustomerModel as Customer, LeadModel as Lead, UserModel as User,
                     InboxThread as Thread, InboxMessage as Message, InboxTemplate as Template,
                     WhatsAppInboxEvent as Event, WhatsAppInboxReply as Reply, WhatsAppContactLink)
-from services import inbox_team, wa_replies, wa_media
+from services import inbox_team, wa_replies, wa_media, wa_errors
 from services.audit import record_audit_event
 
 router = APIRouter(prefix="/api/inbox", dependencies=[Depends(require_module("CORE")), Depends(verify_csrf)])
@@ -195,7 +195,8 @@ def detail(key: int, response: Response, before: int | None = Query(None, gt=0),
         raise HTTPException(404, "Not found")
     r, *info = row
     response.headers["Cache-Control"] = "no-store"
-    q = db.query(Message, User.full_name, Event.id, Event.auto_linked, Reply.state, Reply.template_name).select_from(Message).outerjoin(
+    q = db.query(Message, User.full_name, Event.id, Event.auto_linked, Reply.state, Reply.template_name,
+                 Reply.meta_error_code, Reply.binding).select_from(Message).outerjoin(
         Reply, and_(Reply.tenant_id == user.tenant_id, Reply.outgoing_key == Message.request_key)
     ).outerjoin(
         Event, and_(Event.tenant_id == user.tenant_id, Event.message_key == Message.request_key)
@@ -205,6 +206,7 @@ def detail(key: int, response: Response, before: int | None = Query(None, gt=0),
     if before:
         q = q.filter(Message.id < before)
     rows = q.order_by(Message.id.desc()).limit(51).all()
+    cfg = wa_replies.configuration(user) if r.channel == "whatsapp" else None
     attachments = wa_media.lookup(db, user, [
         "in:"+str(eid) if eid else m.request_key for m,_,eid,*_rest in rows
     ]) if r.channel == "whatsapp" else {}
@@ -217,10 +219,12 @@ def detail(key: int, response: Response, before: int | None = Query(None, gt=0),
                 **inbox_team.metadata(*info), **inbox_team.timings(db, user.tenant_id, [key]).get(key, {}),
                 whatsapp=wa, pause_external=before is None and wa_replies.pause_external(db, r, wa),
                 messages=[dict(**attachments.get("in:"+str(event_id) if event_id else m.request_key, {}),
+                               **wa_errors.diagnostic(delivery, code if cfg and cfg.get("pilot")
+                                                      and cfg["binding"] == binding else None),
                                id=m.id, body=m.body, direction=m.direction, author=a, created=stamp(m.created),
                                auto_linked=bool(automatic), source="whatsapp_cloud" if event_id or delivery else "manual",
                                template=template, delivery=wa_replies.display_state(delivery, m.created))
-                          for m,a,event_id,automatic,delivery,template in reversed(rows[:50])])
+                          for m,a,event_id,automatic,delivery,template,code,binding in reversed(rows[:50])])
 
 
 @router.post("/messages")

@@ -58,6 +58,10 @@ const InboxMedia = (() => {
             preview.replaceChildren();send.hidden=true;file=quote=null;status.textContent='';
         }
         function report(err){
+            if(err.meta_error_code){
+                status.textContent=t('No se subió el archivo. ','File upload failed. ')+InboxReplies.label('failed',t,err.meta_error_code);
+                return;
+            }
             const msg=String(err.message);
             status.textContent=({
                 '409':t('Cambió la conversación o la cotización. Vuelve a abrirla.','Chat or quote changed. Open it again.'),
@@ -79,8 +83,12 @@ const InboxMedia = (() => {
                 if(kind==='audio'||kind==='video'){player.controls=true;player.playsInline=true;}
                 if(kind==='iframe')player.title=name;
                 if(kind==='img')player.alt=name;
+                // Decoding may finish after the send. Never overwrite delivery information.
+                player.onerror=()=>{
+                    if(!preview.contains(player))return;
+                    player.replaceWith(document.createTextNode(t('Sin vista previa en este dispositivo.','No preview on this device.')));
+                };
                 player.src=url;
-                player.onerror=()=>{status.textContent=t('Sin vista previa en este dispositivo.','No preview on this device.');};
             }
             if(download){
                 const a=el('a',t('Descargar','Download'),preview);
@@ -182,7 +190,7 @@ const InboxMedia = (() => {
                     await api(base+'/media','POST',{blob:file,meta:{...snapshot,name:file.name,voice:mode==='voice',confirm:true}});
                 if(!active())return;
                 if(result.state==='failed'||result.state==='unknown'){
-                    status.textContent=InboxReplies.label(result.state,t);send.hidden=true;
+                    status.textContent=InboxReplies.label(result.state,t,result.meta_error_code);send.hidden=true;
                 }else close();
             }catch(e){report(e);send.hidden=true;}
             finally{busy=cancel.disabled=false;done?.();}

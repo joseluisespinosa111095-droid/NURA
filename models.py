@@ -1943,6 +1943,7 @@ class WhatsAppInboxReply(Base):
     template_name = Column(String(512))
     template_language = Column(String(16))
     provider_id = Column(String(512))
+    meta_error_code = Column(Integer)
     state = Column(String(16), nullable=False)
     __table_args__ = (
         ForeignKeyConstraint(["tenant_id", "incoming_key"], ["wa_inbox_events.tenant_id", "wa_inbox_events.message_key"]),
@@ -1982,6 +1983,7 @@ class WhatsAppPendingReply(Base):
     provider_id = Column(String(512))
     body = Column(Text, nullable=False)
     created = Column(DateTime(timezone=True), nullable=False)
+    meta_error_code = Column(Integer)
     state = Column(String(16), nullable=False)
     __table_args__ = (
         ForeignKeyConstraint(["tenant_id", "author_id"], ["users.tenant_id", "users.id"]),

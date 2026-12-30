@@ -218,16 +218,19 @@ def test_media_in_chat(width):
         const person={kind:'customer',id:42,name:'Ana Test',state:'ACTIVE'};
         const created=new Date().toISOString(),sent=[],check={};
         const item={id:21,channel:'whatsapp',name:person.name,preview:'Foto',state:'open',updated:created};
+        const png=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg=='),ch=>ch.charCodeAt(0));
         const incoming={id:13,body:'Foto',author:'Ana',created,direction:'incoming',source:'whatsapp_cloud',
                         media:{id:'uuid',kind:'image',name:'Foto.png',mime:'image/png'}};
         const wa={chat:true,reply_to:13,until:new Date(Date.now()+3600000).toISOString(),hint:'•••• 1111'};
         const base='/api/inbox/whatsapp/threads/21';
         window.fetch=async(url,opts={})=>{
             if(opts.method==='POST'){
-                sent.push([url,opts]);return Response.json({id:21,state:'accepted'});
+                sent.push([url,opts]);
+                if(sent.length===3)return Response.json({id:21,state:'failed',meta_error_code:131030});
+                return Response.json({id:21,state:'accepted'});
             }
             if(url==='/api/inbox/threads/21')return Response.json({...item,messages:[incoming],person,whatsapp:wa});
-            if(url.endsWith('/media/uuid'))return new Response(new Blob(['test'],{type:'image/png'}));
+            if(url.endsWith('/media/uuid'))return new Response(new Blob([png],{type:'image/png'}));
             if(url.includes('quote_id='))return new Response(new Blob(['%PDF-'],{type:'application/pdf'}),
                 {headers:{'X-Quote-Version':'version'}});
             if(url.includes('/quotes?'))return Response.json({items:[{id:8,number:'Q8',amount:12,status:'quoted'}]});
@@ -247,7 +250,7 @@ def test_media_in_chat(width):
         const draft=get('#ib-wa-text');draft.value='Borrador';
         click('#ib-plus');click('#ib-file');
         const input=get('#ib-media input'),dt=new DataTransfer();
-        dt.items.add(new File(['test'],'foto.png',{type:'image/png'}));
+        dt.items.add(new File([png],'foto.png',{type:'image/png'}));
         Object.defineProperty(input,'files',{value:dt.files});
         input.dispatchEvent(new Event('change'));
         check.review=!sent.length&&!get('#ib-media-send').hidden&&get('#ib-media').scrollWidth<=get('#ib-media').clientWidth+2;
@@ -276,9 +279,19 @@ def test_media_in_chat(width):
         await wait(()=>!get('#ib-media'));
         check.quote=sent.length===2&&sent[1][0]===base+'/quotes'&&JSON.parse(sent[1][1].body).quote_id===8;
         check.draft=draft===get('#ib-wa-text')&&draft.value==='Borrador';
+        click('#ib-plus');click('#ib-file');
+        const again=get('#ib-media input');
+        Object.defineProperty(again,'files',{value:dt.files});
+        again.dispatchEvent(new Event('change'));
+        click('#ib-media-send');
+        await wait(()=>get('#ib-media [role=status]')?.textContent.includes('131030'));
+        get('#ib-media img').dispatchEvent(new Event('error'));
+        check.failure=sent.length===3&&get('#ib-media-send').hidden&&
+            get('#ib-media [role=status]').textContent.includes('destinatario');
+        close();
         return check;
     })()""",viewport_width=width)
-    assert len(checks)==6 and all(checks.values()),checks
+    assert len(checks)==7 and all(checks.values()),checks
 
 
 def test_direct_webhook_call_preserves_positional_contract(setup, d1_env):
@@ -290,3 +303,58 @@ def test_direct_webhook_call_preserves_positional_contract(setup, d1_env):
         assert webhook(event, db)=={"ok":True}
         assert webhook(event, db)=={"ok":True}
     assert len(c.get(QUEUE).json()["items"])==1
+
+
+@pytest.mark.parametrize("stage", ["upload", "send"])
+def test_photo_rejection_only_numeric_code(channel, graph, monkeypatch, caplog, stage):
+    c,h,link,*_=channel
+    view,api=urls(link(msg()))
+    original=requests.post
+    calls=[]
+    def reject(url,**kwargs):
+        calls.append(url.rsplit("/",1)[-1])
+        if stage=="send" and url.endswith("/media"):
+            return original(url,**kwargs)
+        res=requests.Response()
+        res.status_code=400
+        res._content=json.dumps({"error":{"message":"private-error-data","code":131030,
+                                         "error_data":{"details":"private-phone-data"}}}).encode()
+        return res
+    monkeypatch.setattr(requests,"post",reject)
+    res=c.post(api+"/media",headers=headers(h,**position(c,view)),content=picture())
+    history=c.get(view)
+    assert "private-" not in res.text+history.text+caplog.text
+    assert "meta_code=131030" in caplog.text
+    if stage=="upload":
+        assert calls==["media"] and res.status_code==502
+        assert res.json()["detail"]=={"meta_error_code":131030}
+        assert len(history.json()["messages"])==1
+    else:
+        assert calls==["media","messages"] and res.json()["state"]=="failed"
+        assert res.json()["meta_error_code"]==131030
+        assert history.json()["messages"][-1]["meta_error_code"]==131030
+        monkeypatch.setenv("WA_INBOX_SEND","false")
+        assert "meta_error_code" not in c.get(view).text
+
+
+def test_receipt_failure_survives_link_and_clears_on_delivery(channel, graph, d1_env):
+    c,h,*_=channel
+    assert post(c,msg()).is_success
+    path=QUEUE+"/"+str(c.get(QUEUE).json()["items"][0]["id"])
+    def history():
+        data=c.get(path+"/chat").json()
+        return {k:data[k] for k in ("event_ids","last_reply")}
+    res=c.post(path+"/media",headers=headers(h,history=history()),content=picture())
+    assert res.json()["state"]=="accepted"
+    status=dict(id="wamid.out.1",status="failed",errors=[{"code":131053,"message":"private-raw"}])
+    assert post(c,statuses=[dict(status,recipient_id="14155550123")]).is_success
+    assert "meta_error_code" not in c.get(path+"/chat").text
+    assert post(c,statuses=[dict(status,recipient_id=PHONE)]).is_success
+    private=c.get(path+"/chat")
+    assert private.json()["messages"][-1]["meta_error_code"]==131053 and "private-raw" not in private.text
+    linked=c.post(path+"/link",headers=h,json=dict(CONTACT,contact_id=d1_env["cust_a_id"],history=history()))
+    view,_=urls(linked.json()["id"])
+    assert c.get(view).json()["messages"][-1]["meta_error_code"]==131053
+    assert post(c,statuses=[dict(id="wamid.out.1",status="delivered",recipient_id=PHONE)]).is_success
+    last=c.get(view).json()["messages"][-1]
+    assert last["delivery"]=="delivered" and "meta_error_code" not in last
