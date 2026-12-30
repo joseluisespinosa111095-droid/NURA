@@ -112,7 +112,7 @@ Run `python -m pytest tests/test_wa_pilot.py -q` with mocked delivery and synthe
 
 ### INBOX-04 · WhatsApp text review
 
-Disabled by default. This separate receive-only endpoint accepts signed text messages for explicitly mapped businesses. It never imports the INBOX-03 test transcript. An owner reviews each item in **Inbox → WhatsApp · Por vincular**, chooses an active directory record and confirms sharing that one message with the team. No automatic matches, replies, opt-in changes or remote writes. See [configuration and test scope](docs/INBOX_04.md).
+Disabled by default. This separate receive-only endpoint accepts signed text messages for explicitly mapped businesses. It never imports the INBOX-03 test transcript. In **Inbox → WhatsApp · Por vincular**, owners can select a contact or create one, then share just this message or explicitly remember the sender. Remembering a link does not enable replies or grant consent. See [configuration and test scope](docs/INBOX_04.md).
 
 ### INBOX-05 · Confirmed WhatsApp replies
 
@@ -166,7 +166,7 @@ Owners, sales agents and credit advisors can manage items. Operations officers h
 |---|---|
 | [main.py](main.py), [index.html](index.html) | Application assembly and router registration, SPA markup and authoritative script loading order |
 | [core](core), [dependencies](dependencies), [schemas](schemas) | Configuration, security, schema checks, session, permissions and request contracts |
-| [db_config.py](db_config.py), [models.py](models.py), [alembic/versions](alembic/versions) | Connection settings, ORM and migrations 001–040 |
+| [db_config.py](db_config.py), [models.py](models.py), [alembic/versions](alembic/versions) | Connection settings, ORM and migrations 001–041 |
 | [routers](routers) | HTTP endpoints. Calendar lives in leads, sales under /api/commerce |
 | [services](services), [services/external](services/external) | Domain rules, serializers, audit and provider adapters |
 | [static/css](static/css), [static/js](static/js) | app.css and real-estate.css, directory.css, inbox.css, integrations.css, scripts 00–20 including 09b |
@@ -189,10 +189,11 @@ Names below are file stems. A row groups related code for navigation. It does no
 
 ### Schema and documentation precedence
 
-The single expected head is **040**. Check [core/config.py](core/config.py), [core/schema_guard.py](core/schema_guard.py) and [the migration chain](alembic/versions) together. Back up the database and verify restoration before a downgrade.
+The single expected head is **041**. Check [core/config.py](core/config.py), [core/schema_guard.py](core/schema_guard.py) and [the migration chain](alembic/versions) together. Back up the database and verify restoration before a downgrade.
 
 | Revision | Change | Data removed on downgrade |
 |---|---|---|
+| [041](alembic/versions/041_wa_contact_links.py) | WhatsApp Inbox | Owner-confirmed sender links and automatic message provenance |
 | [040](alembic/versions/040_wa_appointments.py) | Opt-in and reminders | Evidence, template references and one attempt per appointment |
 | [039](alembic/versions/039_inbox_team.py) | Shared Inbox | Assignments and personal read positions |
 | [038](alembic/versions/038_wa_replies.py) | Reviewed text replies and opt-outs | Reply status, reservation and withdrawal records |

@@ -497,3 +497,48 @@ def test_shared_inbox_concurrent_assignment_and_reads(register):
         view = detail(thread, Response(), None, user, db)
         assert view["assigned_user_id"] in actors and view["revision"] == 1
         assert view["unread"] == 2 and view["waiting_since"]
+
+
+def test_remembered_sender_concurrent_retries(register, monkeypatch):
+    import json
+    import time
+    from models import InboxMessage, TenantModuleModel, WhatsAppInboxEvent
+    from routers.wa_inbox import webhook, link, Link
+
+    sessions, tenant, actors, _ = register
+    monkeypatch.setenv("WA_INBOX_ENABLED", "true")
+    monkeypatch.setenv("WA_INBOX_APP_SECRET", "fixture-inbox-secret-only-12345")
+    monkeypatch.setenv("WA_INBOX_VERIFY_TOKEN", "verification-for-fixtures-only")
+    monkeypatch.setenv("WA_INBOX_BINDINGS", json.dumps([
+        dict(tenant_id=tenant, waba_id="123456", phone_id="654321")]))
+    monkeypatch.delenv("WA_PILOT_ENABLED", raising=False)
+
+    def payload():
+        msg = {"from": "525550000000", "type": "text", "timestamp": str(int(time.time())),
+               "id": "wamid."+uuid4().hex, "text": {"body": "Hello"}}
+        value = dict(messaging_product="whatsapp", metadata=dict(phone_number_id="654321"), messages=[msg])
+        return dict(entry=[dict(id="123456", changes=[dict(field="messages", value=value)])])
+
+    with sessions.begin() as db:
+        db.add(TenantModuleModel(tenant_id=tenant, module_code="CORE", is_enabled=True))
+        customer = db.query(CustomerModel).filter_by(tenant_id=tenant).one()
+        data = Link(kind="customer", contact_id=customer.id, code=customer.customer_number,
+                    confirm=True, remember=True)
+    with sessions() as db:
+        webhook(payload(), db)
+        event_id = db.query(WhatsAppInboxEvent).filter_by(tenant_id=tenant).one().id
+        tid = link(event_id, data, db.get(UserModel, actors[0]), db)["id"]
+
+    barrier = Barrier(3)
+
+    def receive(event):
+        with sessions() as db:
+            barrier.wait(timeout=5)
+            return webhook(event, db)
+
+    event = payload()
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        assert list(pool.map(receive, [event, event, payload()])) == [{"ok": True}]*3
+    with sessions() as db:
+        assert db.query(InboxMessage).filter_by(tenant_id=tenant, thread_id=tid).count() == 3
+        assert db.query(WhatsAppInboxEvent).filter_by(tenant_id=tenant, auto_linked=True).count() == 2

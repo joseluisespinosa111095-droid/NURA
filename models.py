@@ -1873,6 +1873,7 @@ class WhatsAppInboxEvent(Base):
     body = Column(Text())
     created = Column(DateTime(timezone=True), nullable=False)
     message_key = Column(String(36))
+    auto_linked = Column(Boolean, nullable=False, server_default=false(), default=False)
     __table_args__ = (
         UniqueConstraint("binding", "provider_id", name="uq_wa_inbox_event"),
         UniqueConstraint("tenant_id", "message_key", name="uq_wa_inbox_message"),
@@ -1883,6 +1884,26 @@ class WhatsAppInboxEvent(Base):
         Index("ix_wa_event_sender_id", "tenant_id", "binding", "sender_id", "created"),
         Index("ix_wa_event_phone", "tenant_id", "binding", "phone", "created"),
         Index("ix_wa_inbox_queue", "tenant_id", "binding", "message_key", "id"),
+    )
+
+
+class WhatsAppContactLink(Base):
+    """One explicit owner decision per sender on a business line."""
+    __tablename__ = "wa_contact_links"
+    tenant_id = Column(Integer, primary_key=True)
+    binding = Column(String(64), primary_key=True)
+    phone = Column(String(15), primary_key=True)
+    sender_id = Column(String(256))
+    thread_id = Column(Integer, nullable=False)
+    actor_id = Column(Integer, nullable=False)
+    source_key = Column(String(36), nullable=False)
+    confirmed_at = Column(DateTime(timezone=True), nullable=False)
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "binding", "sender_id", name="uq_wcl_sender"),
+        UniqueConstraint("tenant_id", "thread_id", name="uq_wcl_thread"),
+        ForeignKeyConstraint(["tenant_id", "thread_id"], ["inbox_threads.tenant_id", "inbox_threads.id"]),
+        ForeignKeyConstraint(["tenant_id", "actor_id"], ["users.tenant_id", "users.id"]),
+        ForeignKeyConstraint(["tenant_id", "source_key"], ["wa_inbox_events.tenant_id", "wa_inbox_events.message_key"]),
     )
 
 

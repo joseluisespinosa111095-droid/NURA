@@ -14,7 +14,7 @@ from dependencies.auth import require_module, require_roles, verify_csrf
 from dependencies.db import get_db
 from models import (CustomerModel as Customer, LeadModel as Lead, UserModel as User,
                     InboxThread as Thread, InboxMessage as Message, InboxTemplate as Template,
-                    WhatsAppInboxEvent as Event, WhatsAppInboxReply as Reply)
+                    WhatsAppInboxEvent as Event, WhatsAppInboxReply as Reply, WhatsAppContactLink)
 from services import inbox_team, wa_replies
 from services.audit import record_audit_event
 
@@ -195,7 +195,7 @@ def detail(key: int, response: Response, before: int | None = Query(None, gt=0),
         raise HTTPException(404, "Not found")
     r, *info = row
     response.headers["Cache-Control"] = "no-store"
-    q = db.query(Message, User.full_name, Event.id, Reply.state, Reply.template_name).select_from(Message).outerjoin(
+    q = db.query(Message, User.full_name, Event.id, Event.auto_linked, Reply.state, Reply.template_name).select_from(Message).outerjoin(
         Reply, and_(Reply.tenant_id == user.tenant_id, Reply.outgoing_key == Message.request_key)
     ).outerjoin(
         Event, and_(Event.tenant_id == user.tenant_id, Event.message_key == Message.request_key)
@@ -206,13 +206,17 @@ def detail(key: int, response: Response, before: int | None = Query(None, gt=0),
         q = q.filter(Message.id < before)
     rows = q.order_by(Message.id.desc()).limit(51).all()
     wa = wa_replies.options(db, user, r) if before is None else None
-    return dict(id=r.id, person=person(db,user,r), channel=r.channel, state=r.state, more=len(rows)>50,
+    remembered = None
+    if before is None and user.role == "OWNER_ADMIN" and r.channel == "whatsapp":
+        remembered = db.query(WhatsAppContactLink.source_key).filter_by(
+            tenant_id=user.tenant_id, thread_id=r.id).scalar()
+    return dict(id=r.id, remembered=remembered, person=person(db,user,r), channel=r.channel, state=r.state, more=len(rows)>50,
                 **inbox_team.metadata(*info), **inbox_team.timings(db, user.tenant_id, [key]).get(key, {}),
                 whatsapp=wa, pause_external=before is None and wa_replies.pause_external(db, r, wa),
                 messages=[dict(id=m.id, body=m.body, direction=m.direction, author=a, created=stamp(m.created),
-                               source="whatsapp_cloud" if event_id or delivery else "manual",
+                               auto_linked=bool(automatic), source="whatsapp_cloud" if event_id or delivery else "manual",
                                template=template, delivery=wa_replies.display_state(delivery, m.created))
-                          for m,a,event_id,delivery,template in reversed(rows[:50])])
+                          for m,a,event_id,automatic,delivery,template in reversed(rows[:50])])
 
 
 @router.post("/messages")

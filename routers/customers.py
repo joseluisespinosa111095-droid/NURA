@@ -163,6 +163,23 @@ def create_customer(
     ),
     db: Session = Depends(get_db)
 ):
+    try:
+        new_customer = stage_customer(payload, request, check_directory, current_user, db)
+        db.commit()
+        db.refresh(new_customer)
+        return serialize_customer(new_customer)
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception:
+        db.rollback()
+        logger.exception("Failed to create customer")
+        raise HTTPException(status_code=500, detail="Could not create customer record.")
+
+
+def stage_customer(payload: CustomerCreateRequest, request: Request, check_directory: bool,
+                   current_user: UserModel, db: Session) -> CustomerModel:
+    """Validate and stage customer + audit. The caller owns the transaction."""
     ip = get_client_ip(request)
     entity_type = payload.entity_type.strip().upper()
     status = payload.status.strip().upper()
@@ -252,61 +269,51 @@ def create_customer(
                 detail=f"RFC / Tax ID is already registered under customer {dup_rfc.customer_number}."
             )
 
-    try:
-        owner_id = resolve_tenant_owner_user_id(db, current_user.tenant_id, payload.owner_user_id, current_user.id)
-        cust_number = generate_next_customer_number(db, current_user.tenant_id)
+    owner_id = resolve_tenant_owner_user_id(db, current_user.tenant_id, payload.owner_user_id, current_user.id)
+    cust_number = generate_next_customer_number(db, current_user.tenant_id)
 
-        new_customer = CustomerModel(
-            tenant_id=current_user.tenant_id,
-            customer_number=cust_number,
-            entity_type=entity_type,
-            status=status,
-            verification_status=verification_status,
-            full_legal_name=full_legal_name,
-            first_name=name_fields["first_name"],
-            middle_name=name_fields["middle_name"],
-            last_name=name_fields["last_name"],
-            trade_name=payload.trade_name.strip() if payload.trade_name and payload.trade_name.strip() else None,
-            legal_representative_name=legal_rep,
-            tax_id_rfc=rfc_clean,
-            curp=curp_clean,
-            date_of_birth=payload.date_of_birth,
-            phone_primary=payload.phone_primary.strip(),
-            phone_primary_normalized=phone_norm,
-            phone_secondary=payload.phone_secondary.strip() if payload.phone_secondary and payload.phone_secondary.strip() else None,
-            phone_secondary_normalized=phone_sec_norm,
-            email=email_clean,
-            address_full=payload.address_full.strip() if payload.address_full and payload.address_full.strip() else None,
-            employment_status=payload.employment_status.strip() if payload.employment_status and payload.employment_status.strip() else None,
-            employer_or_business_name=payload.employer_or_business_name.strip() if payload.employer_or_business_name and payload.employer_or_business_name.strip() else None,
-            occupation_or_industry=payload.occupation_or_industry.strip() if payload.occupation_or_industry and payload.occupation_or_industry.strip() else None,
-            employment_address=payload.employment_address.strip() if payload.employment_address and payload.employment_address.strip() else None,
-            owner_user_id=owner_id,
-            created_by_user_id=current_user.id
-        )
-        db.add(new_customer)
-        db.flush()
+    new_customer = CustomerModel(
+        tenant_id=current_user.tenant_id,
+        customer_number=cust_number,
+        entity_type=entity_type,
+        status=status,
+        verification_status=verification_status,
+        full_legal_name=full_legal_name,
+        first_name=name_fields["first_name"],
+        middle_name=name_fields["middle_name"],
+        last_name=name_fields["last_name"],
+        trade_name=payload.trade_name.strip() if payload.trade_name and payload.trade_name.strip() else None,
+        legal_representative_name=legal_rep,
+        tax_id_rfc=rfc_clean,
+        curp=curp_clean,
+        date_of_birth=payload.date_of_birth,
+        phone_primary=payload.phone_primary.strip(),
+        phone_primary_normalized=phone_norm,
+        phone_secondary=payload.phone_secondary.strip() if payload.phone_secondary and payload.phone_secondary.strip() else None,
+        phone_secondary_normalized=phone_sec_norm,
+        email=email_clean,
+        address_full=payload.address_full.strip() if payload.address_full and payload.address_full.strip() else None,
+        employment_status=payload.employment_status.strip() if payload.employment_status and payload.employment_status.strip() else None,
+        employer_or_business_name=payload.employer_or_business_name.strip() if payload.employer_or_business_name and payload.employer_or_business_name.strip() else None,
+        occupation_or_industry=payload.occupation_or_industry.strip() if payload.occupation_or_industry and payload.occupation_or_industry.strip() else None,
+        employment_address=payload.employment_address.strip() if payload.employment_address and payload.employment_address.strip() else None,
+        owner_user_id=owner_id,
+        created_by_user_id=current_user.id
+    )
+    db.add(new_customer)
+    db.flush()
 
-        record_audit_event(
-            db, "CUSTOMER_CREATED", "customer", "SUCCESS",
-            actor=current_user, resource_id=new_customer.customer_number, ip_address=ip,
-            details={
-                "customer_number": new_customer.customer_number,
-                "entity_type": new_customer.entity_type,
-                "status": new_customer.status
-            },
-            commit=False
-        )
-        db.commit()
-        db.refresh(new_customer)
-        return serialize_customer(new_customer)
-    except HTTPException:
-        db.rollback()
-        raise
-    except Exception:
-        db.rollback()
-        logger.exception("Failed to create customer")
-        raise HTTPException(status_code=500, detail="Could not create customer record.")
+    record_audit_event(
+        db, "CUSTOMER_CREATED", "customer", "SUCCESS",
+        actor=current_user, resource_id=new_customer.customer_number, ip_address=ip,
+        details={
+            "customer_number": new_customer.customer_number,
+            "entity_type": new_customer.entity_type,
+            "status": new_customer.status
+        },
+        commit=False
+    )
+    return new_customer
 
 
 @router.get("/api/customers/{customer_id}", dependencies=[Depends(require_core_module)])
