@@ -308,7 +308,7 @@ def send(db, user, thread_id, data):
                               after_message_id=data.last_id if data.chat else None)
 
 
-def reserve_and_submit(db, user, thread, event, cfg, body, content, *, after_message_id=None, **reminder):
+def reserve_and_submit(db, user, thread, event, cfg, body, content, *, after_message_id=None, media=None, **reminder):
     tenant, thread_id, key = user.tenant_id, thread.id, str(uuid4())
     if cfg.get("pilot"):
         if reminder or event.phone not in cfg["allowed"] or event.binding != cfg["binding"]:
@@ -318,6 +318,9 @@ def reserve_and_submit(db, user, thread, event, cfg, body, content, *, after_mes
         destination = {"recipient": event.sender_id} if event.sender_id else {"to": event.phone}
     payload = dict(messaging_product="whatsapp", recipient_type="individual",
                    biz_opaque_callback_data=key, **destination, **content)
+    if media:
+        from services.wa_media import reserve
+        reserve(db, event, key, media)
     thread.updated = now()
     db.add(Message(tenant_id=tenant, thread_id=thread_id, author_id=user.id, direction="outgoing",
                    request_key=key, created=thread.updated, body=body))

@@ -1,6 +1,6 @@
 /* Private review and explicit owner approval. Only the restricted operator can send to an approved, signed source. */
 const InboxWhatsApp = (() => {
-    function mount({$,t,esc,date,dialog,api,picker,viewer,linked,onQueue,onLive}) {
+    function mount({$,t,esc,date,dialog,api,picker,viewer,linked,onQueue,onLive,quick,onPrivateSummary,onPrivateRead}) {
         const entry=$('#ib-wa-review'), modal=$('#ib-dialog'), csrf=getCookie('csrf_token');
         const path='/whatsapp/pending';
         let timer, revision=0, polling=0, reviewing=false, active=true;
@@ -72,6 +72,7 @@ const InboxWhatsApp = (() => {
             try{
                 const r=await api(path+'?summary=true');
                 if(ticket!==polling || !valid())return;
+                onPrivateSummary?.(r);
                 if(r.enabled && r.grouped && isCursor(r.cursor)){
                     if(!cursor)cursor=r.cursor;
                     if(!watch){clearTimeout(retry);listen();}
@@ -91,7 +92,7 @@ const InboxWhatsApp = (() => {
             }catch(e){
                 if(ticket!==polling || !valid())return;
                 onQueue([]);
-                if(e.message==='401'||e.message==='403'){stopWatch();cursor=null;entry.hidden=true;closeReview();return;}
+                if(e.message==='401'||e.message==='403'){onPrivateSummary?.(null);stopWatch();cursor=null;entry.hidden=true;closeReview();return;}
                 entry.classList.remove('ib-grouped');
                 entry.textContent=t('WhatsApp · Reintentar','WhatsApp · Retry');
                 entry.hidden=false;
@@ -273,6 +274,10 @@ const InboxWhatsApp = (() => {
                 </div>
                 <small role="status"></small>
                 <div id="ib-private-tools" hidden><div class="ib-private-options">
+                    <button type="button" id="ib-private-file">${t('Adjuntar','Attach')}</button>
+                    <button type="button" id="ib-private-voice">${t('Nota de voz','Voice note')}</button>
+                </div><div class="ib-private-options">
+                    <button type="button" id="ib-private-quick">${t('Respuestas rápidas','Quick replies')}</button>
                     <button type="button" id="ib-wa-request">${t('Pedir nombre','Ask for name')}</button>
                     <button type="button" id="ib-wa-refresh">${t('Actualizar','Refresh')}</button>
                 </div>
@@ -299,6 +304,7 @@ const InboxWhatsApp = (() => {
             function controls(){
                 const off=!pending||!!pending.reason;
                 input.disabled=ask.disabled=off;
+                $('#ib-private-file').disabled=$('#ib-private-voice').disabled=$('#ib-private-quick').disabled=off||busy;
                 send.disabled=off||busy||!input.value.trim();
                 link.disabled=add.disabled=!pending||busy;
                 input.style.height='auto';
@@ -309,7 +315,7 @@ const InboxWhatsApp = (() => {
                 pending=r;
                 const bottom=log.scrollHeight-log.scrollTop-log.clientHeight<60;
                 const html=r.messages.map(x=>`<article class="${x.direction==='incoming'?'incoming':'outgoing'}">
-                      <p dir="auto">${esc(x.body)}</p><small>${x.delivery?esc(InboxReplies.label(x.delivery,t))+' · ':''}${esc(time(x.created))}</small></article>`).join('');
+                      <p dir="auto">${esc(x.body)}</p>${InboxMedia.link(x.media,t,esc)}<small>${x.delivery?esc(InboxReplies.label(x.delivery,t))+' · ':''}${esc(time(x.created))}</small></article>`).join('');
                 if(html!==logHTML){log.innerHTML=html;logHTML=html;if(bottom||follow)log.scrollTop=log.scrollHeight;}
                 status.textContent=({
                     blocked:t('Baja registrada.','Opted out.'),
@@ -319,6 +325,7 @@ const InboxWhatsApp = (() => {
                 })[r.reason] || (r.reason?t('Solo recepción','Receive only'):'');
                 m.history={event_ids:r.event_ids,last_reply:r.last_reply};
                 m.total=r.messages.length;
+                if(!$('#ib-quick-dialog')?.open)onPrivateRead?.(r.event_ids||[]);
             }
             let logHTML='';
             async function update(follow=false){
@@ -354,6 +361,16 @@ const InboxWhatsApp = (() => {
             add.onclick=()=>create(m);
             input.onfocus=()=>toggleTools(false);
             input.oninput=controls;
+            for(const mode of ['file','voice']){
+                $('#ib-private-'+mode).onclick=()=>{
+                    if(!ready()||busy||!pending||pending.reason)return;
+                    toggleTools(false);
+                    InboxMedia.open({root:modal.closest('#tab-inbox'),api,t,mode,base,recipient:label,
+                        snapshot:{history:m.history},done:()=>{if(ready()){update(true);refresh();}}});
+                };
+            }
+            const openQuick=quick?.(input);
+            $('#ib-private-quick').onclick=()=>{toggleTools(false);openQuick?.();};
             InboxReplies.fitKeyboard(input,modal,log);
             send.onmousedown=e=>e.preventDefault();
             send.onclick=async()=>{

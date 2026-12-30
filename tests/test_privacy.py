@@ -35,6 +35,9 @@ def test_public_notice_from_login():
     assert "default-src 'none'" in page.headers["content-security-policy"]
     assert page.headers["referrer-policy"] == "no-referrer"
     assert "WhatsApp" in page.text and "Eliminación de datos" in page.text
+    assert "Archivos y notas de voz" in page.text
+    assert "Solo la persona administradora autorizada del piloto puede abrirlos" in page.text
+    assert "sin volver a enviarlo" in page.text
     tags = Page(page.text).tags
     ids = {attrs["id"] for _, attrs in tags if "id" in attrs}
     assert "eliminacion" in ids

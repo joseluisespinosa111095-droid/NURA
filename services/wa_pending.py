@@ -53,15 +53,17 @@ def reason(db, cfg, events, sent):
 def detail(db, user, event):
     events, sent = history(db, event)
     latest = source_event(events)
-    rows = [dict(body=e.body, created=wa.utc(e.created), direction="incoming") for e in events]
-    rows.extend(dict(body=m.body, created=wa.utc(m.created), direction="outgoing",
+    from services.wa_media import lookup
+    media = lookup(db, user, ["in:"+str(e.id) for e in events] + [m.outgoing_key for m in sent])
+    rows = [dict(**media.get("in:"+str(e.id), {}), body=e.body, created=wa.utc(e.created), direction="incoming") for e in events]
+    rows.extend(dict(**media.get(m.outgoing_key, {}), body=m.body, created=wa.utc(m.created), direction="outgoing",
                      delivery=wa.display_state(m.state, m.created)) for m in sent)
     rows.sort(key=lambda m: m["created"])
     return dict(**snapshot(events, sent), messages=rows, phone=latest.phone,
                 reason=reason(db, wa.configuration(user), events, sent))
 
 
-def send(db, user, event, data):
+def send(db, user, event, data, *, media=None, content=None, label=None):
     cfg = wa.configuration(user)
     if not data.confirm or not cfg or not cfg.get("pilot"):
         raise HTTPException(403)
@@ -70,8 +72,11 @@ def send(db, user, event, data):
         raise HTTPException(409, "Review pending messages")
     latest = source_event(events)
     key = str(uuid4())
+    if media:
+        from services.wa_media import reserve
+        reserve(db, latest, key, media)
     attempt = Pending(tenant_id=user.tenant_id, author_id=user.id, binding=latest.binding,
-                      event_id=latest.id, previous=data.history.last_reply, body=data.body,
+                      event_id=latest.id, previous=data.history.last_reply, body=label or data.body,
                       outgoing_key=key, created=wa.now(), state="pending")
     try:
         db.add(attempt)
@@ -79,7 +84,8 @@ def send(db, user, event, data):
         record_audit_event(db, "WA_PENDING_REPLY", "wa_pending_replies", "SUCCESS", actor=user,
                            resource_id=attempt.id, details={"stage":"reserved"}, commit=False)
         payload = dict(messaging_product="whatsapp", recipient_type="individual", to=latest.phone,
-                       type="text", text=dict(body=data.body, preview_url=False), biz_opaque_callback_data=key)
+                       biz_opaque_callback_data=key, **(content or dict(
+                           type="text", text=dict(body=data.body, preview_url=False))))
         db.commit()
     except IntegrityError:
         db.rollback()

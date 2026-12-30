@@ -48,7 +48,7 @@ const Inbox = (() => {
         target=null;
         navigate(root.classList.contains('active')?'inbox':'');
     }
-    async function api(path, method='GET',data,signal) {
+    async function api(path, method='GET',data,signal,binary=false) {
         const v=version;
         const checkSession=()=>{
             if(v!==version) throw Error('stale');
@@ -59,13 +59,21 @@ const Inbox = (() => {
         };
         checkSession();
         const url=path.startsWith('/directory?')||path.startsWith('/directory/')?'/api'+path:'/api/inbox'+path;
-        const res=await fetch(url,{method,signal,headers:{'Content-Type':'application/json','X-CSRF-Token':session},
-            body:data ? JSON.stringify(data) : undefined,cache:'no-store'});
+        const headers={'X-CSRF-Token':session};
+        const upload=data?.blob instanceof Blob;
+        headers['Content-Type']=upload?'application/octet-stream':'application/json';
+        if(upload)headers['X-Inbox-File']=encodeURIComponent(JSON.stringify(data.meta));
+        const res=await fetch(url,{method,signal,headers,cache:'no-store',
+            body:upload?data.blob:data?JSON.stringify(data):undefined});
         if(!res.ok) throw Error(String(res.status));
-        const json=await res.json();
+        const json=binary?{blob:await res.blob(),headers:res.headers}:await res.json();
         checkSession();
         return json;
     }
+    root.addEventListener('click',event=>{
+        const button=event.target.closest('.ib-attachment');
+        if(button&&sameSession())InboxMedia.open({root,api,t,mode:'view',source:button.dataset});
+    });
     function error(e,box=$('#ib-error')) {
         if(!box || e.message==='stale') return;
         box.textContent=e.message==='409'?t('Conflicto. Actualiza la conversación o revisa el nombre de la plantilla.','Conflict. Refresh the conversation or check the template name.'):
@@ -104,7 +112,7 @@ const Inbox = (() => {
             <div class="ib-filters" aria-label="${t('Filtrar chats','Filter chats')}">
             ${btn('all',t('Todos','All'))}${btn('unread',t('No leídos','Unread'))}${btn('waiting',t('Sin responder','Needs reply'))}
             ${owner()?btn('private',t('Sin registrar','Unregistered')):''}${btn('mine',t('Mis chats','Mine'))}</div>
-            <div id="ib-more-filters" hidden><div class="ib-line"><select aria-label="${t('Estado','Status')}" id="ib-state">${options({'':t('Todas','All'),...states()})}</select>
+            <div id="ib-more-filters" hidden>${btn('sound',t('Activar sonido','Enable sound'))}<div class="ib-line"><select aria-label="${t('Estado','Status')}" id="ib-state">${options({'':t('Todas','All'),...states()})}</select>
             <select aria-label="${t('Canal','Channel')}" id="ib-channel">${options({'':t('Canales','Channels'),...channels})}</select></div>
             <div class="ib-line"><select id="ib-assignee" aria-label="${t('Responsable','Assignee')}">
                 ${options({'':t('Todo el equipo','Whole team'),mine:t('Mis conversaciones','Assigned to me'),unassigned:t('Sin asignar','Unassigned')})}</select>
@@ -112,7 +120,9 @@ const Inbox = (() => {
             ${owner()?'<button type="button" id="ib-wa-review" hidden></button>':''}
             <div id="ib-list"></div></aside><div id="ib-pane"></div></div><dialog id="ib-dialog"></dialog>`;
         if(owner())$('#ib-private').hidden=true;
-        if(owner()) review=InboxWhatsApp.mount({$,t,esc,date,dialog,api,picker,viewer,
+        if(owner()) review=InboxWhatsApp.mount({$,t,esc,date,dialog,api,picker,viewer,quick,
+            onPrivateSummary:r=>team?.privateSummary(r),
+            onPrivateRead:ids=>{team?.readPrivate(ids);drawPrivate();},
             onLive:()=>{
                 team?.refresh();
                 list();
@@ -183,9 +193,10 @@ const Inbox = (() => {
         box.querySelectorAll('[data-private]').forEach(b=>b.remove());
         const term=$('#ib-search').value.trim().replace(/[+ ()-]/g,'');
         const show=page===1 && !document.hidden && sameSession() && !$('#ib-assignee').value &&
-            $('#ib-unread').getAttribute('aria-pressed')!=='true' &&
             ['','pending'].includes($('#ib-state').value) && ['','whatsapp'].includes($('#ib-channel').value);
         if(show)for(const m of privateRows){
+            const unread=team?.unseen(m.id);
+            if($('#ib-unread').getAttribute('aria-pressed')==='true'&&!unread)continue;
             if(term&&!m.phone?.includes(term))continue;
             if($('#ib-state').value==='pending'&&m.answered)continue;
             const b=document.createElement('button');
@@ -193,6 +204,7 @@ const Inbox = (() => {
             b.innerHTML=avatar('?','whatsapp')+'<span><strong>+'+esc(m.phone)+'</strong><span>'+
                 esc((m.preview||m.body).slice(0,140))+'</span><small><mark>'+t('Sin registrar','Unregistered')+
                 '</mark> · '+date(m.updated||m.created)+'</small></span>';
+            if(unread)b.insertAdjacentHTML('beforeend','<b class="ib-unseen">'+t('Nuevo','New')+'</b>');
             b.onclick=()=>review.openPrivate(m.id);
             const next=Array.from(box.children).find(el=>!el.dataset.when||Date.parse(el.dataset.when)<Date.parse(b.dataset.when));
             box.insertBefore(b,next||null);
@@ -306,7 +318,7 @@ const Inbox = (() => {
         const ticks={sent:'✓ ',delivered:'✓✓ ',read:'✓✓ '};
         const status=compact?(ticks[m.delivery]||'')+InboxReplies.label(m.delivery,t):info;
         return `<article class="${m.direction}" data-message="${m.id}" title="${esc(info)}">
-            <p dir="auto">${esc(m.body)}</p>
+            <p dir="auto">${esc(m.body)}</p>${InboxMedia.link(m.media,t,esc)}
             <small><span class="${inbound?'ib-sr':''}">${esc(status)}</span>
             <time datetime="${esc(m.created)}">${esc(time)}</time></small></article>`;
     }
@@ -380,9 +392,14 @@ const Inbox = (() => {
                 <div class="ib-line"><h2 id="ib-tools-title">${t('Acciones','Actions')}</h2>${btn('dismiss',t('Cerrar','Close'))}</div>
                 <p>${esc(p.name)}</p>
                 <div class="ib-grid">
+                ${r.whatsapp?.chat&&!r.whatsapp.reason?
+                    tile('file',t('Adjuntar','Attach'),'M20 11 11 20a6 6 0 0 1-8-8L13 2a4 4 0 0 1 6 6l-9 9a2 2 0 0 1-3-3l8-8')+
+                    tile('voice',t('Nota de voz','Voice note'),'M9 5a3 3 0 1 1 6 0v7a3 3 0 0 1-6 0zM5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8')+
+                    (commerce?tile('quotes',t('Enviar PDF','Send PDF'),'M5 3h10l4 4v14H5zM14 3v5h5M8 13h8m-8 4h6'):''):''}
                 ${available?tile('book',t('Agendar','Schedule'),'M4 5h16v15H4zM8 3v4m8-4v4M4 10h16m-8 2v6m-3-3h6'):''}
                 ${available&&commerce&&viewer.role!=='OPERATIONS_OFFICER'?tile('quote',t('Cotizar','Quote'),'M5 3h10l4 4v14H5zM14 3v5h5M8 12h8m-8 4h5'):''}
                 ${available&&commerce&&NuraSales.canCollect()?tile('sale',t('Venta','Sale'),'M3 7h18v13H3zM8 9V6a4 4 0 0 1 8 0v3M9 14l2 2 4-4'):''}
+                ${r.whatsapp?.chat&&!r.whatsapp.reason?tile('quick',t('Respuestas rápidas','Quick replies'),'M4 4h16v12H9l-5 4zM8 8h8M8 12h5'):''}
                 ${tile('note',t('Nota interna','Internal note'),'M14 4H4v16h16V10M10 14l1-4 7-7 3 3-7 7z')}
                 ${available?tile('follow',t('Seguimiento','Follow-up'),'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l4 2'):''}
                 ${tile('profile',t('Perfil','Profile'),'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21a8 7 0 0 1 16 0')}
@@ -450,6 +467,13 @@ const Inbox = (() => {
         }
         const reviewPending=()=>review?.openPrivate(r.whatsapp.review_id,{...p,remembered});
         InboxReplies.mount({r,$,t,esc,date,dialog,api,viewer,drafts,reload,syncChat,reviewPending});
+        const chatInput=$('#ib-wa-actions .ib-wa-chat textarea');
+        if(chatInput)for(const mode of ['file','voice','quotes']){
+            launch(mode,()=>InboxMedia.open({root,api,t,mode,recipient:p.name+' · '+r.whatsapp.hint,
+                base:'/whatsapp/threads/'+r.id,snapshot:{reply_to:r.whatsapp.reply_to,last_id:r.messages.at(-1).id},
+                done:()=>{if(chatInput.isConnected)$('#ib-wa-actions').dispatchEvent(new Event('wa-update'));}}));
+        }
+        if(chatInput)launch('quick',quick(chatInput,p.name));
         const plus=document.createElement('button');
         plus.type='button';plus.id='ib-plus';plus.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 4v16M4 12h16"/></svg>';
         plus.setAttribute('aria-label',t('Acciones del cliente','Customer actions'));
@@ -531,17 +555,58 @@ const Inbox = (() => {
         });
     }
     const variables=()=>({cliente:t('Cliente','Customer'),negocio:t('Negocio','Business'),servicio:t('Servicio','Service'),fecha:t('Fecha','Date'),hora:t('Hora','Time')});
-    function insert(items,p,body,dir,draft){
-        const d=dialog(t('Usar plantilla','Use template'),`<select id="ib-pattern" aria-label="Template">${options(Object.fromEntries(items.map((x,i)=>[i,x.name])))}</select>
-            <form id="ib-fields"></form>`);
+    // A separate dialog keeps the private transcript and its reply target mounted.
+    function quick(input,name=''){
+        const active=()=>sameSession()&&input.isConnected&&!input.disabled;
+        async function open(){
+            if(!active()||$('#ib-quick-dialog'))return;
+            const panel=document.createElement('dialog');
+            panel.id='ib-quick-dialog';
+            panel.setAttribute('aria-label',t('Respuestas rápidas','Quick replies'));
+            panel.innerHTML='<div class="ib-line"><h2>'+t('Respuestas rápidas','Quick replies')+
+                '</h2>'+btn('quick-close',t('Cerrar','Close'))+'</div><p role="status">'+t('Cargando…','Loading…')+'</p>';
+            root.append(panel);
+            panel.onclose=()=>{panel.remove();if(active())input.focus();};
+            bind('quick-close',()=>panel.close());
+            panel.showModal();
+            const status=panel.querySelector('p');
+            try{
+                const library=await api('/templates');
+                if(!active()||!panel.open){panel.close();return;}
+                const items=library.items.filter(x=>['whatsapp','both'].includes(x.channel));
+                if(!items.length){
+                    status.textContent=t('No hay respuestas guardadas. El propietario puede crearlas en Inbox → Plantillas.',
+                        'No saved replies. The owner can create them in Inbox → Templates.');
+                    return;
+                }
+                status.textContent=t('Revisa el borrador antes de enviarlo.','Review the draft before sending.');
+                insert(items,{name},input,null,()=>input.dispatchEvent(new Event('input')),panel,library.business);
+            }catch{
+                status.textContent=t('No se pudieron cargar las plantillas.','Could not load templates.');
+            }
+        }
+        input.addEventListener('input',e=>{
+            if(input.value!=='/'||e.isComposing||!active()||!e.isTrusted)return;
+            input.value='';
+            input.dispatchEvent(new Event('input'));
+            open();
+        });
+        return open;
+    }
+    function insert(items,p,body,dir,draft,panel,business=patterns?.business){
+        const html=`<select id="ib-pattern" aria-label="Template">${options(Object.fromEntries(items.map((x,i)=>[i,x.name])))}</select>
+            <form id="ib-fields"></form>`;
+        if(panel)panel.insertAdjacentHTML('beforeend',html+'<p role="alert"></p>');
+        const d=panel||dialog(t('Usar plantilla','Use template'),html);
+        const warning=panel?panel.querySelector('[role=alert]'):$('#ib-warning');
         const form=$('#ib-fields'), pick=$('#ib-pattern');
         pick.onchange=()=>{
             const template=items[pick.value].body;
-            const auto={cliente:p.name,negocio:patterns.business};
+            const auto={cliente:p.name,negocio:business};
             form.innerHTML=Object.entries(variables()).filter(([k])=>template.includes('{{'+k+'}}')).map(([k,label])=>
                 `<label>${label}<input required maxlength="180" name="${k}" value="${esc(auto[k])}"></label>`).join('')+
                 `<p class="ib-preview"></p><button class="ib-primary">${t('Usar borrador','Use draft')}</button>`;
-            const preview=$('.ib-preview');
+            const preview=form.querySelector('.ib-preview');
             form.oninput=()=>{
                 const fields=new FormData(form);
                 preview.textContent=template.replace(/{{(\w+)}}/g,(tag,k)=>fields.get(k)?.trim()||tag);
@@ -550,10 +615,11 @@ const Inbox = (() => {
             form.onsubmit=e=>{
                 e.preventDefault();
                 if(preview.textContent.length>3000||/{{\w+}}/.test(preview.textContent)){
-                    $('#ib-warning').textContent=t('Revisa las variables y la longitud.','Check fields and length.');return;
+                    warning.textContent=t('Revisa las variables y la longitud.','Check fields and length.');return;
                 }
+                if(!sameSession()||!body.isConnected||body.disabled){d.close();return;}
                 if(body.value.trim()&&!confirm(t('¿Reemplazar el borrador?','Replace draft?')))return;
-                body.value=preview.textContent;dir.value='outgoing';draft();d.close();body.focus();
+                body.value=preview.textContent;if(dir)dir.value='outgoing';draft();d.close();body.focus();
             };
         };
         pick.onchange();
@@ -601,6 +667,7 @@ const Inbox = (() => {
         }catch(e){error(e);}
     }
     document.addEventListener('visibilitychange',()=>{
+        if(document.hidden)$('#ib-quick-dialog')?.close();
         if(!document.hidden && allowed() && !sameSession()) configure(null);
     });
     return {configure,allowed,navigate,contact};

@@ -402,3 +402,33 @@
 #ib-dialog .ib-private {display:flex;flex-direction:column}
 #ib-dialog .ib-private .ib-log {flex:auto}
 #ib-dialog .ib-private [role=status]:empty {display:none}
+
+#tab-inbox #ib-quick-dialog{margin:auto;width:min(450px,94vw);max-height:85dvh;overflow:auto;
+  padding:18px;border:0;border-radius:20px;color:inherit;background:var(--nura-surface,#fff)}
+#ib-quick-dialog::backdrop{background:#10233a66}
+#ib-quick-dialog :is(label,p,select,input){display:block;margin:10px 0;overflow-wrap:anywhere}
+#ib-quick-dialog :is(select,input){width:100%;font-size:16px;min-width:0}
+#ib-quick-dialog .ib-preview{white-space:pre-wrap;padding:12px;border-radius:12px;background:var(--nura-brand-soft,#eef6ff)}
+#ib-quick-dialog .ib-line{justify-content:space-between}
+#ib-quick-dialog .ib-primary{width:100%;min-height:44px}
+#tab-inbox #ib-sound[aria-pressed=true]{background:var(--nura-brand-soft);color:var(--nura-link)}
+
+#tab-inbox #ib-media {
+    margin:auto;width:min(560px,95vw);max-height:90dvh;overflow:auto;overflow-wrap:anywhere;
+    color:inherit;background:var(--nura-surface,#fff);border:1px solid var(--ib-line);
+    border-radius:22px;padding:18px;box-shadow:0 18px 55px #10233a30
+}
+#ib-media::backdrop {background:#10233a80;backdrop-filter:blur(3px)}
+#ib-media .ib-line {justify-content:space-between;align-items:center}
+#ib-media :is(input,select,a,small,p,pre) {display:block;max-width:100%;margin:10px 0}
+#ib-media :is(input,select) {width:100%;min-width:0;font-size:16px}
+#ib-media :is(img,video,audio,iframe) {display:block;width:100%;max-height:52dvh;object-fit:contain;border:0;border-radius:12px}
+#ib-media iframe {height:48dvh;background:white}
+#ib-media pre {white-space:pre-wrap;font:inherit;padding:12px;border-radius:12px;background:var(--nura-brand-soft)}
+#ib-media a {color:var(--nura-link);text-decoration:underline}
+#tab-inbox #ib-media button {min-height:44px}
+#tab-inbox #ib-media-send {width:100%}
+#tab-inbox #ib-media [hidden] {display:none}
+#tab-inbox .ib-log article .ib-attachment {display:block;max-width:100%;overflow-wrap:anywhere;
+    border:1px solid currentColor;border-radius:12px;color:inherit;background:transparent;
+    font-size:14px;min-height:44px;padding:8px 12px;margin:6px 0;text-align:left}

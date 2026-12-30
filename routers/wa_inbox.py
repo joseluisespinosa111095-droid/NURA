@@ -4,7 +4,7 @@ import re
 from datetime import date, datetime, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import BackgroundTasks, APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictBool, field_validator
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
@@ -19,7 +19,7 @@ from models import (CustomerModel, LeadModel, TenantModel, UserModel, InboxThrea
                     WhatsAppPendingReply as Pending)
 from schemas.core_crm import CustomerCreateRequest
 from routers.customers import stage_customer
-from services import wa_live, wa_pending, wa_contacts, wa_webhook, wa_replies, wa_appointments
+from services import wa_files, wa_media, wa_live, wa_pending, wa_contacts, wa_webhook, wa_replies, wa_appointments
 from services.wa_webhook import bindings, scope_key
 from services.audit import record_audit_event
 from services.modules import is_module_enabled
@@ -64,7 +64,8 @@ def parse_text(msg):
 
 
 @router.post("/webhook")
-def webhook(data: dict = Depends(authenticated_event), db: Session = Depends(get_db)):
+def webhook(data: dict = Depends(authenticated_event), db: Session = Depends(get_db),
+            background: BackgroundTasks = None):
     routes = {pair: (tid, origin) for tid, (pair, origin) in wa_webhook.inbox_routes().items()}
     insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else postgres_insert
     changed = set()
@@ -86,14 +87,25 @@ def webhook(data: dict = Depends(authenticated_event), db: Session = Depends(get
             if not db.query(TenantModel.id).filter_by(id=tid, is_active=True).first():
                 continue
             for msg in wa_webhook.objects(value, "messages"):
-                fields = parse_text(msg)
+                attachment = wa_media.incoming(msg) if pilot and pilot.operator else None
+                if attachment:
+                    meta_file, caption = attachment
+                    label = wa_media.LABELS[meta_file["kind"]]
+                    fields = parse_text(dict(msg, type="text", text={"body":caption or label}))
+                else:
+                    fields = parse_text(msg)
                 if fields and (not pilot or fields["phone"] in pilot.senders):
                     saved = db.scalar(insert(Event).values(tenant_id=tid, binding=scope_key(pair), **fields)
                                       .on_conflict_do_nothing(index_elements=["binding", "provider_id"])
                                       .returning(Event.id))
                     if saved is not None:
                         wa_replies.receive_stop(db, tid, scope_key(pair), fields)
-                        wa_contacts.route_incoming(db, db.get(Event, saved))
+                        event = db.get(Event, saved)
+                        if attachment:
+                            key = wa_media.add(db, event, "in:"+str(saved), **meta_file)
+                            if background is not None:
+                                background.add_task(wa_media.cache_incoming, db.get_bind(), tid, key)
+                        wa_contacts.route_incoming(db, event)
                         if pilot:
                             changed.add((tid, scope_key(pair)))
             for status in wa_webhook.objects(value, "statuses"):
@@ -144,7 +156,11 @@ def pending(response: Response, before: int | None = Query(None, gt=0, le=214748
     if summary:
         # Snapshot before counting so an arrival during the query wakes the next wait.
         live = {"grouped": True, "cursor": wa_live.version((user.tenant_id, cfg["binding"]))} if grouped else {}
-        return {"enabled": True, "count": q.count(), **live}
+        if grouped:
+            # The restricted pilot has a bounded recipient list. No addresses or bodies in alerts.
+            latest = [row[0] for row in q.with_entities(Event.id).all()]
+            return {"enabled": True, "count": len(latest), "latest_ids": latest, **live}
+        return {"enabled": True, "count": q.count()}
     if before:
         q = q.filter(Event.id < before)
     rows = q.order_by(Event.id.desc()).limit(21).all()
@@ -429,3 +445,91 @@ def remind(thread_id: int, data: AppointmentReminder, response: Response, user: 
            db: Session = Depends(get_db)):
     response.headers["Cache-Control"] = "no-store"
     return wa_appointments.send(db, user, thread_id, data)
+
+
+class MediaFile(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=255, pattern=r"^[^\x00-\x1f/\\]+$")
+    voice: StrictBool = False
+
+
+class LinkedFile(Confirm, MediaFile):
+    pass
+
+
+class PrivateFile(Withdrawal, MediaFile):
+    history: History
+
+
+class SendPDF(Confirm):
+    quote_id: int = Field(gt=0, le=2147483647, strict=True)
+    version: str = Field(pattern="^[a-f0-9]{64}$")
+
+
+async def upload_body(request: Request, user: UserModel = Depends(owner)):
+    # Bound the raw stream even when a client omits Content-Length. Never spool a multipart body.
+    wa_media.config(user)
+    from urllib.parse import unquote
+    try:
+        model = PrivateFile if "/pending/" in request.url.path else LinkedFile
+        meta = model.model_validate_json(unquote(request.headers["X-Inbox-File"]))
+    except (ValueError, KeyError):
+        raise HTTPException(422, "Invalid attachment") from None
+    buf = bytearray()
+    async for chunk in request.stream():
+        if len(buf) + len(chunk) > wa_files.LIMIT:
+            raise HTTPException(413)
+        buf.extend(chunk)
+    wa_files.size(buf)
+    return meta, bytes(buf)
+
+
+@router.post("/threads/{key}/media", dependencies=review)
+@router.post("/pending/{key}/media", dependencies=review)
+def send_media(key: int, data=Depends(upload_body), user: UserModel = Depends(owner), db: Session = Depends(get_db)):
+    if not 0 < key <= 2147483647:
+        raise HTTPException(404)
+    return wa_media.send(db, user, key, *data)
+
+
+@router.get("/media/{key}", dependencies=review)
+def read_media(key: str, preview: bool = False, user: UserModel = Depends(owner), db: Session = Depends(get_db)):
+    if not re.fullmatch("[a-f0-9-]{36}", key):
+        raise HTTPException(404)
+    item = wa_media.materialize(db, user, key)
+    content, mime = item.content, item.mime
+    if preview and item.kind == "document" and mime != "application/pdf":
+        content = wa_files.office(content, item.filename.rsplit(".",1)[-1]).encode()
+        mime = "text/plain"
+    elif preview and mime == "audio/ogg":
+        content = wa_files.convert(content, "ogg", "m4a")
+        mime = "audio/mp4"
+    return Response(content, media_type=mime, headers={"Content-Disposition":"attachment",
+                    "Cache-Control":"private, no-store", "Content-Security-Policy":"default-src 'none'; sandbox",
+                    "Cross-Origin-Resource-Policy":"same-origin"})
+
+
+commerce_review = review + [Depends(require_module("COMMERCE"))]
+
+
+@router.get("/threads/{thread_id}/quotes", dependencies=commerce_review)
+def list_pdfs(thread_id: int, response: Response,
+              reply_to: int = Query(gt=0, le=2147483647), last_id: int = Query(gt=0, le=2147483647),
+              quote_id: int | None = Query(None, gt=0, le=2147483647),
+              user: UserModel = Depends(owner), db: Session = Depends(get_db)):
+    data = Confirm(reply_to=reply_to, last_id=last_id, confirm=True)
+    _, thread, _ = wa_media.checked(db, user, thread_id, data)
+    response.headers["Cache-Control"] = "private, no-store"
+    if quote_id:
+        q, tag = wa_media.quote_data(db, user, thread, quote_id)
+        file = wa_media.pdf(user, q)
+        return Response(file.data, media_type=file.mime, headers={"Cache-Control":"private, no-store",
+                        "X-Quote-Version":tag, "Content-Disposition":"attachment"})
+    model = wa_media.Quote
+    return dict(items=[dict(id=q.id, number=q.quote_number, amount=str(q.total_amount), status=q.status)
+                       for q in wa_media.quotes(db, thread).order_by(model.id.desc()).limit(100)])
+
+
+@router.post("/threads/{thread_id}/quotes", dependencies=commerce_review)
+def send_pdf(thread_id: int, data: SendPDF, user: UserModel = Depends(owner), db: Session = Depends(get_db)):
+    return wa_media.send(db, user, thread_id, data)
