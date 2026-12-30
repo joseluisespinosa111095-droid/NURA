@@ -196,3 +196,34 @@ def test_browser_create_remember_forget(width):
         return checks;
     })()""", viewport_width=width)
     assert result and all(result.values()), result
+
+
+def test_no_retroactive_routing_or_cross_line_delivery(setup, d1_env):
+    (c, h), _ = setup
+    info = dict(CONTACT, contact_id=d1_env["cust_a_id"])
+    deliver(c, "before")
+    old = action(c)
+    deliver(c, "confirmed")
+    saved = c.post(action(c), headers=h, json=dict(info, remember=True)).json()
+    assert len(pending(c)) == 1
+    assert c.post(old, headers=h, json=info).is_success
+    assert post(c, msg("late", timestamp=str(int(time.time())-900))).is_success
+    assert post(c, msg("other", timestamp=str(int(time.time()))), account="654322", phone="123457").is_success
+    deliver(c, "after")
+    assert len(pending(c)) == 1
+    other, _ = _login("ventas@clinicasur.mx")
+    assert len(pending(other)) == 1
+    detail = c.get("/api/inbox/threads/"+str(saved["id"])).json()
+    assert detail["remembered"] and len(detail["messages"]) == 3
+    assert detail["messages"][-1]["auto_linked"]
+
+
+def test_country_prefix_never_overrides_identity(setup, d1_env):
+    (c, h), _ = setup
+    info = dict(CONTACT, contact_id=d1_env["cust_a_id"], remember=True)
+    with d1_env["SessionLocal"]() as db:
+        db.get(CustomerModel, d1_env["cust_a_id"]).phone_primary = "+"+PHONE
+        db.commit()
+    deliver(c, "country", **{"from":"15544332211"})
+    assert c.post(action(c), headers=h, json=info).status_code == 409
+    assert len(pending(c)) == 1 and not c.get("/api/inbox/threads").json()["items"]

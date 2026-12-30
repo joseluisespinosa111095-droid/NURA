@@ -1,4 +1,5 @@
 """Only explicit, tenant- and line-scoped owner decisions can route later texts."""
+import re
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -20,8 +21,6 @@ def numbers(phone):
     # These aliases are for directory checks, never for selecting a route.
     if len(digits) == 11 and digits.startswith("1"):
         return {digits, digits[1:]}
-    if len(digits) == 10:
-        return {digits, "1" + digits}
     return {digits}
 
 
@@ -36,6 +35,10 @@ def contacts(db, event):
 
 def exclusive(db, event, person):
     if not person or person.phone_primary_normalized not in numbers(event.phone):
+        return False
+    # A national-format alias must never override an explicit country prefix.
+    raw = re.sub(r"\D", "", person.phone_primary)
+    if len(raw) > 10 and raw != event.phone:
         return False
     c, l = contacts(db, event)
     if isinstance(person, Customer):
@@ -87,17 +90,20 @@ def append_incoming(db, event, thread, actor, *, automatic=False):
 
 
 def confirm(db, event, thread, person, actor, remember, existing):
-    thread.state = "pending"
-    thread.updated = wa_replies.now()
     if remember:
         if existing or not exclusive(db, event, person):
             raise HTTPException(409, "Review sender before remembering")
+        thread.state = "pending"
+        thread.updated = wa_replies.now()
         db.flush()
         # A previously confirmed conflicting identity is not safe to automate.
         if wa_replies.review_issue(db, thread, event) == "ambiguous":
             raise HTTPException(409, "Ambiguous sender")
     for prior in existing:
-        remove(db, prior, actor)
+        # Reviewing an older pending item on the same thread is not a revocation.
+        if (prior.thread_id != thread.id or prior.sender_id != event.sender_id
+                or prior.phone != event.phone):
+            remove(db, prior, actor)
     key = append_incoming(db, event, thread, actor)
     if remember:
         db.add(Link(tenant_id=event.tenant_id, binding=event.binding, phone=event.phone,
