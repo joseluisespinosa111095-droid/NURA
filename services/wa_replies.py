@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from models import (CustomerModel, LeadModel, InboxThread as Thread, InboxMessage as Message,
                     WhatsAppInboxEvent as Event, WhatsAppInboxReply as Reply,
                     WhatsAppInboxBlock as Block, WhatsAppPendingReply as Private)
+from services import wa_errors
 from services.audit import record_audit_event
 from services.wa_webhook import bindings, inbox_routes, scope_key, valid_id
 
@@ -285,14 +286,14 @@ def submit(cfg, payload):
             headers={"Authorization": "Bearer " + cfg["token"]}, json=payload,
             timeout=(3, 8), allow_redirects=False)
         if 400 <= res.status_code < 500 and res.status_code != 408:
-            return "failed", None
+            return "failed", None, wa_errors.rejected(res, "send")
         if 200 <= res.status_code < 300:
             mid = res.json()["messages"][0]["id"]
             if valid_id(mid):
-                return "accepted", mid
+                return "accepted", mid, None
     except (requests.RequestException, ValueError, KeyError, IndexError, TypeError):
         pass
-    return "unknown", None
+    return "unknown", None, None
 
 
 def send(db, user, thread_id, data):
@@ -338,7 +339,7 @@ def reserve_and_submit(db, user, thread, event, cfg, body, content, *, after_mes
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, "Reply already reserved")
-    state, provider_id = submit(cfg, payload)
+    state, provider_id, code = submit(cfg, payload)
     item = db.query(Reply).filter_by(tenant_id=tenant, outgoing_key=key).populate_existing().with_for_update().one()
     # A signed receipt can arrive before the HTTP response.
     if item.state == "pending":
@@ -346,16 +347,16 @@ def reserve_and_submit(db, user, thread, event, cfg, body, content, *, after_mes
         # acceptance and must never trigger a second submission.
         try:
             with db.begin_nested():
-                item.state, item.provider_id = state, provider_id
+                item.state, item.provider_id, item.meta_error_code = state, provider_id, code
                 db.flush()
         except IntegrityError:
             if not provider_id or not db.query(Reply.id).filter_by(
                     binding=item.binding, provider_id=provider_id).first():
                 raise
             item.state, item.provider_id = "unknown", None
-    result = item.state
+    result = {"id": thread_id, "state": item.state, **wa_errors.diagnostic(item.state, item.meta_error_code)}
     db.commit()
-    return {"id": thread_id, "state": result}
+    return result
 
 
 def receipt(db, tenant, binding, status, *, pilot=None):
@@ -399,6 +400,7 @@ def receipt(db, tenant, binding, status, *, pilot=None):
         return
     if not item.provider_id and db.query(Private.id).filter_by(binding=binding, provider_id=mid).first():
         return
+    item.meta_error_code = wa_errors.receipt_code(status) if state == "failed" else None
     item.provider_id, item.state = mid, state
     db.flush()
     if private or item.appointment_id is not None:

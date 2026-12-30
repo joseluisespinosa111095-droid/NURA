@@ -489,7 +489,7 @@ def test_chat_can_continue_delivered_and_accepted_without_extending_window(chann
 
     def provider(cfg, data):
         calls.append(data)
-        return "accepted", "wamid.out." + str(len(calls))
+        return "accepted", "wamid.out." + str(len(calls)), None
     monkeypatch.setattr(wa_replies, "submit", provider)
     for text in ["Sí, claro", "Nos vemos mañana", "Nos vemos mañana"]:
         draft = dict(payload(c, view), body=text, chat=True)
@@ -519,7 +519,7 @@ def test_chat_no_automatic_retry_and_stop_between_sends(channel, controlled_pilo
     view, api = urls(link(msg()))
     def provider(cfg, data):
         calls.append(data)
-        return "unknown", None
+        return "unknown", None, None
     monkeypatch.setattr(wa_replies, "submit", provider)
     draft = lambda: dict(payload(c, view), chat=True)
     assert c.post(api+"/reply", json=dict(draft(), confirm=False), headers=h).status_code == 403
@@ -668,7 +668,7 @@ def test_private_chat_and_link(channel, controlled_pilot, d1_env, monkeypatch):
         before = db.query(CustomerModel).count()
     def provider(cfg, data):
         calls.append(data)
-        return "accepted", "out." + str(len(calls))
+        return "accepted", "out." + str(len(calls)), None
     monkeypatch.setattr(wa_replies, "submit", provider)
     assert post(c, msg("1", **{"from":other}), msg("2", **{"from":other}), msg("3")).is_success
     groups = c.get(QUEUE).json()

@@ -58,6 +58,9 @@ def verify_database_schema_compatibility(db_engine):
         if "auto_linked" not in {c["name"] for c in inspector.get_columns("wa_inbox_events")}:
             raise RuntimeError("Missing WhatsApp link provenance")
 
+        for table in ("wa_inbox_replies", "wa_pending_replies"):
+            if "meta_error_code" not in {c["name"] for c in inspector.get_columns(table)}:
+                raise RuntimeError("Missing WhatsApp rejection code column")
         if "after_message_id" not in {c["name"] for c in inspector.get_columns("wa_inbox_replies")}:
             raise RuntimeError("Missing WhatsApp chat reservation column")
         if not any(i["name"] == "uq_war_chat_position" and i["unique"]

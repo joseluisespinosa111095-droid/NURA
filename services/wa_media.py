@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from models import (WhatsAppMedia as Media, WhatsAppInboxEvent as Event, UserModel,
                     CommerceQuoteModel as Quote, TenantModel)
-from services import wa_files as files, wa_replies as wa, wa_pending
+from services import wa_errors, wa_files as files, wa_replies as wa, wa_pending
 from services.commerce import get_commerce_quote
 from services.sales_pdf import quote_pdf
 from services.modules import is_module_enabled
@@ -152,6 +152,9 @@ def upload(cfg, file):
         res = requests.post(url, headers={"Authorization":"Bearer " + cfg["token"]},
             data={"messaging_product":"whatsapp", "type":file.mime},
             files={"file":(file.name, file.data, file.mime)}, timeout=(4, 20), allow_redirects=False)
+        if 400 <= res.status_code < 500:
+            code = wa_errors.rejected(res, "upload")
+            raise HTTPException(502, detail=wa_errors.diagnostic("failed", code))
         if res.status_code in (200, 201):
             key = res.json()["id"]
             if isinstance(key, str) and re.fullmatch(r"[0-9]{1,32}", key):

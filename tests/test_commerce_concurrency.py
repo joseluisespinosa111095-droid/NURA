@@ -390,7 +390,7 @@ def test_wa_review_one_message_on_concurrent_delivery_and_link(register, monkeyp
 
     def provider(cfg, payload):
         calls.append(payload)
-        return "accepted", "wamid." + uuid4().hex
+        return "accepted", "wamid." + uuid4().hex, None
 
     monkeypatch.setattr(wa_replies, "submit", provider)
 
@@ -572,7 +572,7 @@ def test_private_whatsapp_chat_deduplicates_each_position(register, monkeypatch)
 
     def submit(cfg, payload):
         calls.append(payload["text"]["body"])
-        return "accepted", "wamid."+uuid4().hex
+        return "accepted", "wamid."+uuid4().hex, None
 
     monkeypatch.setattr(wa_replies, "submit", submit)
     barrier = Barrier(2)

@@ -1,6 +1,29 @@
 /* Keep manual logs and real provider submissions on separate controls. */
 const InboxReplies = (() => {
-    function label(state,t){
+    function rejection(code,t){
+        if(!Number.isInteger(code)||code<1||code>2147483647)return '';
+        const detail=({
+            10:t('Revisa los permisos de la aplicación.','Check app permissions.'),
+            100:t('Meta rechazó un parámetro del mensaje.','Meta rejected a message parameter.'),
+            190:t('Revisa la credencial de WhatsApp.','Check the WhatsApp credential.'),
+            200:t('Revisa los permisos de WhatsApp.','Check WhatsApp permissions.'),
+            130429:t('Se alcanzó el límite de envíos.','Sending limit reached.'),
+            131005:t('Revisa el acceso de la aplicación a la línea.','Check app access to the phone number.'),
+            131008:t('Falta un dato obligatorio del mensaje.','A required message field is missing.'),
+            131009:t('Meta rechazó un valor del mensaje.','Meta rejected a message value.'),
+            131026:t('WhatsApp no pudo entregar el mensaje.','WhatsApp could not deliver the message.'),
+            131030:t('Revisa el destinatario autorizado en Meta.','Check the allowed recipient in Meta.'),
+            131031:t('Revisa el estado de la cuenta en Meta.','Check the account status in Meta.'),
+            131047:t('Ventana de 24 h cerrada. Espera un nuevo mensaje.','24-hour window closed. Wait for a new message.'),
+            131051:t('WhatsApp no admite este tipo de mensaje.','Unsupported WhatsApp message type.'),
+            131053:t('Meta no pudo procesar el archivo.','Meta could not process this file.'),
+            131056:t('Demasiados mensajes seguidos a este número.','Too many messages to this number.')
+        })[code]||t('Meta rechazó la solicitud.','Meta rejected the request.');
+        return 'Meta '+code+' · '+detail;
+    }
+    function label(state,t,code){
+        const reason=state==='failed'&&rejection(code,t);
+        if(reason)return t('Fallido','Failed')+' · '+reason;
         return ({
             pending:t('En proceso','Processing'),unknown:t('Sin confirmar','Unconfirmed'),
             accepted:t('Aceptado por Meta','Accepted by Meta'),sent:t('Enviado','Sent'),
@@ -126,7 +149,7 @@ const InboxReplies = (() => {
             try{
                 const saved=await api('/whatsapp/threads/'+r.id+'/reply','POST',data);
                 if(!area.isConnected)return;
-                if(saved.state==='failed')report(t('No se pudo enviar. Revisa la conexión con Meta.','Send failed. Check the Meta connection.'));
+                if(saved.state==='failed')report(label(saved.state,t,saved.meta_error_code));
                 await refresh(true);
             }catch(err){
                 if(!area.isConnected || err.message==='stale')return;

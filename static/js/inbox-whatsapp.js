@@ -315,7 +315,7 @@ const InboxWhatsApp = (() => {
                 pending=r;
                 const bottom=log.scrollHeight-log.scrollTop-log.clientHeight<60;
                 const html=r.messages.map(x=>`<article class="${x.direction==='incoming'?'incoming':'outgoing'}">
-                      <p dir="auto">${esc(x.body)}</p>${InboxMedia.link(x.media,t,esc)}<small>${x.delivery?esc(InboxReplies.label(x.delivery,t))+' · ':''}${esc(time(x.created))}</small></article>`).join('');
+                      <p dir="auto">${esc(x.body)}</p>${InboxMedia.link(x.media,t,esc)}<small>${x.delivery?esc(InboxReplies.label(x.delivery,t,x.meta_error_code))+' · ':''}${esc(time(x.created))}</small></article>`).join('');
                 if(html!==logHTML){log.innerHTML=html;logHTML=html;if(bottom||follow)log.scrollTop=log.scrollHeight;}
                 status.textContent=({
                     blocked:t('Baja registrada.','Opted out.'),

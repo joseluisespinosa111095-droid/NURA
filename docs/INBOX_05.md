@@ -10,15 +10,19 @@ The signed webhook commits metadata before attempting a background download. Ope
 
 Test with synthetic files first. Check microphone permission over HTTPS, cancel and stop recording, then review playback on physical Safari and desktop before expanding the pilot. The server normalizes supported images to JPEG or PNG up to 5 MiB, video to MP4, general audio to M4A and voice to mono Ogg Opus. FFmpeg runs from the pinned Linux wheel with a processing timeout. Large or complex files may need a shorter clip. PDF rendering uses browser support. Word and Excel display a limited plain text excerpt where available. Encrypted or unsupported files can fail validation. Keep downloads private and treat them as untrusted.
 
+## Rejected messages
+
+Revision 044 keeps the numeric Meta error code for a failed send or a verified failure receipt when available. A confirmed delivery supersedes a failure and clears its code. An upload rejected before a message exists reports the code in the attachment dialog only. Logs contain the rejection stage, HTTP status if applicable and numeric code. Never log provider bodies. There is no automatic resend. Earlier failures cannot be reconstructed from this field.
+
 ## Restricted pilot on Render
 
-Use the signed webhook in [INBOX-04](INBOX_04.md) with migration 043 and the updated public notice. Deploy the code before replacing the original receive-only binding. No testing against live contacts.
+Use the signed webhook in [INBOX-04](INBOX_04.md) with migration 044 and the updated public notice. Deploy the code before replacing the original receive-only binding. No testing against live contacts.
 
 1. Verify the owning tenant, dedicated Meta account and business line. Keep exactly one private WA_INBOX_BINDINGS row with the existing tenant_id, waba_id and phone_id. Replace test_from with test_senders (one or two unique full international digit strings), reply_operator (exact unique account email of one active OWNER_ADMIN) and reply_to (a separate array of consenting numbers drawn from test_senders, empty for no replies). Verify consent to storage and replies separately. Never put production values into source or logs.
 2. Keep WA_PILOT_ENABLED, WA_PILOT_SEND and WA_INBOX_REMINDERS false. Begin with WA_INBOX_SEND=false. For authorized manual replies, set a dedicated WA_INBOX_REPLY_TOKEN in private service variables and WA_INBOX_GRAPH_VERSION to a supported version. Enable WA_INBOX_SEND only for that test. Development WA_INBOX_SENDERS entries do not grant pilot access. A temporary token needs renewal before expiry. Disable sending and revoke it at the end of the test.
 3. A signed inbound phone must be present in both lists to reply. The provider request uses the original sender phone and a unique callback key. Conflicting senders in one thread block sending. Linked CRM numbers, notes, and external logs cannot select a destination. Only matching signed receipts can update an attempt. Each send reserves the current conversation position before contacting Meta. An uncertain result blocks further sends on the same inbound until reconciled.
 4. In the pilot **Enviar** submits the text directly. Desktop Enter sends and Shift+Enter inserts a new line. Sending never extends the 24-hour window. In **Por vincular**, **Pedir nombre** only fills an empty draft. Each number stays **Sin registrar** until an owner confirms sharing the reviewed history with a new or existing contact. An intervening change requires review. **Nota interna o registro manual** never sends anything. The options menu contains opt-out and forget-link controls when available. The visible chat automatically checks receipts. Manual refresh remains available.
-5. To stop new sends set WA_INBOX_SEND=false. Retain revision 043 and the receiving configuration for late receipts. Downgrade is blocked once new chat records exist. Preserve the history and reservation keys.
+5. To stop new sends set WA_INBOX_SEND=false. Retain revision 044 and the receiving configuration for late receipts. Downgrade is blocked once new chat records exist. Preserve the history and reservation keys.
 
 ## Live updates for the restricted operator
 
