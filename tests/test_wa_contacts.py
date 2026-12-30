@@ -189,6 +189,8 @@ def test_browser_create_remember_forget(width):
         checks.post=writes.length===1&&writes[0][0]===base+'/90/customer'&&writes[0][1].remember===true&&
            writes[0][1].email===null&&!('phone' in writes[0][1]);
         checks.auto=get('.ib-log').textContent.includes('Vínculo guardado')&&!get('.ib-log b');
+        checks.receiveOnly=!get('#ib-wa-reply') && get('#ib-wa-actions').textContent.includes('Solo recepción');
+        click('.ib-more summary');
         click('#ib-wa-forget');
         click('#ib-wa-forget-confirm');
         await wait(()=>!get('#ib-wa-forget'));

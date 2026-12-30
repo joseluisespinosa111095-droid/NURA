@@ -1,12 +1,14 @@
 # WhatsApp text review in Inbox
 
-This receiver is off by default. [INBOX-05](INBOX_05.md) documents separate reply controls for isolated development environments. No sending token is required. The INBOX-03 transcript stays separate.
+This receiver is off by default. [INBOX-05](INBOX_05.md) documents separate reply controls for the restricted pilot and isolated development environments. No sending token is required. The INBOX-03 transcript stays separate.
 
 ## Single-sender test on Render
 
-Only use a dedicated test number with an authorized business and participant. On Render or in production, WA_INBOX_BINDINGS must contain exactly one row with the three identifiers described below and a fourth field, `test_from`. Set it to the complete international digits of the authorized participant as a string, without a plus sign. Keep the row private. Leave WA_PILOT_ENABLED, WA_PILOT_SEND, WA_INBOX_SEND and WA_INBOX_REMINDERS false. A missing filter, a second route or an incompatible flag disables the receiver.
+Only use a dedicated test number with an authorized business and participant. For the original receive-only mode, WA_INBOX_BINDINGS must contain exactly one row with the three identifiers described below and a fourth field, `test_from`. Set it to the complete international digits of the authorized participant as a string, without a plus sign. Keep the row private. Leave WA_PILOT_ENABLED, WA_PILOT_SEND, WA_INBOX_SEND and WA_INBOX_REMINDERS false. A missing filter, a second route or an incompatible flag disables the receiver.
 
 Use steps 2, 4 and 5 below. Confirm with one synthetic reply and verify that the owner sees one pending item before linking. Only matching individual texts enter the private queue. Hidden phone numbers, other participants and delivery receipts are ignored. The sender filter does not grant consent to reply. Turn off WA_INBOX_ENABLED and unsubscribe the test callback when finished. Remove the test credentials before reusing this environment.
+
+For the alternative one- or two-participant configuration on Render, use the [restricted pilot](INBOX_05.md#restricted-pilot-on-render). Both modes require an explicit filter and exactly one business. A phone outside the filter is discarded before storage and must send a new text after enrollment.
 
 ## Isolated development setup
 

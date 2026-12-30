@@ -2,7 +2,17 @@
 
 Disabled by default. The shared Inbox can reply once to the latest reviewed inbound text from a controlled participant. This change has no jobs, automatic sends, production credentials, client onboarding, marketing, media or approved-template management. Keep the integration disabled outside an explicitly authorized test. Receiving or linking a message never grants permission to contact a person.
 
-## Controlled environment
+## Restricted pilot on Render
+
+Use the signed webhook in [INBOX-04](INBOX_04.md) with migration 041 and the updated public notice. Deploy the code before replacing the original receive-only binding. No testing against live contacts.
+
+1. Verify the owning tenant, dedicated Meta account and business line. Keep exactly one private WA_INBOX_BINDINGS row with the existing tenant_id, waba_id and phone_id. Replace test_from with test_senders (one or two unique full international digit strings), reply_operator (exact unique account email of one active OWNER_ADMIN) and reply_to (a separate array of consenting numbers drawn from test_senders, empty for no replies). Verify consent to storage and replies separately. Never put production values into source or logs.
+2. Keep WA_PILOT_ENABLED, WA_PILOT_SEND and WA_INBOX_REMINDERS false. Begin with WA_INBOX_SEND=false. For authorized manual replies, set a dedicated WA_INBOX_REPLY_TOKEN in private service variables and WA_INBOX_GRAPH_VERSION to a supported version. Enable WA_INBOX_SEND only for that test. Development WA_INBOX_SENDERS entries do not grant pilot access. A temporary token needs renewal before expiry. Disable sending and revoke it at the end of the test.
+3. A signed inbound phone must be present in both lists to reply. The provider request uses the original phone and message ID. Conflicting senders in one thread block sending. Linked CRM numbers, notes, and external logs cannot select a destination. Only matching signed receipts can update an attempt. One attempt per reviewed inbound, even if the provider response is uncertain.
+4. In the chat, use **Responder por WhatsApp**, review the masked number, original text and draft, then confirm. **Nota interna o registro manual** never sends anything. The options menu contains opt-out and forget-link controls when available. Refresh to check receipts.
+5. To roll back, restore the original test_from row and WA_INBOX_SEND=false together before reverting the code. The original binding does not support outbound traffic.
+
+## Isolated development environment
 
 1. Use an isolated test organization with CORE and [INBOX-04](INBOX_04.md) configured. Migrate a disposable database to 038. Confirm the sender and participating operators independently. Use synthetic text and controlled destinations only. Never copy private communications to tests.
 2. For an authorized connected test, use a scoped server token and a supported WA_INBOX_GRAPH_VERSION such as v27.0. Keep WA_INBOX_SENDERS in the secret manager as an array of objects. Each row contains tenant_id, waba_id and phone_id matching the receiving configuration, token, operators (an explicit array of positive internal user IDs), and consenting_peers (an explicit array of string identifiers). Obtain and document permission outside this pilot before adding an address. Remove permission on withdrawal. A business-scoped user ID takes precedence if present. Otherwise use international phone digits without a plus. There is no wildcard or fallback to the CRM phone.

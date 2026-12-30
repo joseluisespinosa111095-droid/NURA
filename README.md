@@ -112,11 +112,11 @@ Run `python -m pytest tests/test_wa_pilot.py -q` with mocked delivery and synthe
 
 ### INBOX-04 · WhatsApp text review
 
-Disabled by default. This separate receive-only endpoint accepts signed text messages for explicitly mapped businesses. It never imports the INBOX-03 test transcript. In **Inbox → WhatsApp · Por vincular**, owners can select a contact or create one, then share just this message or explicitly remember the sender. Remembering a link does not enable replies or grant consent. See [configuration and test scope](docs/INBOX_04.md).
+Disabled by default. This separate webhook accepts signed text messages for explicitly mapped businesses. It never imports the INBOX-03 test transcript. In **Inbox → WhatsApp · Por vincular**, owners can select a contact or create one, then share just this message or explicitly remember the sender. Remembering a link does not enable replies or grant consent. See [configuration and test scope](docs/INBOX_04.md).
 
 ### INBOX-05 · Confirmed WhatsApp replies
 
-[Optional outbound testing](docs/INBOX_05.md) has separate server-side controls. A permitted operator may confirm one text response to a reviewed, consenting sender within 24 hours. States distinguish requested, accepted, sent, delivered, read, failed and unconfirmed. A manual entry cannot trigger a provider request.
+[Optional outbound testing](docs/INBOX_05.md) has separate server-side controls. A permitted operator may confirm one text response to a reviewed, consenting sender within 24 hours. States distinguish requested, accepted, sent, delivered, read, failed and unconfirmed. A manual entry cannot trigger a provider request. The two-participant Render pilot restricts replies to a single configured owner and keeps reminders disabled.
 
 ### INBOX-06 · Shared Inbox
 
@@ -258,7 +258,7 @@ $env:MIGRATION_DATABASE_URL = $env:DATABASE_URL
 
 Render builds with `pip install -r requirements.txt` and starts with
 `alembic upgrade head && python -m scripts.check_private_db && uvicorn main:app --host 0.0.0.0 --port 10000`.
-Render applies pending migrations and runs the private database check before FastAPI validates the schema at startup. After deployment, verify the commit in Render and check `GET /api/health` for HTTP 200. The expected Alembic revision is `040`. Verify [release controls](docs/OPERATIONS.md) before merging.
+Render applies pending migrations and runs the private database check before FastAPI validates the schema at startup. After deployment, verify the commit in Render and check `GET /api/health` for HTTP 200. The expected Alembic revision is `041`. Verify [release controls](docs/OPERATIONS.md) before merging.
 Use the current schema and startup command above when consulting the older [operations guide](docs/OPERATIONS.md) before changing a schema, region or access rule.
 
 ## Tests

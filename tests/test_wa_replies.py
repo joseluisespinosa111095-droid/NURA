@@ -268,6 +268,11 @@ def test_browser_reply_confirmation_and_status(width):
         await wait(()=>get('button[data-thread]'));
         click('button[data-thread]');
         await wait(()=>get('#ib-wa-reply'));
+        const manual=get('.ib-manual');
+        check.separation=!!manual && !manual.open && !get('#ib-body').getClientRects().length &&
+            get('#ib-wa-reply').getClientRects().length>0 && get('.ib-log').clientHeight>200;
+        if(innerWidth<850) check.compact=!get('.ib-head').getClientRects().length;
+        click('.ib-manual summary');
         const note=get('#ib-body');
         note.value='Nota privada';
         note.dispatchEvent(new Event('input'));
@@ -295,6 +300,8 @@ def test_browser_reply_confirmation_and_status(width):
         click('#ib-wa-sync');
         await wait(()=>get('.ib-log')?.textContent.includes('Entregado'));
         check.status=!get('.ib-log').textContent.includes('Enviado fuera') && writes.length===1;
+        click('.ib-more summary');
+        check.menu=get('#ib-wa-stop').getClientRects().length>0;
         click('#ib-wa-stop');
         click('#ib-wa-submit');
         await wait(()=>get('#ib-wa-actions')?.textContent.includes('Baja registrada'));
@@ -382,4 +389,84 @@ def test_audit_unreviewed_message_with_only_one_identifier(channel):
     assert post(c, msg("wamid.phone-only")).is_success
     assert c.get(view).json()["whatsapp"]["reason"] == "changed"
     assert c.post(api+"/reply", headers=h, json=payload(c, view)).status_code == 409
+    assert not calls
+
+
+@pytest.fixture
+def controlled_pilot(channel, setup, monkeypatch):
+    _, routes = setup
+    row = dict(routes[0], test_senders=[PHONE, "14155550123"], reply_operator="ventas@tallernorte.mx",
+               reply_to=[PHONE, "14155550123"])
+    monkeypatch.setattr("services.wa_webhook.is_production", lambda: True)
+    monkeypatch.setenv("WA_INBOX_BINDINGS", json.dumps([row]))
+    monkeypatch.setenv("WA_INBOX_REPLY_TOKEN", TOKEN)
+    return row
+
+
+def test_pilot_exact_scope_and_receive_only_fallback(channel, controlled_pilot, monkeypatch):
+    c, h, link, calls, _ = channel
+    row = controlled_pilot
+    other = row["test_senders"][1]
+    for extra in [dict(test_from=PHONE), dict(test_senders=[]), dict(test_senders=[PHONE, PHONE]),
+                  dict(test_senders=[PHONE, other, "14155550124"]), dict(test_senders=PHONE),
+                  dict(test_senders=[PHONE, "*"]), dict(reply_to=["14155550124"]),
+                  dict(reply_to="*"), dict(reply_operator="*"), dict(reply_operator=["any"])]:
+        with monkeypatch.context() as ctx:
+            ctx.setenv("WA_INBOX_BINDINGS", json.dumps([dict(row, **extra)]))
+            assert post(c, msg()).status_code == 404
+    for key in ("WA_PILOT_ENABLED", "WA_PILOT_SEND", "WA_INBOX_REMINDERS"):
+        with monkeypatch.context() as ctx:
+            ctx.setenv(key, "true")
+            assert post(c, msg()).status_code == 404
+    assert post(c, msg("malformed", **{"from": [other]}), msg("hidden", **{"from": None}, from_user_id=USER_ID),
+                msg("unlisted", **{"from": "1" + PHONE[1:]}), msg("group", group_id="abc")).is_success
+    assert c.get(QUEUE).json()["items"] == []
+    view, api = urls(link(msg()))
+    body = payload(c, view)
+    for key, value in [("WA_INBOX_SEND", "false"), ("WA_INBOX_REPLY_TOKEN", ""),
+                       ("WA_INBOX_BINDINGS", json.dumps([dict(row, reply_operator="different@example.org")]))]:
+        with monkeypatch.context() as ctx:
+            ctx.setenv(key, value)
+            assert c.get(QUEUE).json()["enabled"]
+            assert c.get(view).json()["whatsapp"] is None
+            assert c.post(api+"/reply", json=body, headers=h).status_code == 403
+    with monkeypatch.context() as ctx:
+        ctx.setenv("WA_INBOX_BINDINGS", json.dumps([dict(row, reply_to=[other])]))
+        assert c.get(view).json()["whatsapp"]["reason"] == "not_allowed"
+        assert c.post(api+"/reply", json=body, headers=h).status_code == 409
+    assert post(c, msg("next", **{"from": other})).is_success
+    assert [x["phone"] for x in c.get(QUEUE).json()["items"]] == [other]
+    assert not calls
+
+
+def test_pilot_operator_confirmed_source_and_status(channel, controlled_pilot):
+    c, h, link, calls, _ = channel
+    other = controlled_pilot["test_senders"][1]
+    view, api = urls(link(msg("second", from_user_id=USER_ID, **{"from": other})))
+    state = c.get(view).json()["whatsapp"]
+    assert state["hint"].endswith(other[-4:]) and not state["reason"] and not state["reminders"]
+    data = payload(c, view)
+    assert c.post(api+"/reply", json=dict(data, to=PHONE), headers=h).status_code == 422
+    assert c.post(api+"/reply", json=dict(data, confirm=False), headers=h).status_code == 403
+    assert not calls
+    assert c.post(api+"/reply", json=data, headers=h).json()["state"] == "accepted"
+    assert c.post(api+"/reply", json=data, headers=h).status_code == 409
+    assert len(calls) == 1 and calls[0]["to"] == other and "recipient" not in calls[0]
+    assert calls[0]["context"] == {"message_id": "second"}
+    status = dict(id="wamid.out", status="delivered", recipient_id=other)
+    for change in ({"recipient_id": PHONE}, {"recipient_id": "14155550124"}, {"recipient_user_id": "wrong"}):
+        assert post(c, statuses=[dict(status, **change)]).is_success
+        assert c.get(view).json()["messages"][-1]["delivery"] == "accepted"
+    assert post(c, statuses=[status]).is_success
+    assert c.get(view).json()["messages"][-1]["delivery"] == "delivered"
+
+
+def test_two_pilot_senders_same_thread_blocks_reply(channel, controlled_pilot):
+    c, h, link, calls, _ = channel
+    thread = link(msg())
+    other = controlled_pilot["test_senders"][1]
+    assert thread == link(msg("second", **{"from": other}))
+    view, api = urls(thread)
+    assert c.get(view).json()["whatsapp"]["reason"] == "ambiguous"
+    assert c.post(api+"/reply", json=payload(c, view), headers=h).status_code == 409
     assert not calls

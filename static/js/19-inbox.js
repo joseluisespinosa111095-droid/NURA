@@ -22,6 +22,11 @@ const Inbox = (() => {
         };
         return `<i class="${channel}" title="${channels[channel]}"><svg width="19" height="19" role="img" aria-label="${channels[channel]}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">${path[channel]}</svg></i>`;
     };
+    function avatar(name,channel){
+        const words=String(name||'').trim().split(/\s+/);
+        const initials=(words[0][0]||'')+(words.length>1?words.at(-1)[0]:'');
+        return `<div class="ib-avatar"><span aria-hidden="true">${esc(initials.toUpperCase())}</span>${icon(channel)}</div>`;
+    }
     const drafts=new Map();
     let stopReview, team, session;
     let viewer, version=0, listToken=0, paneToken=0, timer, target, patterns, page=1;
@@ -144,7 +149,7 @@ const Inbox = (() => {
             team?.sync(r.items);
             page=n;
             box.innerHTML=r.items.map(x=>`<button type="button" class="ib-item" data-thread="${x.id}">
-                ${icon(x.channel)}<span><strong>${esc(x.name)}</strong><span>${esc(x.preview)}</span>
+                ${avatar(x.name,x.channel)}<span><strong>${esc(x.name)}</strong><span>${esc(x.preview)}</span>
                 <small>${x.delivery?InboxReplies.label(x.delivery,t)+' · ':''}${states()[x.state]} · ${date(x.updated)}</small>
                 ${InboxTeam.row(x,viewer,t,esc)}</span>${x.unread?`<b class="ib-unseen" aria-label="${x.unread} ${t('sin leer','unread')}">${x.unread}</b>`:''}</button>`).join('')||
                 `<p>${t('Sin conversaciones en esta vista.','No conversations in this view.')}</p>`;
@@ -222,44 +227,70 @@ const Inbox = (() => {
         }catch(e){if(i===paneToken) error(e);}
     }
     function bubble(m){
-        if(m.auto_linked)return `<article class="incoming"><small>WhatsApp · ${t('Vínculo guardado','Saved link')} · ${date(m.created)}</small><p>${esc(m.body)}</p></article>`;
         const prefix=m.template?t('WhatsApp · Recordatorio · ','WhatsApp · Reminder · '):'WhatsApp · ';
         const label=m.delivery?prefix+InboxReplies.label(m.delivery,t):
+            m.auto_linked?t('WhatsApp · Vínculo guardado','WhatsApp · Saved link'):
             m.source==='whatsapp_cloud'?t('WhatsApp · Vinculó','WhatsApp · Linked by'):directions()[m.direction];
-        return `<article class="${m.direction}"><small>${label} · ${esc(m.author)} · ${date(m.created)}</small><p>${esc(m.body)}</p></article>`;
+        const info=label+(!m.auto_linked&&m.author?' · '+m.author:'');
+        const time=new Date(m.created).toLocaleTimeString(t('es-MX','en-US'),{hour:'numeric',minute:'2-digit'});
+        const inbound=m.direction==='incoming' && m.source==='whatsapp_cloud';
+        return `<article class="${m.direction}" title="${esc(info)}">
+            <p dir="auto">${esc(m.body)}</p>
+            <small><span class="${inbound?'ib-sr':''}">${esc(info)}</span>
+            <time datetime="${esc(m.created)}">${esc(time)}</time></small></article>`;
+    }
+    function transcript(messages){
+        let previous;
+        return messages.map(m=>{
+            const day=new Date(m.created).toLocaleDateString(t('es-MX','en-US'),{day:'numeric',month:'short',year:'numeric'});
+            const divider=day===previous?'':`<div class="ib-day">${esc(day)}</div>`;
+            previous=day;
+            return divider+bubble(m);
+        }).join('');
     }
     function render(r){
         const p=r.person,c=r.channel, commerce=hasModule('COMMERCE',viewer);
         const available=p.kind==='customer'?p.state==='ACTIVE':!['LOST','CONVERTED'].includes(p.state);
         const library=()=>patterns.items.filter(x=>['email','whatsapp'].includes(c)&&(x.channel==='both'||x.channel===c));
+        const connected=c==='whatsapp' && (r.whatsapp || r.remembered || r.messages.some(m=>m.source==='whatsapp_cloud'));
+        const remembered=owner()&&r.remembered;
         root.classList.add('ib-focus');
         $('#ib-pane').dataset.thread=r.id||'';
         highlight();
-        $('#ib-pane').innerHTML=`<div class="ib-chat"><div class="ib-line ib-bar">${btn('back','‹ Inbox')}${icon(c)}
-            <strong>${esc(p.name)}</strong>${r.id?btn('toggle',r.state==='resolved'?t('Reabrir','Reopen'):t('Resolver','Resolve')):''}</div>
+        $('#ib-pane').innerHTML=`<div class="ib-chat"><div class="ib-line ib-bar">
+            <button type="button" id="ib-back" aria-label="${t('Volver al Inbox','Back to Inbox')}">‹</button>
+            ${avatar(p.name,c)}
+            <div class="ib-contact"><strong title="${esc(p.name)}">${esc(p.name)}</strong>
+            <small>${remembered?t('WhatsApp vinculado','WhatsApp linked'):channels[c]}</small></div>
+            ${r.id?btn('toggle',r.state==='resolved'?t('Reabrir','Reopen'):t('Resolver','Resolve')):''}
+            ${remembered||r.whatsapp?`<details class="ib-more">
+            <summary aria-label="${t('Opciones de WhatsApp','WhatsApp options')}">•••</summary>
+            <div id="ib-wa-menu">${remembered?btn('wa-forget',t('Dejar de recordar','Forget link')):''}</div></details>`:''}</div>
             ${r.id&&team?'<div id="ib-team" class="ib-line"></div>':''}
-            ${owner()&&r.remembered?`<div class="ib-line ib-remembered"><small>${t('WhatsApp vinculado','WhatsApp linked')}</small>
-                ${btn('wa-forget',t('Dejar de recordar','Forget link'))}</div>`:''}
-            <div class="ib-log">${r.more?btn('older',t('Ver anteriores','Load earlier')):''}${r.messages.map(bubble).join('')}</div>
+            <div class="ib-log" role="log" aria-label="${t('Mensajes','Messages')}">${r.more?btn('older',t('Ver anteriores','Load earlier')):''}${transcript(r.messages)}</div>
             <div id="ib-wa-actions" hidden></div>
+            ${connected?`<details class="ib-manual"><summary>${t('Nota interna o registro manual','Internal note or manual log')}</summary>`:''}
             <div class="ib-compose"><div class="ib-line">
             <select aria-label="${t('Tipo de registro','Log type')}" id="ib-direction">${options(directions())}</select>
             ${['email','whatsapp'].includes(c)?btn('insert',t('Plantilla','Template')):''}</div>
             <textarea id="ib-body" maxlength="3000" rows="2" aria-label="${t('Mensaje','Message')}" placeholder="${t('Escribe aquí…','Write here…')}"></textarea>
             <div class="ib-line"><small>${t('Registro manual. Guardar no envía mensajes.','Manual log. Saving does not send messages.')}</small>
             <a id="ib-external" target="_blank" rel="noopener noreferrer" hidden></a>${btn('save',t('Guardar','Save'),'ib-primary')}</div>
-            <p role="alert" id="ib-issue"></p></div></div>
-            <aside class="ib-person"><strong>${esc(p.name)}</strong><p>${esc(p.phone)}</p><p>${esc(p.email)}</p>
-            ${btn('profile',t('Ver perfil','Profile'))}
-            ${available?btn('book',t('Agendar cita','Schedule')):''}
+            </div>${connected?'</details>':''}
+            <div role="alert" id="ib-issue"></div></div>
+            <aside class="ib-person"><small>${t('Ficha del cliente','Contact details')}</small>
+            <strong>${esc(p.name)}</strong><p>${esc(p.phone)}</p><p>${esc(p.email)}</p>
+            ${btn('profile',t('Perfil','Profile'))}
+            ${available?btn('book',t('Agendar','Schedule')):''}
             ${available&&commerce&&viewer.role!=='OPERATIONS_OFFICER'?btn('quote',t('Cotizar','Quote')):''}
-            ${available&&commerce&&NuraSales.canCollect()?btn('sale',t('Nueva venta','New sale')):''}</aside>`;
+            ${available&&commerce&&NuraSales.canCollect()?btn('sale',t('Venta','Sale')):''}</aside>`;
         bind('profile',()=>Directory.open(p.kind,p.id));
         bind('book',()=>openCalendarScheduleModal(null,p.kind,{directoryContact:p}));
         bind('quote',()=>openCommerceQuoteModal(p.kind,p.id));
         bind('sale',()=>NuraSales.direct(p));
         bind('back',idle);
         bind('wa-forget',()=>{
+            $('.ib-more').open=false;
             const d=dialog(t('Dejar de recordar','Forget link'),`
                 <p>${t('Los próximos mensajes volverán a «Por vincular». El historial del chat se conserva.',
                     'New messages will return to the review queue. Chat history is preserved.')}</p>
@@ -287,7 +318,11 @@ const Inbox = (() => {
             try{
                 const prev=await api('/threads/'+r.id+'?before='+oldest);
                 const old=log.scrollHeight;
-                b.insertAdjacentHTML('afterend',prev.messages.map(bubble).join(''));
+                const nextDay=b.nextElementSibling;
+                b.insertAdjacentHTML('afterend',transcript(prev.messages));
+                const days=log.querySelectorAll('.ib-day');
+                const prior=days[Array.from(days).indexOf(nextDay)-1];
+                if(prior && nextDay && prior.textContent===nextDay.textContent)nextDay.remove();
                 oldest=prev.messages[0]?.id;
                 if(!prev.more) b.remove();
                 log.scrollTop=log.scrollHeight-old;
@@ -300,7 +335,7 @@ const Inbox = (() => {
             else drafts.delete(draftKey);
             link.hidden=true;
             link.removeAttribute('href');
-            if(dir.value!=='outgoing'||!body.value.trim()||r.pause_external||r.whatsapp?.reason==='blocked') return;
+            if(connected||dir.value!=='outgoing'||!body.value.trim()||r.pause_external||r.whatsapp?.reason==='blocked') return;
             const text=encodeURIComponent(body.value);
             const digits=String(p.phone||'').replace(/\D/g,'');
             if(c==='whatsapp'&&/^\d{10,15}$/.test(digits)){
@@ -314,6 +349,11 @@ const Inbox = (() => {
         body.oninput=dir.onchange=draft;
         const savedDraft=drafts.get(draftKey);
         if(savedDraft){body.value=savedDraft.text;dir.value=savedDraft.mode;draft();}
+        const manual=$('.ib-manual');
+        if(manual){
+            if(savedDraft)manual.open=true;
+            manual.ontoggle=()=>{if(manual.open)body.focus();};
+        }
         bind('insert',()=>{
             if(library().length) insert(library(),p,body,dir,draft);
             else if(owner()) manage();
