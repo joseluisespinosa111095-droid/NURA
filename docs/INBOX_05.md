@@ -31,3 +31,9 @@ Use the signed webhook in [INBOX-04](INBOX_04.md) with migration 042 and the upd
 Run `python -m pytest -q tests/test_wa_replies.py tests/test_wa_inbox.py tests/test_inbox.py tests/test_wa_pilot.py` with Chrome. The PostgreSQL job races two approved operators against one reservation on a disposable database. All provider requests in these tests are simulated.
 
 [Text messages](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/text-messages) · [Status webhooks](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/status) · [Messaging policy](https://business.whatsapp.com/policy)
+
+## Inbox 2.0
+
+The authorized pilot operator sees private WhatsApp previews alongside shared threads. **Sin registrar** filters private conversations. The team unread count and assignment filters still apply only to shared messages. If an exact sender has unlinked texts, **Revisar y responder** opens the private chat. The operator may reply there, or explicitly confirm the proposed contact after checking identity. Both paths retain the server-side opt-out, sender, tenant, and time checks. Other operators cannot see private previews.
+
+Tap the name for a profile summary or **+** for available actions. Follow-up schedules a call. Notes remain separate from WhatsApp. Assignment, refresh, and resolve are in the options menu.

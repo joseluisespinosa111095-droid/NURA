@@ -573,7 +573,12 @@ def test_browser_chat_continuous_sends_and_private_drafts(width):
         const messages=[{id:13,body:'Hola',author:'Ana',created,direction:'incoming',source:'whatsapp_cloud'},
            {id:14,body:'Hola!',author:'Test',created,direction:'outgoing',delivery:'delivered',source:'whatsapp_cloud'}];
         let reason=null,release;
+        const base='/api/inbox/whatsapp/pending',m={id:31,phone:'14155551111',created,body:'Nuevo'};
         window.fetch=async(url,opts={})=>{
+            if(url===base+'?summary=true')return Response.json({enabled:true,grouped:true,count:1});
+            if(url===base)return Response.json({enabled:true,grouped:true,items:[m]});
+            if(url===base+'/31/chat')return Response.json({messages:[{...m,direction:'incoming'}],phone:m.phone,event_ids:[31],last_reply:0});
+            if(url==='/api/directory/customer/42')return Response.json({...person,code:'CUST-42',activity:[],sales:[],quotes:[]});
             if(opts.method==='POST'){
                 const data=JSON.parse(opts.body);
                 writes.push({url,data});
@@ -584,7 +589,7 @@ def test_browser_chat_continuous_sends_and_private_drafts(width):
             }
             if(url.endsWith('/templates'))return Response.json({items:[],business:'Test'});
             if(url.endsWith('/threads/21'))return Response.json({...item,messages,person,whatsapp:{
-                chat:true,reply_to:13,until:new Date(Date.now()+3600000).toISOString(),hint:'•••• 1111',reason}});
+                chat:true,reply_to:13,until:new Date(Date.now()+3600000).toISOString(),hint:'•••• 1111',reason,review_id:reason==='changed'?31:null}});
             return Response.json({items:[item]});
         };
         applyShellMode(false,currentUser);
@@ -592,11 +597,21 @@ def test_browser_chat_continuous_sends_and_private_drafts(width):
         await wait(()=>get('button[data-thread]'));
         click('button[data-thread]');
         await wait(()=>get('#ib-wa-send'));
+        check.menu=!get('#ib-toggle').getClientRects().length && !!get('#ib-plus').getClientRects().length;
+        click('#ib-plus');
+        check.tools=get('#ib-tools').open && get('#ib-book').getClientRects().length>0 && !!get('#ib-follow');
+        click('#ib-follow');
+        check.follow=get('#csf-activity-type').value==='CALL' && get('#csf-name').textContent===person.name;
+        closeCalendarScheduleModal();
+        click('#ib-contact');
+        await wait(()=>get('#ib-facts')?.textContent.includes('Saldo pendiente'));
+        check.profile=get('#ib-dialog').open && get('#ib-facts').textContent.includes('Compras');
+        click('#ib-close');
         const input=get('#ib-wa-text'),button=get('#ib-wa-send'),log=get('.ib-log');
         const type=(el,text)=>{el.value=text;el.dispatchEvent(new Event('input'));};
         check.visible=input.getClientRects().length>0 && !get('.ib-manual').open && button.disabled &&
             get('.ib-frame').scrollWidth<=get('.ib-frame').clientWidth+1 && log.clientHeight>200;
-        click('.ib-manual summary');
+        click('#ib-plus');click('#ib-note');
         type(get('#ib-body'),'Nota privada');
         click('.ib-manual summary');
         check.separate=!input.value && button.disabled && !get('#ib-body').getClientRects().length;
@@ -623,8 +638,21 @@ def test_browser_chat_continuous_sends_and_private_drafts(width):
         await wait(()=>input!==get('#ib-wa-text'));
         check.draft=get('#ib-wa-text').value==='Un borrador' && get('#ib-body').value==='Nota privada';
         reason='expired';click('#ib-wa-sync');
-        await wait(()=>!get('#ib-wa-send'));
+        await wait(()=>get('#ib-wa-text')?.disabled && get('#ib-wa-send')?.disabled);
         check.expired=get('#ib-wa-actions').textContent.includes('24 h') && writes.length===2;
+        reason='changed';click('#ib-wa-sync');
+        await wait(()=>get('#ib-wa-review-chat'));
+        click('#ib-wa-review-chat');
+        await wait(()=>get('#ib-pending-text')&&!get('#ib-pending-text').disabled);
+        click('#ib-private-plus');
+        check.review=get('#ib-pending-link').textContent.includes(person.name) && writes.length===2;
+        click('#ib-pending-link');
+        check.link=get('#ib-dialog').textContent.includes('CUST-42') && writes.length===2;
+        click('#ib-close');
+        click('#ib-back');click('#ib-private');
+        check.filter=!!get('[data-private]') && !get('button[data-thread]');
+        click('#ib-all');await wait(()=>get('button[data-thread]'));
+        check.inbox=!!get('[data-private]') && !!get('button[data-thread]');
         Inbox.configure(null);
         check.logout=!get('#tab-inbox').textContent;
         return check;
@@ -662,6 +690,10 @@ def test_private_chat_and_link(channel, controlled_pilot, d1_env, monkeypatch):
         assert c.post(path+"/reply", headers=h, json=data).json()["state"] == "accepted"
         assert c.post(path+"/reply", headers=h, json=data).status_code == 409
     assert len(calls) == 2 and all(x["to"] == other for x in calls)
+    rows = c.get(QUEUE).json()["items"]
+    preview = next(x for x in rows if x["id"] == eid)
+    assert preview["preview"] == "¿Con quién tengo el gusto?" and preview["answered"]
+    assert "preview" not in next(x for x in rows if x["id"] != eid)
     receipt = dict(id="out.2", status="delivered", recipient_id=other)
     assert post(c, statuses=[dict(receipt, recipient_id=PHONE)]).is_success
     assert chat()["messages"][-1]["delivery"] == "accepted"
@@ -751,7 +783,7 @@ def test_browser_pending_chat_no_customer_until_confirmation(width):
         await wait(()=>get('#ib-wa-request')&&!get('#ib-wa-request').disabled);
         const modal=get('#ib-dialog');
         checks.pending=modal.textContent.includes('Sin registrar')&&!modal.querySelector('b');
-        click('#ib-wa-request');
+        click('#ib-private-plus');click('#ib-wa-request');
         checks.draft=get('#ib-pending-text').value.includes('nombre')&&!writes.length;
         checks.fit=modal.scrollWidth<=modal.clientWidth+1;
         click('#ib-pending-send');click('#ib-pending-send');
@@ -762,9 +794,32 @@ def test_browser_pending_chat_no_customer_until_confirmation(width):
         checks.two=writes.length===2&&writes.every((w,i)=>w.url===base+'/10/reply'&&
             w.data.history.last_reply===i&&!w.data.phone&&!w.data.to);
         checks.stillPending=modal.textContent.includes('Sin registrar');
-        click('.ib-wa-new');
+        click('#ib-private-plus');click('.ib-wa-new');
         checks.confirm=!!get('#ib-wa-create-form')&&modal.textContent.includes('conversación completa')&&writes.length===2;
         Inbox.configure(null);
         return checks;
     })()""", viewport_width=width)
     assert result and all(result.values()), result
+
+
+def test_private_review_from_linked_pilot_never_publishes_on_open(channel, controlled_pilot, d1_env):
+    c, h, link, calls, _ = channel
+    view, api = urls(link(msg("known")))
+    assert post(c, msg("unreviewed", text={"body":"Private question"}),
+                msg("other", **{"from": controlled_pilot["test_senders"][1]})).is_success
+    detail = c.get(view)
+    wa = detail.json()["whatsapp"]
+    assert wa["reason"] == "changed" and "Private question" not in detail.text
+    path = QUEUE + "/" + str(wa["review_id"])
+    private = c.get(path+"/chat").json()
+    assert private["phone"] == PHONE and private["messages"][0]["body"] == "Private question"
+    assert c.post(api+"/reply", headers=h, json=dict(payload(c, view),chat=True)).status_code == 409
+    assert not calls and c.get(QUEUE+"?summary=true").json()["count"] == 2
+    confirm = dict(CONTACT, contact_id=d1_env["cust_a_id"],
+                   history={k:private[k] for k in ("event_ids","last_reply")})
+    assert c.post(path+"/link", headers=h, json=confirm).is_success
+    detail = c.get(view).json()
+    assert detail["whatsapp"]["reason"] is None and "review_id" not in detail["whatsapp"]
+    assert len(detail["messages"]) == 2 and not calls
+    assert c.post(api+"/reply", headers=h, json=dict(payload(c, view),chat=True)).is_success
+    assert len(calls)==1 and calls[0]["to"] == PHONE

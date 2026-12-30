@@ -28,7 +28,7 @@ const Inbox = (() => {
         return `<div class="ib-avatar"><span aria-hidden="true">${esc(initials.toUpperCase())}</span>${icon(channel)}</div>`;
     }
     const drafts=new Map();
-    let stopReview, team, session;
+    let review, team, session, privateRows=[], onlyPrivate=false;
     let viewer, version=0, listToken=0, paneToken=0, timer, target, patterns, page=1;
     const allowed = () => !!viewer && ['OWNER_ADMIN','OPERATIONS_OFFICER','SALES_AGENT','CREDIT_ADVISOR'].includes(viewer.role);
     const owner = () => viewer?.role==='OWNER_ADMIN';
@@ -58,7 +58,7 @@ const Inbox = (() => {
             }
         };
         checkSession();
-        const url=path.startsWith('/directory?')?'/api'+path:'/api/inbox'+path;
+        const url=path.startsWith('/directory?')||path.startsWith('/directory/')?'/api'+path:'/api/inbox'+path;
         const res=await fetch(url,{method,headers:{'Content-Type':'application/json','X-CSRF-Token':session},
             body:data ? JSON.stringify(data) : undefined,cache:'no-store'});
         if(!res.ok) throw Error(String(res.status));
@@ -84,8 +84,8 @@ const Inbox = (() => {
         }
         team?.clearView();
         InboxReplies.discard();
-        stopReview?.();
-        stopReview=undefined;
+        review?.stop();
+        review=undefined; privateRows=[];onlyPrivate=false;
         Integrations.reset();
         version++; listToken++; paneToken++; clearTimeout(timer);
         root.replaceChildren();
@@ -98,25 +98,60 @@ const Inbox = (() => {
             ${btn('new',t('+ Conversación','+ Conversation'),'ib-primary')}</div>
             <p id="ib-error" role="alert"></p>
             <div class="ib-frame"><aside class="ib-side">
-            ${owner()?'<button type="button" id="ib-wa-review" hidden></button>':''}
-            <input type="search" id="ib-search" maxlength="120" placeholder="${t('Buscar cliente','Find customer')}" aria-label="${t('Buscar cliente','Find customer')}">
-            <div class="ib-line"><select aria-label="${t('Estado','Status')}" id="ib-state">${options({'':t('Todas','All'),...states()})}</select>
+            <div class="ib-line ib-find"><input type="search" id="ib-search" maxlength="120" placeholder="${t('Buscar cliente','Find customer')}" aria-label="${t('Buscar cliente','Find customer')}">
+            <button type="button" id="ib-filters" aria-expanded="false" aria-label="${t('Más filtros','More filters')}">
+            <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.3"/><circle cx="15" cy="17" r="2.3"/></svg></button></div>
+            <div class="ib-filters" aria-label="${t('Filtrar chats','Filter chats')}">
+            ${btn('all',t('Todos','All'))}${btn('unread',t('No leídos','Unread'))}${btn('waiting',t('Sin responder','Needs reply'))}
+            ${owner()?btn('private',t('Sin registrar','Unregistered')):''}${btn('mine',t('Mis chats','Mine'))}</div>
+            <div id="ib-more-filters" hidden><div class="ib-line"><select aria-label="${t('Estado','Status')}" id="ib-state">${options({'':t('Todas','All'),...states()})}</select>
             <select aria-label="${t('Canal','Channel')}" id="ib-channel">${options({'':t('Canales','Channels'),...channels})}</select></div>
             <div class="ib-line"><select id="ib-assignee" aria-label="${t('Responsable','Assignee')}">
                 ${options({'':t('Todo el equipo','Whole team'),mine:t('Mis conversaciones','Assigned to me'),unassigned:t('Sin asignar','Unassigned')})}</select>
-                <button type="button" id="ib-unread" aria-pressed="false">${t('Sin leer','Unread')}</button></div>
+                </div></div>
+            ${owner()?'<button type="button" id="ib-wa-review" hidden></button>':''}
             <div id="ib-list"></div></aside><div id="ib-pane"></div></div><dialog id="ib-dialog"></dialog>`;
-        if(owner()) stopReview=InboxWhatsApp.mount({$,t,esc,date,dialog,api,picker,viewer,
-            linked:id=>{list(1);openThread(id);}});
+        if(owner())$('#ib-private').hidden=true;
+        if(owner()) review=InboxWhatsApp.mount({$,t,esc,date,dialog,api,picker,viewer,
+            onQueue:items=>{privateRows=items;drawPrivate();},
+            linked:id=>{chooseFilter('all');openThread(id);}});
         bind('integrations',Integrations.open);
         bind('new',picker);
         bind('manage',()=>manage());
         $('#ib-search').oninput=()=>{clearTimeout(timer); listToken++; timer=setTimeout(()=>list(1),250);};
-        $('#ib-state').onchange=$('#ib-channel').onchange=$('#ib-assignee').onchange=()=>list(1);
+        const chips=$('.ib-filters');
+        const setActive=()=>{
+            const active=onlyPrivate?'private':$('#ib-unread').getAttribute('aria-pressed')==='true'?'unread':
+                $('#ib-state').value==='pending'?'waiting':$('#ib-assignee').value==='mine'?'mine':
+                $('#ib-state').value||$('#ib-assignee').value||$('#ib-channel').value?'':'all';
+            for(const b of chips.children)b.setAttribute('aria-pressed',String(b.id==='ib-'+active));
+        };
+        function chooseFilter(key){
+            onlyPrivate=key==='private';
+            $('#ib-state').value=key==='waiting'?'pending':'';
+            $('#ib-assignee').value=key==='mine'?'mine':'';
+            $('#ib-channel').value='';
+            $('#ib-unread').setAttribute('aria-pressed','false');
+            setActive();list(1);
+        }
+        for(const key of ['all','waiting','mine','private'])bind(key,()=>chooseFilter(key));
+        bind('filters',e=>{
+            const box=$('#ib-more-filters');
+            box.hidden=!box.hidden;
+            e.currentTarget.setAttribute('aria-expanded',String(!box.hidden));
+        });
+        $('#ib-state').onchange=$('#ib-channel').onchange=$('#ib-assignee').onchange=()=>{
+            onlyPrivate=false;setActive();list(1);
+        };
+        setActive();
         bind('unread',e=>{
             const button=e.currentTarget;
+            if($('#ib-more-filters').hidden){
+                $('#ib-assignee').value=$('#ib-channel').value=$('#ib-state').value='';
+            }
+            onlyPrivate=false;
             button.setAttribute('aria-pressed',String(button.getAttribute('aria-pressed')!=='true'));
-            list(1);
+            setActive();list(1);
         });
         team?.enter();
         list(1);
@@ -137,24 +172,52 @@ const Inbox = (() => {
         root.querySelectorAll('[data-thread]').forEach(b=>b.setAttribute('aria-current',
             String(b.dataset.thread===$('#ib-pane').dataset.thread)));
     }
+    function drawPrivate(){
+        const box=$('#ib-list');
+        if(!box||!owner())return;
+        box.querySelectorAll('[data-private]').forEach(b=>b.remove());
+        const term=$('#ib-search').value.trim().replace(/[+ ()-]/g,'');
+        const show=page===1 && !document.hidden && sameSession() && !$('#ib-assignee').value &&
+            $('#ib-unread').getAttribute('aria-pressed')!=='true' &&
+            ['','pending'].includes($('#ib-state').value) && ['','whatsapp'].includes($('#ib-channel').value);
+        if(show)for(const m of privateRows){
+            if(term&&!m.phone?.includes(term))continue;
+            if($('#ib-state').value==='pending'&&m.answered)continue;
+            const b=document.createElement('button');
+            b.type='button';b.className='ib-item';b.dataset.private=m.id;b.dataset.when=m.updated||m.created;
+            b.innerHTML=avatar('?','whatsapp')+'<span><strong>+'+esc(m.phone)+'</strong><span>'+
+                esc((m.preview||m.body).slice(0,140))+'</span><small><mark>'+t('Sin registrar','Unregistered')+
+                '</mark> · '+date(m.updated||m.created)+'</small></span>';
+            b.onclick=()=>review.openPrivate(m.id);
+            const next=Array.from(box.children).find(el=>!el.dataset.when||Date.parse(el.dataset.when)<Date.parse(b.dataset.when));
+            box.insertBefore(b,next||null);
+        }
+        const empty=box.querySelector('.ib-empty');
+        if(empty)empty.hidden=!!box.querySelector('.ib-item');
+    }
     async function list(n=page) {
         const token=++listToken, box=$('#ib-list');
         const query=new URLSearchParams({page:n,search:$('#ib-search').value});
         if($('#ib-unread').getAttribute('aria-pressed')==='true') query.set('unread_only','true');
         for(const key of ['state','channel','assignee']) if($('#ib-'+key).value) query.set(key,$('#ib-'+key).value);
+        if(onlyPrivate){
+            page=1;
+            box.innerHTML='<p class="ib-empty">'+t('Sin números pendientes.','No unregistered numbers.')+'</p>';
+            drawPrivate();return;
+        }
         try{
             const r=await api('/threads?'+query);
             if(token!==listToken) return;
             if(!r.items.length && n>1)return list(n-1);
             team?.sync(r.items);
             page=n;
-            box.innerHTML=r.items.map(x=>`<button type="button" class="ib-item" data-thread="${x.id}">
+            box.innerHTML=r.items.map(x=>`<button type="button" class="ib-item" data-when="${esc(x.updated)}" data-thread="${x.id}">
                 ${avatar(x.name,x.channel)}<span><strong>${esc(x.name)}</strong><span>${esc(x.preview)}</span>
                 <small>${x.delivery?InboxReplies.label(x.delivery,t)+' · ':''}${states()[x.state]} · ${date(x.updated)}</small>
                 ${InboxTeam.row(x,viewer,t,esc)}</span>${x.unread?`<b class="ib-unseen" aria-label="${x.unread} ${t('sin leer','unread')}">${x.unread}</b>`:''}</button>`).join('')||
-                `<p>${t('Sin conversaciones en esta vista.','No conversations in this view.')}</p>`;
+                `<p class="ib-empty">${t('Sin conversaciones en esta vista.','No conversations in this view.')}</p>`;
             box.querySelectorAll('[data-thread]').forEach(b=>b.onclick=()=>openThread(Number(b.dataset.thread)));
-            highlight();
+            drawPrivate();highlight();
             if(n>1) box.insertAdjacentHTML('beforeend',btn('prev',t('Anterior','Previous')));
             if(r.more) box.insertAdjacentHTML('beforeend',btn('next',t('Siguiente','Next')));
             bind('prev',()=>list(n-1)); bind('next',()=>list(n+1));
@@ -235,7 +298,8 @@ const Inbox = (() => {
         const time=new Date(m.created).toLocaleTimeString(t('es-MX','en-US'),{hour:'numeric',minute:'2-digit'});
         const inbound=m.direction==='incoming' && m.source==='whatsapp_cloud';
         const compact=m.delivery&&!m.template;
-        const status=compact?InboxReplies.label(m.delivery,t):info;
+        const ticks={sent:'✓ ',delivered:'✓✓ ',read:'✓✓ '};
+        const status=compact?(ticks[m.delivery]||'')+InboxReplies.label(m.delivery,t):info;
         return `<article class="${m.direction}" data-message="${m.id}" title="${esc(info)}">
             <p dir="auto">${esc(m.body)}</p>
             <small><span class="${inbound?'ib-sr':''}">${esc(status)}</span>
@@ -250,6 +314,31 @@ const Inbox = (() => {
             return divider+bubble(m);
         }).join('');
     }
+    async function profile(person){
+        const d=dialog(t('Ficha del cliente','Customer profile'),`<div class="ib-info">
+            <strong>${esc(person.name)}</strong><p>${esc(person.phone)} ${esc(person.email)}</p>
+            <div id="ib-facts" aria-live="polite">${t('Cargando…','Loading…')}</div></div>
+            ${btn('full',t('Abrir ficha completa','Open full profile'),'ib-primary')}`);
+        const box=$('#ib-facts');
+        bind('full',()=>{d.close();Directory.open(person.kind,person.id);});
+        try{
+            const p=await api('/directory/'+person.kind+'/'+person.id);
+            if(!d.open||!box.isConnected)return;
+            if(p.kind!==person.kind||p.id!==person.id)throw Error('409');
+            const when=x=>new Date(x).toLocaleString(t('es-MX','en-US'),{dateStyle:'medium',timeStyle:'short',timeZone:viewer.crm_timezone||undefined});
+            const money=n=>(n/100).toLocaleString(t('es-MX','en-US'),{style:'currency',currency:'MXN'})+' MXN';
+            const row=(name,value)=>`<div><small>${name}</small><strong>${esc(value)}</strong></div>`;
+            const meetings=[p.meeting,...p.activity.filter(a=>(a.follow_type||a.type)==='MEETING').map(a=>a.follow)]
+                .filter(at=>at&&Date.parse(at)>Date.now()).sort((a,b)=>Date.parse(a)-Date.parse(b));
+            const quotes=p.quotes?.filter(q=>['quoted','follow_up'].includes(q.status));
+            const notes=p.activity.filter(a=>a.type==='NOTE');
+            box.innerHTML=row(t('Próxima cita','Next appointment'),meetings.length?when(meetings[0]):t('Sin programar','Not scheduled'))+
+                (quotes?row(t('Cotizaciones abiertas','Open quotes'),quotes.length)+quotes.slice(0,3).map(q=>row(esc(q.code),money(q.cents))).join(''):'')+
+                (p.sales?row(t('Saldo pendiente','Outstanding balance'),money(p.sales.reduce((s,x)=>s+x.balance,0)))+
+                    row(t('Compras','Purchases'),p.sales.length)+p.sales.slice(0,3).map(x=>row(esc(x.number)+' · '+when(x.at),money(x.total))).join(''):'')+
+                notes.slice(0,3).map(a=>row(t('Nota · ','Note · ')+when(a.at),a.text)).join('');
+        }catch(e){if(box.isConnected)error(e,box);}
+    }
     function render(r){
         const p=r.person,c=r.channel, commerce=hasModule('COMMERCE',viewer);
         const available=p.kind==='customer'?p.state==='ACTIVE':!['LOST','CONVERTED'].includes(p.state);
@@ -261,14 +350,16 @@ const Inbox = (() => {
         highlight();
         $('#ib-pane').innerHTML=`<div class="ib-chat"><div class="ib-line ib-bar">
             <button type="button" id="ib-back" aria-label="${t('Volver al Inbox','Back to Inbox')}">‹</button>
+            <button id="ib-contact" type="button" aria-label="${t('Ver ficha de ','View profile of ')+esc(p.name)}">
             ${avatar(p.name,c)}
-            <div class="ib-contact"><strong title="${esc(p.name)}">${esc(p.name)}</strong>
-            <small>${remembered?t('WhatsApp vinculado','WhatsApp linked'):channels[c]}${r.whatsapp?.chat?' · '+esc(r.whatsapp.hint):''}</small></div>
-            ${r.id?btn('toggle',r.state==='resolved'?t('Reabrir','Reopen'):t('Resolver','Resolve')):''}
-            ${remembered||r.whatsapp?`<details class="ib-more">
-            <summary aria-label="${t('Opciones de WhatsApp','WhatsApp options')}">•••</summary>
-            <div id="ib-wa-menu">${remembered?btn('wa-forget',t('Dejar de recordar','Forget link')):''}</div></details>`:''}</div>
+            <span class="ib-contact"><strong title="${esc(p.name)}">${esc(p.name)}</strong>
+            <small>${channels[c]}${r.whatsapp?.chat?' · '+esc(r.whatsapp.hint):remembered?t(' vinculado',' linked'):''}</small></span></button>
+            <details class="ib-more">
+            <summary aria-label="${t('Opciones de conversación','Chat options')}">•••</summary>
+            <div id="ib-wa-menu">
             ${r.id&&team?'<div id="ib-team" class="ib-line"></div>':''}
+            ${r.id?btn('toggle',r.state==='resolved'?t('Reabrir','Reopen'):t('Resolver','Resolve')):''}
+            ${remembered?btn('wa-forget',t('Dejar de recordar','Forget link')):''}</div></details></div>
             <div class="ib-log" role="log" aria-label="${t('Mensajes','Messages')}">${r.more?btn('older',t('Ver anteriores','Load earlier')):''}${transcript(r.messages)}</div>
             <div id="ib-wa-actions" hidden></div>
             ${connected?`<details class="ib-manual"><summary>${t('Nota interna o registro manual','Internal note or manual log')}</summary>`:''}
@@ -280,16 +371,36 @@ const Inbox = (() => {
             <a id="ib-external" target="_blank" rel="noopener noreferrer" hidden></a>${btn('save',t('Guardar','Save'),'ib-primary')}</div>
             </div>${connected?'</details>':''}
             <div role="alert" id="ib-issue"></div></div>
-            <aside class="ib-person"><small>${t('Ficha del cliente','Contact details')}</small>
-            <strong>${esc(p.name)}</strong><p>${esc(p.phone)}</p><p>${esc(p.email)}</p>
-            ${btn('profile',t('Perfil','Profile'))}
-            ${available?btn('book',t('Agendar','Schedule')):''}
-            ${available&&commerce&&viewer.role!=='OPERATIONS_OFFICER'?btn('quote',t('Cotizar','Quote')):''}
-            ${available&&commerce&&NuraSales.canCollect()?btn('sale',t('Venta','Sale')):''}</aside>`;
-        bind('profile',()=>Directory.open(p.kind,p.id));
-        bind('book',()=>openCalendarScheduleModal(null,p.kind,{directoryContact:p}));
-        bind('quote',()=>openCommerceQuoteModal(p.kind,p.id));
-        bind('sale',()=>NuraSales.direct(p));
+            <dialog class="ib-person" id="ib-tools" aria-labelledby="ib-tools-title">
+                <div class="ib-line"><h2 id="ib-tools-title">${t('Acciones','Actions')}</h2>${btn('dismiss',t('Cerrar','Close'))}</div>
+                <p>${esc(p.name)}</p>
+                <div class="ib-grid">
+                ${available?tile('book',t('Agendar','Schedule'),'M4 5h16v15H4zM8 3v4m8-4v4M4 10h16m-8 2v6m-3-3h6'):''}
+                ${available&&commerce&&viewer.role!=='OPERATIONS_OFFICER'?tile('quote',t('Cotizar','Quote'),'M5 3h10l4 4v14H5zM14 3v5h5M8 12h8m-8 4h5'):''}
+                ${available&&commerce&&NuraSales.canCollect()?tile('sale',t('Venta','Sale'),'M3 7h18v13H3zM8 9V6a4 4 0 0 1 8 0v3M9 14l2 2 4-4'):''}
+                ${tile('note',t('Nota interna','Internal note'),'M14 4H4v16h16V10M10 14l1-4 7-7 3 3-7 7z')}
+                ${available?tile('follow',t('Seguimiento','Follow-up'),'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l4 2'):''}
+                ${tile('profile',t('Perfil','Profile'),'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21a8 7 0 0 1 16 0')}
+                </div></dialog>`;
+        function tile(id,label,path){
+            return `<button id="ib-${id}" type="button"><span><svg width="23" height="23" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="${path}"/></svg></span>${label}</button>`;
+        }
+        const tools=$('#ib-tools'),menu=$('.ib-more');
+        const launch=(id,fn)=>bind(id,()=>{tools.close();menu.open=false;fn();});
+        launch('dismiss',()=>{});
+        launch('profile',()=>profile(p));
+        bind('contact',()=>{menu.open=false;profile(p);});
+        launch('book',()=>openCalendarScheduleModal(null,p.kind,{directoryContact:p}));
+        launch('follow',()=>openCalendarScheduleModal(null,p.kind,{directoryContact:p,followCall:true}));
+        launch('quote',()=>openCommerceQuoteModal(p.kind,p.id));
+        launch('sale',()=>NuraSales.direct(p));
+        launch('note',()=>{
+            if(manual)manual.open=true;
+            if(!body.value.trim())dir.value='note';
+            draft();body.focus();
+        });
+        tools.onclick=e=>{if(e.target===tools)tools.close();};
+        menu.addEventListener('click',e=>{if(e.target.closest('button'))menu.open=false;});
         bind('back',idle);
         bind('wa-forget',()=>{
             $('.ib-more').open=false;
@@ -332,7 +443,14 @@ const Inbox = (() => {
                 list();
             }
         }
-        InboxReplies.mount({r,$,t,esc,date,dialog,api,viewer,drafts,reload,syncChat});
+        const reviewPending=()=>review?.openPrivate(r.whatsapp.review_id,{...p,remembered});
+        InboxReplies.mount({r,$,t,esc,date,dialog,api,viewer,drafts,reload,syncChat,reviewPending});
+        const plus=document.createElement('button');
+        plus.type='button';plus.id='ib-plus';plus.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 4v16M4 12h16"/></svg>';
+        plus.setAttribute('aria-label',t('Acciones del cliente','Customer actions'));
+        plus.onclick=()=>{menu.open=false;tools.showModal();};
+        ($('#ib-wa-actions .ib-wa-chat')||(connected?$('#ib-wa-actions'):$('.ib-compose .ib-line'))).prepend(plus);
+        log.addEventListener('pointerdown',()=>menu.open=false);
         log.scrollTop=log.scrollHeight;
         team?.show(r);
         let oldest=r.messages[0]?.id;
@@ -375,7 +493,7 @@ const Inbox = (() => {
         if(savedDraft){body.value=savedDraft.text;dir.value=savedDraft.mode;draft();}
         const manual=$('.ib-manual');
         if(manual){
-            if(savedDraft)manual.open=true;
+            manual.open=false;
             manual.ontoggle=()=>{if(manual.open)body.focus();};
         }
         bind('insert',()=>{

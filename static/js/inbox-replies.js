@@ -14,15 +14,18 @@ const InboxReplies = (() => {
             if(!input.isConnected){reset();return;}
             const follow=log.scrollHeight-log.scrollTop-log.clientHeight<64;
             frame.style.setProperty('--ib-visible',Math.round(vp.height)+'px');
+            frame.style.setProperty('--ib-top',Math.round(vp.offsetTop)+'px');
             frame.classList.toggle('ib-keyboard',vp.height<window.innerHeight-100);
             if(follow)log.scrollTop=log.scrollHeight;
         }
         function reset(){
             vp.removeEventListener('resize',fit);
+            vp.removeEventListener('scroll',fit);
+            frame.style.removeProperty('--ib-top');
             frame.style.removeProperty('--ib-visible');
             frame.classList.remove('ib-keyboard');
         }
-        input.addEventListener('focus',()=>{fit();vp.addEventListener('resize',fit);});
+        input.addEventListener('focus',()=>{fit();vp.addEventListener('resize',fit);vp.addEventListener('scroll',fit);});
         input.addEventListener('blur',reset);
     }
     // Only the server can grant this composer. Its drafts never use the manual log.
@@ -148,7 +151,7 @@ const InboxReplies = (() => {
         };
         schedule();
     }
-    function mount({r,$,t,esc,date,dialog,api,reload,viewer,drafts,syncChat}){
+    function mount({r,$,t,esc,date,dialog,api,reload,viewer,drafts,syncChat,reviewPending}){
         const wa=r.whatsapp, area=$('#ib-wa-actions'), modal=$('#ib-dialog');
         if(!area || (!wa && !r.remembered && !r.messages.some(m=>m.delivery || m.source==='whatsapp_cloud')))return;
         const menu=$('#ib-wa-menu');
@@ -164,9 +167,19 @@ const InboxReplies = (() => {
                 if(menu)menu.parentElement.open=false;
                 handler();
             };
-            if(id==='stop' && menu)menu.append(b);
+            if(['sync','stop'].includes(id) && menu)menu.append(b);
             else area.append(b);
         };
+        function paused(){
+            const bar=document.createElement('div');
+            bar.className='ib-wa-chat';
+            bar.innerHTML='<textarea id="ib-wa-text" disabled rows="1"></textarea>'+
+                '<button type="button" class="ib-primary" disabled id="ib-wa-send">➤</button>';
+            bar.querySelector('textarea').placeholder=t('Escribe un mensaje…','Write a message…');
+            bar.querySelector('textarea').setAttribute('aria-label',t('Mensaje de WhatsApp','WhatsApp message'));
+            bar.querySelector('button').setAttribute('aria-label',t('Enviar por WhatsApp','Send via WhatsApp'));
+            area.append(bar);
+        }
         area.hidden=false;
         if(wa) {
             const hint=document.createElement('small');
@@ -182,8 +195,33 @@ const InboxReplies = (() => {
             })[wa.reason] || (source?t('Puedes responder hasta el ','Reply until ')+date(wa.until):t('Revisa el mensaje original.','Check the original message.'));
             if(wa.chat && !wa.reason)mountChat({r,$,t,api,area,drafts,valid,reload,syncChat});
             else area.append(hint);
-            if(wa.chat && wa.reason==='unconfirmed'){
-                setTimeout(()=>{if(valid()&&!modal.open)reload();},8000);
+            if(wa.chat && wa.reason){
+                if(wa.review_id){
+                    hint.textContent=t('Hay mensajes privados de este número sin vincular.','This number has unlinked private messages.');
+                    action(t('Revisar y responder','Review and reply'),reviewPending,'review-chat',true);
+                }else if(wa.reason==='changed'){
+                    action(t('Ver pendientes','View pending'),()=>$('#ib-wa-review')?.click(),'pending-list');
+                }else if(wa.reason==='closed' && r.state==='resolved'){
+                    hint.textContent=t('Conversación resuelta.','Conversation resolved.');
+                    action(t('Reabrir','Reopen'),()=>$('#ib-toggle').click(),'reopen');
+                }
+                paused();
+                // Resume after an inbound, receipt or review in another tab without closing a dialog.
+                const check=async()=>{
+                    if(!area.isConnected)return;
+                    if(valid()&&!modal.open&&!$('#ib-tools')?.open&&!$('.ib-manual')?.open){
+                        try{
+                            const next=await api('/threads/'+r.id);
+                            if(valid()&&!modal.open&&!$('#ib-tools')?.open&&!$('.ib-manual')?.open&&
+                                (next.whatsapp?.reason!==wa.reason||next.whatsapp?.review_id!==wa.review_id||
+                                 next.messages.at(-1)?.id!==r.messages.at(-1)?.id)){
+                                reload();return;
+                            }
+                        }catch(e){if(e.message==='stale')return;}
+                    }
+                    if(area.isConnected)setTimeout(check,12000);
+                };
+                setTimeout(check,12000);
             }
             if(!wa.chat && !wa.reason && source)action(t('Responder por WhatsApp','Reply on WhatsApp'),()=>open(false),'reply',true);
             if(wa.reminders && viewer.role==='OWNER_ADMIN' && !['blocked','not_allowed','ambiguous','changed'].includes(wa.reason)){
@@ -197,6 +235,7 @@ const InboxReplies = (() => {
             hint.textContent=t('Solo recepción · No puedes responder desde esta cuenta en este chat.',
                 'Receive only · Replies are unavailable for this account in this chat.');
             area.append(hint);
+            if(r.channel==='whatsapp')paused();
         }
         if(!$('#ib-team'))action(t('Actualizar','Refresh'),reload,'sync');
 

@@ -295,10 +295,6 @@
     #ib-dialog.ib-keyboard:has(.ib-private) {max-height:var(--ib-visible);margin:0 auto;top:0}
     #ib-dialog.ib-keyboard .ib-private-options {display:none}
     #ib-dialog.ib-keyboard .ib-private .ib-log {height:clamp(60px,calc(var(--ib-visible) - 250px),460px);min-height:60px}
-    #tab-inbox.ib-focus .ib-frame.ib-keyboard:has(#ib-wa-text:focus) {
-        height:clamp(280px,calc(var(--ib-visible,100dvh) - 102px),920px)
-    }
-    .ib-keyboard #ib-pane:has(#ib-wa-text:focus) :is(.ib-person,.ib-manual:not([open]),#ib-team) {display:none}
     .ib-keyboard #ib-pane:has(#ib-wa-text:focus) .ib-log {min-height:55px}
 }
 
@@ -321,3 +317,88 @@
 #ib-dialog .ib-private-options button {flex:1;min-width:0;font-size:13px;padding:6px 2px;margin:3px 0}
 #ib-dialog #ib-wa-request,#ib-dialog .ib-private #ib-wa-refresh {color:var(--nura-link);background:transparent;border:none}
 #ib-dialog .ib-private .ib-wa-new {color:var(--nura-link);background:var(--nura-brand-soft);border-color:transparent}
+
+/* Inbox 2.0 · Conversation first. The directory and actions use the top layer. */
+#tab-inbox .ib-filters {display:flex;flex-wrap:wrap;gap:5px}
+#tab-inbox .ib-filters button {flex:none;min-height:34px;font-size:12px;padding:6px 10px;border-radius:22px;border:1px solid var(--ib-line)}
+#tab-inbox .ib-filters button[aria-pressed=true],#tab-inbox #ib-filters[aria-expanded=true] {
+    background:var(--nura-brand-soft,#edf5ff);color:var(--nura-link,#075eb6);border-color:#428aed57
+}
+#ib-more-filters .ib-line+.ib-line {margin-top:6px}
+#ib-list mark,.ib-private-head strong {background:#fff0cc;color:#864400;padding:2px 7px;border-radius:9px;font-weight:600}
+#tab-inbox .ib-find #ib-search {flex:1;border-radius:15px}
+#tab-inbox #ib-filters {flex:none;display:grid;place-items:center;width:44px;min-height:44px;padding:0;border-radius:15px;color:var(--nura-link)}
+#tab-inbox #ib-contact {display:flex;align-items:center;gap:12px;text-align:left;min-width:0;flex:1;border:0;padding:0 4px;background:transparent}
+#ib-contact small {display:block;font-weight:400}
+#ib-wa-menu {width:min(260px,82vw);max-height:55dvh;overflow:auto}
+#tab-inbox #ib-team {display:block;padding:0;border-bottom:1px solid var(--ib-line)}
+#tab-inbox #ib-team :is(button,strong) {max-width:none;display:block;font-size:14px;padding:10px 11px}
+#ib-team small {display:none}
+#tab-inbox #ib-wa-menu button {color:var(--nura-link);font-size:14px}
+#tab-inbox #ib-wa-menu .ib-primary {color:white}
+#tab-inbox #ib-wa-menu #ib-wa-stop {color:var(--nura-danger,#b43433)}
+#tab-inbox #ib-plus,#tab-inbox #ib-dialog #ib-private-plus {
+    background:var(--nura-brand-soft,#eaf3ff);color:var(--nura-link,#0066cc);border:0;
+    width:44px;height:44px;flex:none;padding:0;margin:0;display:grid;place-items:center;
+    border-radius:50%;font:400 29px/1 system-ui;touch-action:manipulation
+}
+#tab-inbox #ib-wa-actions .ib-wa-chat {order:5}
+#tab-inbox .ib-manual:not([open]),#tab-inbox #ib-tools:not([open]) {display:none}
+#tab-inbox #ib-tools {
+    margin:auto;padding:18px;width:min(430px,96vw);max-height:92dvh;background:var(--nura-surface,#fff);
+    color:inherit;overflow:auto;border:1px solid var(--ib-line);border-radius:24px;box-shadow:0 16px 55px #10233a33
+}
+#tab-inbox #ib-tools[open] {display:block}
+#ib-tools::backdrop {background:#10233a59;backdrop-filter:blur(4px)}
+#ib-tools .ib-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#tab-inbox #ib-tools .ib-grid button {display:flex;flex-direction:column;align-items:center;gap:6px;justify-content:center;
+    width:100%;min-width:0;margin:0;font-size:13px;border:0;background:transparent;padding:8px 0;overflow-wrap:anywhere}
+#tab-inbox #ib-tools .ib-grid button:hover {background:var(--nura-brand-soft)}
+#ib-tools .ib-grid span {background:var(--nura-brand-soft,#eaf3ff);color:var(--nura-link);padding:14px;border-radius:18px}
+#ib-tools #ib-sale span {background:#def8eb;color:#067549}
+#ib-tools #ib-note span {background:#fff2ce;color:#945200}
+#tab-inbox #ib-tools #ib-dismiss {flex:none;margin:0;width:auto;color:var(--nura-link);border:none;background:transparent}
+#tab-inbox #ib-tools p {display:block;margin:0 0 14px}
+#ib-facts>div {display:grid;gap:3px;padding:10px 0;border-top:1px solid var(--ib-line)}
+#ib-dialog .ib-info {margin:16px 0}
+#ib-dialog #ib-full {width:100%;margin:0}
+#ib-dialog .ib-private .ib-log article {overflow-wrap:anywhere}
+#ib-dialog .ib-private .ib-log .outgoing {background:#0863bd;color:white}
+#ib-dialog .ib-private .ib-log .outgoing small {color:white}
+#ib-dialog .ib-private .ib-log article p {margin:0}
+#ib-dialog .ib-private-options button {overflow-wrap:anywhere}
+#tab-inbox #ib-wa-actions:has(.ib-wa-chat) {padding-bottom:max(10px,env(safe-area-inset-bottom))}
+@media(max-width:850px){
+    body:has(#tab-inbox.active.ib-focus) {overflow:hidden}
+    #app-view:has(#tab-inbox.active.ib-focus) :is(header.sticky,#mobile-commercial-nav) {display:none!important}
+    #tab-inbox.ib-focus .ib-frame {
+        position:fixed;z-index:38;left:0;right:0;top:var(--ib-top,0px);height:var(--ib-visible,100dvh);
+        border:0;border-radius:0;max-height:none;min-height:0;background:var(--nura-surface,#fff)
+    }
+    #tab-inbox .ib-bar {padding:9px 12px 9px 4px}
+    #tab-inbox #ib-pane .ib-log {min-height:36px}
+    #tab-inbox .ib-wa-chat {gap:6px}
+    #tab-inbox .ib-head h1 {display:none}
+    #tab-inbox .ib-head {justify-content:flex-end}
+    #tab-inbox .ib-head #ib-new {margin-left:auto}
+    #tab-inbox .ib-filters {flex-wrap:wrap;flex:none}
+    #tab-inbox .ib-filters button {min-height:36px;font-size:12px;padding:5px 10px}
+    #tab-inbox #ib-tools {margin:auto 0 0;width:100%;max-width:none;border-radius:24px 24px 0 0;padding-bottom:max(20px,env(safe-area-inset-bottom))}
+    #tab-inbox #ib-dialog:has(.ib-private) {margin:0;top:var(--ib-top,0px);padding:10px 12px max(8px,env(safe-area-inset-bottom));width:100%;max-width:none;
+        height:var(--ib-visible,100dvh);max-height:none;border-radius:0;overflow:auto;background:var(--nura-surface,#fff)}
+    #tab-inbox #ib-dialog[open]:has(.ib-private) {display:flex;flex-direction:column}
+    #ib-dialog .ib-private {display:flex;flex-direction:column;min-height:0;flex:1}
+    #ib-dialog .ib-private .ib-log {height:auto;min-height:48px;flex:1}
+    #ib-dialog .ib-private .ib-wa-chat {order:5;flex:none}
+    #ib-dialog #ib-pending-text {min-height:44px}
+    #ib-dialog.ib-keyboard .ib-private-head {display:none}
+    #ib-dialog:has(.ib-private) #ib-warning:empty {margin:0}
+}
+#ib-more-filters[hidden]+#ib-wa-review.ib-grouped {display:none}
+#ib-private-tools {order:4}
+#ib-private-plus[aria-expanded=true] {transform:rotate(45deg)}
+#ib-dialog #ib-private-plus {transition:transform .15s}
+#ib-dialog .ib-private .ib-wa-chat {order:5}
+#ib-dialog .ib-private {display:flex;flex-direction:column}
+#ib-dialog .ib-private .ib-log {flex:auto}
+#ib-dialog .ib-private [role=status]:empty {display:none}
