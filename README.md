@@ -1,10 +1,21 @@
 # NURA CRM
 
-NURA helps teams capture inquiries, turn quotes into sales and follow up with customers after a visit or purchase. Each organization has its own contacts, records, permissions and enabled modules.
+NURA CRM reúne conversaciones, citas, cotizaciones, ventas y cobros en el historial de cada cliente. Cada negocio tiene sus propios datos, permisos y módulos.
 
-**[Release #34](https://github.com/joseluisespinosa111095-droid/bank-assistant-api/pull/34) · 2026-12-26 · Alembic `035`**
+**Estado al 30 de diciembre de 2026** · [Inbox 2.0 · PR #57](https://github.com/joseluisespinosa111095-droid/NURA/pull/57) · Alembic `042`
 
-[Guía rápida](#guía-rápida) · [Modules](#what-is-available) · [Local setup](#local-development) · [Deployment](#deployment-and-schema-checks) · [Tests](#tests)
+[Guía rápida](#guía-rápida) · [WhatsApp](#whatsapp-en-el-inbox) · [Modules](#what-is-available) · [Local setup](#local-development) · [Deployment](#deployment-and-schema-checks) · [Tests](#tests)
+
+## Estado actual de NURA
+
+| Área | Qué puedes hacer hoy |
+|---|---|
+| Inicio y Tu Día | Consultar las citas de hoy debajo de las acciones de venta y cotización, revisar pendientes y retomar contactos. |
+| Agenda | Configurar horarios y pausas por integrante, consultar disponibilidad y reprogramar citas sin perder el historial. |
+| Inbox compartido | Asignar conversaciones, filtrar mensajes sin leer y consultar tiempos de respuesta. Cada integrante tiene su propio contador. |
+| WhatsApp · piloto restringido | Recibir textos, responder desde NURA antes de registrar al contacto y vincular el historial revisado. En el piloto se comprobó la entrega de mensajes. |
+| Comercio | Importar el catálogo desde Excel o CSV, cotizar, registrar ventas directas o con cotización, cobrar en abonos y consultar el corte de caja. Las existencias importadas son informativas. |
+| [NURA Intelligence](docs/INTELLIGENCE.md) | Los dueños autorizados pueden consultar indicadores en **Mi negocio** y pedir sugerencias de seguimiento. El dueño decide qué acciones realizar. |
 
 ## Guía rápida
 
@@ -15,6 +26,18 @@ NURA helps teams capture inquiries, turn quotes into sales and follow up with cu
 5. **Tu Día → Retomar contacto.** Revisa el motivo, prepara el mensaje y edítalo antes de copiarlo o abrir WhatsApp. El envío es manual.
 
 Para ajustar los avisos del equipo, abre **Tu Día → Ajustar seguimientos** con la cuenta del dueño. Para conciliar los cobros del negocio, abre **Ventas → Corte de caja**. Ambas funciones requieren el módulo comercial.
+
+### WhatsApp en el Inbox
+
+1. Abre **Inbox → WhatsApp · Por vincular**. Si solo conoces el teléfono, abre la conversación marcada **Sin registrar**. **Pedir nombre** prepara un borrador que puedes editar.
+2. Pulsa **Enviar** para mandar el texto directamente. Puedes escribir de nuevo sin esperar otra respuesta. La ventana de 24 horas se cuenta desde el último mensaje recibido. En computadora, Enter envía y Mayús + Enter agrega una línea.
+3. Cuando identifiques a la persona, elige un contacto existente o crea uno. Revisa el historial antes de compartirlo con el equipo. Contestar deja el número pendiente de registro hasta que confirmes la vinculación.
+4. En el chat vinculado, pulsa **+** para ver las acciones disponibles según tu rol y los módulos del negocio. Puedes agendar, cotizar, registrar una venta, crear un seguimiento, abrir el perfil o guardar una nota interna. Las notas quedan en NURA y son visibles para el equipo.
+5. Consulta el estado de cada envío. **Aceptado** indica que Meta recibió la solicitud. **Entregado** confirma la entrega. Si el resultado está sin confirmar, revisa el estado antes de volver a enviar.
+
+**Alcance del piloto.** Solo una cuenta autorizada puede responder a los dos números de prueba con consentimiento. El acceso temporal de Meta requiere renovación. Si varios envíos fallan, comprueba su vigencia y los permisos de la línea antes de reintentar. Consulta la [guía de operación](docs/INBOX_05.md).
+
+**Pendiente de ampliar.** El piloto se limita a texto. Quedan pendientes el acceso de larga duración, la actualización en tiempo real del chat abierto, las notificaciones en segundo plano, los archivos multimedia y la conexión de una línea propia por negocio.
 
 ## Technical overview
 
@@ -93,7 +116,7 @@ Set the zone before entering transactions. For a later change, reconcile the las
 ### Inbox · INBOX-01, INBOX-02 and INT-04
 
 - CORE teams can log customer messages manually in Inbox or open the channel history from a profile. Search by name, filter by state or channel and use the existing profile, booking, quote and sale flows subject to their usual permissions. Converted leads retain their original threads, accessible from the customer. Never join contacts by phone.
-- An incoming entry requires a reply, a confirmed external send reopens the conversation, and an internal note preserves its state. Resolve and reopen explicitly. Notes are visible to the organization team. Manual entries have no provider receipts or scheduled sends. See INBOX-04 for reviewed incoming texts. WhatsApp and email open external drafts only. Instagram and Messenger support manual records only.
+- An incoming entry requires a reply, a confirmed external send reopens the conversation, and an internal note preserves its state. Resolve and reopen explicitly. Notes are visible to the organization team. Manual entries have no provider receipts or scheduled sends. Email and standard WhatsApp drafts open externally. The restricted Cloud API pilot supports direct WhatsApp replies under INBOX-05. Instagram and Messenger support manual records only.
 - Owners manage WhatsApp and email templates with `{{cliente}}`, `{{negocio}}`, `{{servicio}}`, `{{fecha}}` and `{{hora}}`. The first two use contact and organization data. Review the other fields manually. Drafts remain in memory during the session. Authentication emails are separate.
 - API under `/api/inbox`. Run `python -m pytest tests/test_inbox.py -q` and the regular PostgreSQL migration checks.
 
@@ -114,13 +137,13 @@ Run `python -m pytest tests/test_wa_pilot.py -q` with mocked delivery and synthe
 
 Disabled by default. This separate webhook accepts signed text messages for explicitly mapped businesses. It never imports the INBOX-03 test transcript. In **Inbox → WhatsApp · Por vincular**, owners can select a contact or create one, then share just this message or explicitly remember the sender. Remembering a link does not enable replies or grant consent. See [configuration and test scope](docs/INBOX_04.md).
 
-### INBOX-05 · Confirmed WhatsApp replies
+### INBOX-05 · Direct WhatsApp replies
 
 [Optional outbound testing](docs/INBOX_05.md) has separate server-side controls. In the restricted pilot the authorized owner can send successive texts within 24 hours of the last signed inbound message. Unregistered numbers stay in **WhatsApp · Por vincular** until the owner explicitly shares the reviewed conversation with a new or existing contact. States distinguish requested, accepted, sent, delivered, read, failed and unconfirmed. A manual entry cannot trigger a provider request. The two-participant Render pilot restricts replies to a single configured owner and keeps reminders disabled.
 
 ### INBOX-06 · Shared Inbox
 
-CORE teams can claim and transfer conversations, filter by assignee and unread status, and see waiting and response times. The sidebar counter and in-app notices are personal. They only cover entries already in the shared history. See [permissions and timing rules](docs/INBOX_06.md).
+CORE teams can claim and transfer conversations, filter by assignee and unread status, and see waiting and response times. The sidebar counter and in-app notices are personal. While NURA is visible, it checks for unread messages every 25 seconds. Choose **Ver nuevos** to refresh an open conversation. They only cover entries already in the shared history. See [permissions and timing rules](docs/INBOX_06.md).
 
 ### INBOX-07 · Appointment reminders
 
@@ -138,7 +161,7 @@ CORE teams can claim and transfer conversations, filter by assignee and unread s
 
 [Plan de producto y pendientes por fase](docs/ROADMAP.md) · [Pruebas de aceptación](docs/HAPPY_PATHS.md) · [Revisión técnica](docs/REVISION_035.md)
 
-**Release 035** adds optional SKU, barcode, brand, category and attributes. Owners can open **Catálogo → Importar o exportar catálogo** for a sample, template, active catalog export, column mapping and atomic preview/confirmation. Use a single XLSX sheet or UTF-8 CSV, up to 3 MB, 5,000 data rows and 40 columns. Save codes as text. Prices use MXN and a decimal point. Blank optional cells retain existing values. IDs belong to the originating organization. Omit ID NURA for new rows and include SKU or barcode. Photos stay in NURA.
+**Schema revision 035** added optional SKU, barcode, brand, category and attributes. Owners can open **Catálogo → Importar o exportar catálogo** for a sample, template, active catalog export, column mapping and atomic preview/confirmation. Use a single XLSX sheet or UTF-8 CSV, up to 3 MB, 5,000 data rows and 40 columns. Save codes as text. Prices use MXN and a decimal point. Blank optional cells retain existing values. IDs belong to the originating organization. Omit ID NURA for new rows and include SKU or barcode. Photos stay in NURA.
 
 Stock is informational. Use Stock:Centro and Fecha:Centro for a branch or Fecha UTC for a shared observation date. The file updates specified locations only, with a maximum of 15 per organization. After 24 hours the UI asks staff to verify quantities. The Epos Now simulator uses fixtures only. It cannot read or change a real POS. The preference selector does not schedule synchronization.
 
@@ -276,4 +299,10 @@ For focused regression checks on commercial follow-up, drafts, permissions and c
 python -m pytest -q tests/test_intelligence.py tests/test_follow_up_rules.py tests/test_recovery_and_close.py
 ```
 
-The [release test run](https://github.com/joseluisespinosa111095-droid/bank-assistant-api/actions/runs/51985900103) passed 241 SQLite and browser tests plus 3 PostgreSQL checks. The workflow also verified a logical backup against a fresh database.
+For Inbox and WhatsApp changes, run the focused tests before the full suite.
+
+```sh
+python -m pytest -q tests/test_inbox.py tests/test_inbox_team.py tests/test_wa_inbox.py tests/test_wa_contacts.py tests/test_wa_replies.py tests/test_wa_appointments.py tests/test_wa_pilot.py
+```
+
+See [GitHub Actions](https://github.com/joseluisespinosa111095-droid/NURA/actions/workflows/ci.yml) for results by commit. The automated tests use simulated messaging. Confirm live delivery separately with consenting pilot participants.
