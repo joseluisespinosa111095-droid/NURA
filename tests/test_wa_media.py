@@ -279,3 +279,14 @@ def test_media_in_chat(width):
         return check;
     })()""",viewport_width=width)
     assert len(checks)==6 and all(checks.values()),checks
+
+
+def test_direct_webhook_call_preserves_positional_contract(setup, d1_env):
+    from routers.wa_inbox import webhook
+    (c,_),_ = setup
+    body = dict(messaging_product="whatsapp",metadata=dict(phone_number_id="123456"),messages=[msg()])
+    event = dict(entry=[dict(id="654321",changes=[dict(field="messages",value=body)])])
+    with d1_env["SessionLocal"]() as db:
+        assert webhook(event, db)=={"ok":True}
+        assert webhook(event, db)=={"ok":True}
+    assert len(c.get(QUEUE).json()["items"])==1

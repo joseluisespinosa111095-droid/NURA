@@ -64,7 +64,8 @@ def parse_text(msg):
 
 
 @router.post("/webhook")
-def webhook(background: BackgroundTasks, data: dict = Depends(authenticated_event), db: Session = Depends(get_db)):
+def webhook(data: dict = Depends(authenticated_event), db: Session = Depends(get_db),
+            background: BackgroundTasks = None):
     routes = {pair: (tid, origin) for tid, (pair, origin) in wa_webhook.inbox_routes().items()}
     insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else postgres_insert
     changed = set()
@@ -102,7 +103,8 @@ def webhook(background: BackgroundTasks, data: dict = Depends(authenticated_even
                         event = db.get(Event, saved)
                         if attachment:
                             key = wa_media.add(db, event, "in:"+str(saved), **meta_file)
-                            background.add_task(wa_media.cache_incoming, db.get_bind(), tid, key)
+                            if background is not None:
+                                background.add_task(wa_media.cache_incoming, db.get_bind(), tid, key)
                         wa_contacts.route_incoming(db, event)
                         if pilot:
                             changed.add((tid, scope_key(pair)))
