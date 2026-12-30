@@ -185,6 +185,7 @@ def test_browser_shared_inbox(width):
         await wait(()=>get('.ib-unseen') && get('#ib-count').textContent==='1' && get('#ib-assignee').options.length===4);
         checks.initial=!writes.length && get('.ib-item').textContent.includes('Sin asignar') &&
             get('.ib-item').textContent.includes('En espera');
+        click('#ib-filters');
         change('#ib-assignee','4');
         click('#ib-unread');
         await wait(()=>queries.at(-1).includes('unread_only=true'));

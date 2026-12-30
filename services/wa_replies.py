@@ -215,11 +215,21 @@ def options(db, user, thread):
         return None
     event, mid = row
     chat = bool(cfg.get("pilot"))
-    return dict(reply_to=mid, chat=chat, until=utc(event.created) + timedelta(hours=24),
+    issue = reason(db, thread, cfg, event, mid, chat=chat)
+    # Only the authorized pilot operator may open a matching private review.
+    # Never expose the pending transcript in the team's thread or match by suffix.
+    review = {}
+    if chat and issue == "changed":
+        pending = db.query(Event.id).filter_by(
+            tenant_id=thread.tenant_id, binding=event.binding, phone=event.phone,
+            sender_id=event.sender_id, message_key=None).order_by(Event.id.desc()).first()
+        if pending:
+            review["review_id"] = pending.id
+    return dict(reply_to=mid, chat=chat, **review, until=utc(event.created) + timedelta(hours=24),
                 reminders=bool(cfg["appointment_templates"]),
                 hint=("ID …" + event.sender_id[-6:] if event.sender_id and not cfg.get("pilot")
                       else "•••• " + event.phone[-4:] if event.phone else "—"),
-                reason=reason(db, thread, cfg, event, mid, chat=chat))
+                reason=issue)
 
 
 def pause_external(db, thread, options):

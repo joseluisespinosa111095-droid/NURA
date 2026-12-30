@@ -685,7 +685,10 @@
         calState.scheduleContactKind = customer ? 'customer' : 'lead';
         scheduleMode('selected', {id:customer || person?.id || quote.lead_id, contact_type:calState.scheduleContactKind,
             name:person ? person.name : quote.contact_name+' · '+quote.quote_number});
-        field('activity-type').value = 'MEETING';
+        const follow = person && quote.followCall === true;
+        field('activity-type').value = follow ? 'CALL' : 'MEETING';
+        if (follow) document.getElementById('calendar-schedule-modal-title').textContent =
+            _isEs() ? 'Agendar llamada de seguimiento' : 'Schedule a follow-up call';
         field('datetime').value = '';
         startPicker(slot);
     }

@@ -1,6 +1,6 @@
 /* Private review and explicit owner approval. Only the restricted operator can send to an approved, signed source. */
 const InboxWhatsApp = (() => {
-    function mount({$,t,esc,date,dialog,api,picker,viewer,linked}) {
+    function mount({$,t,esc,date,dialog,api,picker,viewer,linked,onQueue}) {
         const entry=$('#ib-wa-review'), modal=$('#ib-dialog'), csrf=getCookie('csrf_token');
         const path='/whatsapp/pending';
         let timer, revision=0, polling=0, reviewing=false, active=true;
@@ -20,6 +20,7 @@ const InboxWhatsApp = (() => {
             polling++;
             if(!valid()){
                 entry.hidden=true;
+                onQueue([]);
                 closeReview();
             }else refresh();
         }
@@ -30,12 +31,23 @@ const InboxWhatsApp = (() => {
             try{
                 const r=await api(path+'?summary=true');
                 if(ticket!==polling || !valid())return;
-                if(!r.enabled){entry.hidden=true;closeReview();return;}
+                if(!r.enabled){onQueue([]);entry.hidden=true;closeReview();return;}
                 entry.textContent=t('WhatsApp · Por vincular','WhatsApp · To link')+' ('+r.count+')';
                 entry.hidden=false;
+                entry.classList.toggle('ib-grouped',!!r.grouped);
+                const chip=$('#ib-private');
+                chip.hidden=!r.grouped;
+                chip.textContent=t('Sin registrar','Unregistered')+(r.count?' · '+r.count:'');
+                if(r.grouped && r.count){
+                    const q=await api(path);
+                    if(ticket!==polling||!valid())return;
+                    onQueue(q.grouped?q.items:[]);
+                }else onQueue([]);
             }catch(e){
                 if(ticket!==polling || !valid())return;
+                onQueue([]);
                 if(e.message==='401'||e.message==='403'){entry.hidden=true;closeReview();return;}
+                entry.classList.remove('ib-grouped');
                 entry.textContent=t('WhatsApp · Reintentar','WhatsApp · Retry');
                 entry.hidden=false;
             }
@@ -119,7 +131,7 @@ const InboxWhatsApp = (() => {
                 <strong>${esc(p.name)}</strong>
                 <p>${esc(p.code)} · ${esc(p.phone||t('Sin teléfono','No phone'))}</p>
                 ${p.shared_phone?'<strong>'+t('Teléfono compartido. Verifica la identidad.','Shared phone. Check identity.')+'</strong>':''}
-                ${linkActions(m.phone?.length>=10&&!p.shared_phone,false,m)}
+                ${linkActions(m.phone?.length>=10&&!p.shared_phone&&!p.remembered,false,m)}
                 <button type="button" id="ib-wa-change">${t('Cambiar ficha','Change contact')}</button>
                 <button type="button" id="ib-wa-return">${t('Volver a la lista','Back to list')}</button>`);
             bindActions(m,seq,p);
@@ -201,27 +213,34 @@ const InboxWhatsApp = (() => {
                 }catch(err){if(current(seq))warning(err);}
             };
         }
-        async function chat(m){
+        async function chat(m,person){
             const seq=++revision, base=path+'/'+m.id, key=m.phone, label=sender(m);
             dialog(esc(label),`<div class="ib-private">
                 <div class="ib-private-head"><button type="button" id="ib-wa-return">‹ ${t('Por vincular','To link')}</button>
-                    <strong>${t('Sin registrar','Unregistered')}</strong></div>
+                    <strong>${person?t('Por vincular','To link'):t('Sin registrar','Unregistered')}</strong></div>
                 <div class="ib-log" role="log"></div>
                 <div class="ib-wa-chat">
+                    <button type="button" id="ib-private-plus" aria-expanded="false" aria-label="${t('Acciones','Actions')}">+</button>
                     <textarea id="ib-pending-text" rows="1" maxlength="3000" dir="auto"></textarea>
                     <button type="button" id="ib-pending-send" class="ib-primary" disabled>
                         <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M2 3l20 9-20 9 2-8 10-1-10-1z"/></svg>
                     </button>
                 </div>
                 <small role="status"></small>
-                <div class="ib-private-options">
+                <div id="ib-private-tools" hidden><div class="ib-private-options">
                     <button type="button" id="ib-wa-request">${t('Pedir nombre','Ask for name')}</button>
                     <button type="button" id="ib-wa-refresh">${t('Actualizar','Refresh')}</button>
                 </div>
                 <div class="ib-private-options">
-                    <button type="button" class="ib-wa-new">${t('+ Crear cliente','+ Create customer')}</button>
-                    <button type="button" id="ib-pending-link">${t('Vincular ficha','Link contact')}</button>
-                </div></div>`);
+                    <button type="button" class="ib-wa-new" ${person?'hidden':''}>${t('+ Crear cliente','+ Create customer')}</button>
+                    <button type="button" id="ib-pending-link">${person?t('Vincular a ','Link to ')+esc(person.name):t('Vincular ficha','Link contact')}</button>
+                </div></div></div>`);
+            const more=$('#ib-private-plus'),actions=$('#ib-private-tools');
+            function toggleTools(open){
+                actions.hidden=!open;
+                more.setAttribute('aria-expanded',String(open));
+            }
+            more.onclick=()=>toggleTools(actions.hidden);
             const box=modal.querySelector('.ib-private'),log=box.querySelector('.ib-log');
             const input=$('#ib-pending-text'),send=$('#ib-pending-send'),ask=$('#ib-wa-request');
             const add=box.querySelector('.ib-wa-new'),link=$('#ib-pending-link'),status=box.querySelector('[role=status]');
@@ -276,12 +295,14 @@ const InboxWhatsApp = (() => {
             $('#ib-wa-return').onclick=()=>show();
             $('#ib-wa-refresh').onclick=()=>update(true);
             ask.onclick=()=>{
+                toggleTools(false);
                 if(!input.value.trim())input.value=t('¡Hola! ¿Me compartes tu nombre y apellidos para registrarte?',
                     'Hi! Could you share your first and last name so I can register you?');
                 input.focus();controls();
             };
-            link.onclick=()=>select(m);
+            link.onclick=()=>person?confirmLink(m,person):select(m);
             add.onclick=()=>create(m);
+            input.onfocus=()=>toggleTools(false);
             input.oninput=controls;
             InboxReplies.fitKeyboard(input,modal,log);
             send.onmousedown=e=>e.preventDefault();
@@ -302,6 +323,7 @@ const InboxWhatsApp = (() => {
                         t('Sin confirmar. Revisa el historial antes de volver a enviar.','Unconfirmed. Check the transcript before sending again.');
                 }finally{busy=false;}
                 await update(true);
+                refresh();
             };
             input.onkeydown=e=>{
                 if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!e.repeat&&matchMedia('(pointer:fine)').matches){
@@ -324,7 +346,7 @@ const InboxWhatsApp = (() => {
             try{
                 const r=await api(path+(before?'?before='+before:''));
                 if(!current(seq))return;
-                if(!r.enabled){entry.hidden=true;closeReview();return;}
+                if(!r.enabled){onQueue([]);entry.hidden=true;closeReview();return;}
                 box.replaceChildren();
                 if(!r.items.length)box.textContent=t('Sin mensajes por vincular.','No messages to link.');
                 for(const m of r.items){
@@ -364,19 +386,42 @@ const InboxWhatsApp = (() => {
                 if(current(seq)){box.replaceChildren();warning(e);}
             }
         }
+        // Load private data only through the owner's review endpoint. A thread
+        // can suggest a destination for confirmation, never publish the history.
+        async function openPrivate(id,person){
+            if(!valid())return;
+            reviewing=true;
+            const seq=++revision;
+            dialog(t('WhatsApp privado','Private WhatsApp'),'<p>'+t('Cargando…','Loading…')+'</p>');
+            try{
+                const r=await api(path);
+                if(!current(seq))return;
+                const row=r.grouped&&r.items.find(m=>m.id===id);
+                if(!row)return show();
+                if(person){
+                    try{
+                        const p=await api('/directory/'+person.kind+'/'+person.id);
+                        if(!current(seq))return;
+                        if(p.kind===person.kind&&p.id===person.id&&p.code)
+                            return chat(row,{...p,remembered:person.remembered});
+                    }catch(e){if(!current(seq))return;}
+                }
+                return chat(row);
+            }catch(e){if(current(seq))warning(e);}
+        }
         entry.onclick=()=>show();
         modal.addEventListener('close',onClose);
         document.addEventListener('visibilitychange',visibility);
         window.addEventListener('pagehide',closeReview);
         refresh();
-        return ()=>{
+        return {openPrivate,stop:()=>{
             active=false;
             clearTimeout(timer);
             closeReview();
             modal.removeEventListener('close',onClose);
             document.removeEventListener('visibilitychange',visibility);
             window.removeEventListener('pagehide',closeReview);
-        };
+        }};
     }
     return {mount};
 })();

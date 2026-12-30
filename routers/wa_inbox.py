@@ -15,7 +15,8 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from dependencies.auth import require_module, require_roles, verify_csrf
 from dependencies.db import get_db
 from models import (CustomerModel, LeadModel, TenantModel, UserModel, InboxThread,
-                    InboxMessage, WhatsAppContactLink, WhatsAppInboxEvent as Event)
+                    InboxMessage, WhatsAppContactLink, WhatsAppInboxEvent as Event,
+                    WhatsAppPendingReply as Pending)
 from schemas.core_crm import CustomerCreateRequest
 from routers.customers import stage_customer
 from services import wa_pending, wa_contacts, wa_webhook, wa_replies, wa_appointments
@@ -119,12 +120,21 @@ def pending(response: Response, before: int | None = Query(None, gt=0, le=214748
         ids = q.with_entities(func.max(Event.id)).group_by(Event.phone, Event.sender_id)
         q = q.filter(Event.id.in_(ids))
     if summary:
-        return {"enabled": True, "count": q.count()}
+        return {"enabled": True, "count": q.count(), **({"grouped": True} if grouped else {})}
     if before:
         q = q.filter(Event.id < before)
     rows = q.order_by(Event.id.desc()).limit(21).all()
+    previews = {}
+    if grouped and rows:
+        # Pending conversations stay private. Only the authorized operator sees a reply preview.
+        replies = db.query(Pending).filter_by(tenant_id=user.tenant_id, binding=cfg["binding"])
+        latest = replies.with_entities(func.max(Pending.id)).filter(
+            Pending.event_id.in_([e.id for e in rows[:20]])).group_by(Pending.event_id)
+        for reply in replies.filter(Pending.id.in_(latest)):
+            previews[reply.event_id] = dict(preview=reply.body[:140], answered=reply.state in (
+                "accepted", "sent", "delivered", "read"), updated=wa_replies.utc(reply.created))
     return dict(enabled=True, more=len(rows) > 20, **({"grouped": True} if grouped else {}), items=[
-        dict(id=e.id, phone=e.phone, sender_hint=e.sender_id[-6:] if e.sender_id else None,
+        dict(id=e.id, phone=e.phone, **previews.get(e.id, {}), sender_hint=e.sender_id[-6:] if e.sender_id else None,
              body=e.body, created=e.created.replace(tzinfo=timezone.utc) if e.created.tzinfo is None else e.created)
         for e in rows[:20]])
 
