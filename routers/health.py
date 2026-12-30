@@ -51,3 +51,17 @@ def schema_status(
 @router.get("/", response_class=FileResponse)
 def home():
     return FileResponse(str(BASE_DIR / "index.html"), headers={"Cache-Control": "no-store, no-cache, must-revalidate"})
+
+
+@router.get("/privacidad", response_class=FileResponse, include_in_schema=False)
+@router.head("/privacidad", include_in_schema=False)
+def privacy_notice():
+    return FileResponse(BASE_DIR / "privacidad.html", media_type="text/html", headers={
+        "Cache-Control": "no-cache, must-revalidate",
+        "Referrer-Policy": "no-referrer",
+        "Content-Security-Policy": (
+            "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; "
+            "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        ),
+        "X-Frame-Options": "DENY",
+    })
