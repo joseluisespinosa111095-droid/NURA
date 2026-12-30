@@ -309,7 +309,14 @@ python -m pytest -q tests/test_intelligence.py tests/test_follow_up_rules.py tes
 For Inbox and WhatsApp changes, run the focused tests before the full suite.
 
 ```sh
-python -m pytest -q tests/test_inbox.py tests/test_inbox_team.py tests/test_wa_inbox.py tests/test_wa_contacts.py tests/test_wa_replies.py tests/test_wa_appointments.py tests/test_wa_pilot.py
+python -m pytest -q tests/test_inbox.py tests/test_inbox_team.py tests/test_wa_inbox.py tests/test_wa_contacts.py tests/test_wa_replies.py tests/test_wa_media.py tests/test_wa_appointments.py tests/test_wa_pilot.py
+python -m pytest -q tests/test_platform_admin.py -k fastapi_route_inventory
+```
+
+CI runs SQLite and Chrome in four parallel groups. Each test file stays on one runner so module fixtures are shared. A separate runner checks PostgreSQL migrations, concurrency and backup restoration. The required `regression` check waits for all of them. To reproduce a group on the same commit, use its index from the job name.
+
+```sh
+python -m pytest -q -p scripts.ci_shard --ci-shard 1/4 -k 'not test_06_postgres_triggers_and_concurrency'
 ```
 
 See [GitHub Actions](https://github.com/joseluisespinosa111095-droid/NURA/actions/workflows/ci.yml) for results by commit. The automated tests use simulated messaging. Confirm live delivery separately with consenting pilot participants.
