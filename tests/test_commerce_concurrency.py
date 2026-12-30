@@ -542,3 +542,56 @@ def test_remembered_sender_concurrent_retries(register, monkeypatch):
     with sessions() as db:
         assert db.query(InboxMessage).filter_by(tenant_id=tenant, thread_id=tid).count() == 3
         assert db.query(WhatsAppInboxEvent).filter_by(tenant_id=tenant, auto_linked=True).count() == 2
+
+
+def test_private_whatsapp_chat_deduplicates_each_position(register, monkeypatch):
+    """Two tabs submit the same private transcript. A new position permits another send."""
+    import json
+    from models import WhatsAppInboxEvent, WhatsAppPendingReply
+    from routers.wa_inbox import PendingText, private_reply, scope_key
+    from services import wa_replies
+
+    sessions, tenant, actors, _ = register
+    pair, phone = ("123456", "654321"), "14155550123"
+    with sessions.begin() as db:
+        email = db.get(UserModel, actors[0]).email
+        row = WhatsAppInboxEvent(tenant_id=tenant, binding=scope_key(pair), phone=phone,
+            provider_id="wamid."+uuid4().hex, body="Test", created=wa_replies.now())
+        db.add(row)
+        db.flush()
+        eid = row.id
+    monkeypatch.setenv("WA_INBOX_ENABLED", "true")
+    monkeypatch.setenv("WA_INBOX_APP_SECRET", "fixture-inbox-secret-only-12345")
+    monkeypatch.setenv("WA_INBOX_VERIFY_TOKEN", "verification-for-fixtures-only")
+    monkeypatch.setenv("WA_INBOX_BINDINGS", json.dumps([dict(tenant_id=tenant, waba_id=pair[0],
+        phone_id=pair[1], test_senders=[phone], reply_operator=email, reply_to=[phone])]))
+    monkeypatch.setenv("WA_INBOX_SEND", "true")
+    monkeypatch.setenv("WA_INBOX_REPLY_TOKEN", "reply-token-for-fixtures-only")
+    monkeypatch.setenv("WA_INBOX_GRAPH_VERSION", "v27.0")
+    calls = []
+
+    def submit(cfg, payload):
+        calls.append(payload["text"]["body"])
+        return "accepted", "wamid."+uuid4().hex
+
+    monkeypatch.setattr(wa_replies, "submit", submit)
+    barrier = Barrier(2)
+
+    def attempt(data):
+        with sessions() as db:
+            user = db.get(UserModel, actors[0])
+            barrier.wait(timeout=5)
+            try:
+                return private_reply(eid, data, user, db)["state"]
+            except HTTPException as exc:
+                return str(exc.status_code)
+
+    previous = 0
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for body in ("Hello", "One more"):
+            data = PendingText(body=body, confirm=True, history=dict(event_ids=[eid], last_reply=previous))
+            assert sorted(pool.map(attempt, [data, data])) == ["409", "accepted"]
+            with sessions() as db:
+                previous = db.query(WhatsAppPendingReply.id).filter_by(
+                    tenant_id=tenant, event_id=eid, previous=previous).one().id
+    assert calls == ["Hello", "One more"]

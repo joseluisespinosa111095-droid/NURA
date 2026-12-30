@@ -6,6 +6,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictBool, field_validator
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
@@ -17,7 +18,7 @@ from models import (CustomerModel, LeadModel, TenantModel, UserModel, InboxThrea
                     InboxMessage, WhatsAppContactLink, WhatsAppInboxEvent as Event)
 from schemas.core_crm import CustomerCreateRequest
 from routers.customers import stage_customer
-from services import wa_contacts, wa_webhook, wa_replies, wa_appointments
+from services import wa_pending, wa_contacts, wa_webhook, wa_replies, wa_appointments
 from services.wa_webhook import bindings, scope_key
 from services.audit import record_audit_event
 from services.modules import is_module_enabled
@@ -112,12 +113,17 @@ def pending(response: Response, before: int | None = Query(None, gt=0, le=214748
     if not pair:
         return {"enabled": False}
     q = queue(db, user.tenant_id, pair)
+    cfg = wa_replies.configuration(user)
+    grouped = bool(cfg and cfg.get("pilot"))
+    if grouped:
+        ids = q.with_entities(func.max(Event.id)).group_by(Event.phone, Event.sender_id)
+        q = q.filter(Event.id.in_(ids))
     if summary:
         return {"enabled": True, "count": q.count()}
     if before:
         q = q.filter(Event.id < before)
     rows = q.order_by(Event.id.desc()).limit(21).all()
-    return dict(enabled=True, more=len(rows) > 20, items=[
+    return dict(enabled=True, more=len(rows) > 20, **({"grouped": True} if grouped else {}), items=[
         dict(id=e.id, phone=e.phone, sender_hint=e.sender_id[-6:] if e.sender_id else None,
              body=e.body, created=e.created.replace(tzinfo=timezone.utc) if e.created.tzinfo is None else e.created)
         for e in rows[:20]])
@@ -150,7 +156,50 @@ def stop_pending(event_id: int, data: Withdrawal, user: UserModel = Depends(owne
     return {"blocked": True}
 
 
+class History(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    event_ids: list[int] = Field(min_length=1)
+    last_reply: int = Field(ge=0)
+
+
+class PendingText(Withdrawal):
+    body: str = Field(min_length=1, max_length=3000)
+    history: History
+
+    @field_validator("body")
+    @classmethod
+    def validate_body(cls, value):
+        if not value.strip() or "\x00" in value:
+            raise ValueError("Invalid message")
+        return value.strip()
+
+
+def pending_event(db, user, event_id):
+    pair = bindings().get(user.tenant_id)
+    if not pair or not 0 < event_id <= 2147483647:
+        raise HTTPException(404)
+    row = queue(db, user.tenant_id, pair).filter_by(id=event_id).first()
+    if not row:
+        raise HTTPException(404)
+    return row
+
+
+@router.get("/pending/{event_id}/chat", dependencies=review)
+def private_chat(event_id: int, response: Response, user: UserModel = Depends(owner), db: Session = Depends(get_db)):
+    response.headers["Cache-Control"] = "no-store"
+    cfg = wa_replies.configuration(user)
+    if not cfg or not cfg.get("pilot"):
+        raise HTTPException(403)
+    return wa_pending.detail(db, user, pending_event(db, user, event_id))
+
+
+@router.post("/pending/{event_id}/reply", dependencies=review)
+def private_reply(event_id: int, data: PendingText, user: UserModel = Depends(owner), db: Session = Depends(get_db)):
+    return wa_pending.send(db, user, pending_event(db, user, event_id), data)
+
+
 class Link(BaseModel):
+    history: History | None = None
     model_config = ConfigDict(extra="forbid")
     kind: Literal["customer", "lead"]
     contact_id: int = Field(gt=0, le=2147483647, strict=True)
@@ -167,9 +216,11 @@ def link(event_id: int, data: Link, user: UserModel = Depends(owner), db: Sessio
         raise HTTPException(403)
     if not 0 < event_id <= 2147483647:
         raise HTTPException(404)
-    event = db.query(Event).filter_by(tenant_id=tid, binding=scope_key(pair), id=event_id).with_for_update().first()
+    source = db.query(Event).filter_by(tenant_id=tid, binding=scope_key(pair), id=event_id)
+    event = (source if data.history else source.with_for_update()).first()
     if not event:
         raise HTTPException(404)
+    batch = wa_pending.link_batch(db, event, data.history, user) if not event.message_key else None
     existing = wa_contacts.matches(db, event)
     customer = data.kind == "customer"
     model = CustomerModel if customer else LeadModel
@@ -194,12 +245,12 @@ def link(event_id: int, data: Link, user: UserModel = Depends(owner), db: Sessio
     if not thread:
         thread = InboxThread(**match)
         db.add(thread)
-    return finish_link(db, event, thread, person, user, data.remember, existing)
+    return finish_link(db, batch, thread, person, user, data.remember, existing)
 
 
-def finish_link(db, event, thread, person, user, remember, existing):
+def finish_link(db, batch, thread, person, user, remember, existing):
     try:
-        result = wa_contacts.confirm(db, event, thread, person, user, remember, existing)
+        result = wa_pending.publish(db, batch, thread, person, user, remember, existing)
         db.commit()
         return result
     except IntegrityError:
@@ -208,6 +259,7 @@ def finish_link(db, event, thread, person, user, remember, existing):
 
 
 class NewContact(BaseModel):
+    history: History | None = None
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     first_name: str = Field(min_length=1, max_length=50, pattern=r"^[^\x00]+$")
     last_name: str = Field(min_length=1, max_length=75, pattern=r"^[^\x00]+$")
@@ -225,11 +277,13 @@ def create_from_message(event_id: int, data: NewContact, request: Request,
         raise HTTPException(403)
     if not 0 < event_id <= 2147483647:
         raise HTTPException(404)
-    event = queue(db, tid, pair).filter_by(id=event_id).with_for_update().first()
+    source = queue(db, tid, pair).filter_by(id=event_id)
+    event = (source if data.history else source.with_for_update()).first()
     if not event:
         raise HTTPException(404)
     if not wa_contacts.numbers(event.phone):
         raise HTTPException(422, "A visible phone number is required")
+    batch = wa_pending.link_batch(db, event, data.history, user) if not event.message_key else None
     existing = wa_contacts.matches(db, event)
     customers, leads = wa_contacts.contacts(db, event)
     if existing or customers.first() or leads.first() or (data.email and db.query(LeadModel.id).filter_by(
@@ -244,7 +298,7 @@ def create_from_message(event_id: int, data: NewContact, request: Request,
         raise HTTPException(409, "Refresh directory")
     thread = InboxThread(tenant_id=tid, customer_id=person.id, channel="whatsapp")
     db.add(thread)
-    return finish_link(db, event, thread, person, user, data.remember, existing)
+    return finish_link(db, batch, thread, person, user, data.remember, existing)
 
 
 class Forget(Withdrawal):
@@ -277,6 +331,7 @@ class Confirm(BaseModel):
 
 
 class ReplyText(Confirm):
+    chat: StrictBool = False
     body: str = Field(min_length=1, max_length=3000)
 
     @field_validator("body")

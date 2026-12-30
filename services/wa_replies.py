@@ -1,4 +1,4 @@
-"""Opt-in, one-shot replies to reviewed WhatsApp messages. No automatic sends."""
+"""Opt-in, manually submitted replies to reviewed WhatsApp messages. No automatic sends."""
 from datetime import datetime, timedelta, timezone
 import json
 import os
@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 
 from models import (CustomerModel, LeadModel, InboxThread as Thread, InboxMessage as Message,
                     WhatsAppInboxEvent as Event, WhatsAppInboxReply as Reply,
-                    WhatsAppInboxBlock as Block)
+                    WhatsAppInboxBlock as Block, WhatsAppPendingReply as Private)
 from services.audit import record_audit_event
 from services.wa_webhook import bindings, inbox_routes, scope_key, valid_id
 
@@ -150,7 +150,7 @@ def target(db, thread, cfg):
              ).order_by(Event.created.desc(), Event.id.desc()).first()
 
 
-def reason(db, thread, cfg, event, mid):
+def reason(db, thread, cfg, event, mid, *, chat=False):
     if blocked(db, event):
         return "blocked"
     destination = event.phone if cfg.get("pilot") else (event.sender_id or event.phone)
@@ -168,23 +168,32 @@ def reason(db, thread, cfg, event, mid):
     issue = review_issue(db, thread, event)
     if issue:
         return issue
-    if thread.state != "pending" or not active_contact(db, thread):
+    if thread.state == "resolved" or (thread.state != "pending" and not chat) or not active_contact(db, thread):
         return "closed"
     if not timedelta(0) <= now() - utc(event.created) < timedelta(hours=24):
         return "expired"
-    if db.query(Reply.id).filter_by(tenant_id=thread.tenant_id, incoming_key=event.message_key,
-                                    appointment_id=None).first():
-        return "attempted"
+    last = db.query(Reply.state).filter_by(tenant_id=thread.tenant_id, incoming_key=event.message_key,
+                                            appointment_id=None).order_by(Reply.id.desc()).first()
+    if last:
+        if not chat:
+            return "attempted"
+        # Never race an outstanding request, or silently repeat an uncertain send.
+        if last.state in ("pending", "unknown"):
+            return "unconfirmed"
     # The review queue shows newest first. Releasing older messages from the exact
     # same source later does not change the target or extend its service window.
     reviewed = select(Event.message_key).where(
         Event.tenant_id == thread.tenant_id, Event.binding == event.binding,
         Event.sender_id == event.sender_id, Event.phone == event.phone,
         Event.message_key.isnot(None), Event.created <= event.created)
-    reminders = select(Reply.outgoing_key).where(
-        Reply.tenant_id == thread.tenant_id, Reply.appointment_id.isnot(None))
+    outbound = select(Reply.outgoing_key).where(Reply.tenant_id == thread.tenant_id)
+    if chat:
+        outbound = outbound.where(Reply.binding == cfg["binding"],
+                                  or_(Reply.incoming_key.in_(reviewed), Reply.appointment_id.isnot(None)))
+    else:
+        outbound = outbound.where(Reply.appointment_id.isnot(None))
     if db.query(Message.id).filter_by(tenant_id=thread.tenant_id, thread_id=thread.id).filter(
-            Message.id > mid, Message.direction != "note", ~Message.request_key.in_(reminders),
+            Message.id > mid, Message.direction != "note", ~Message.request_key.in_(outbound),
             ~Message.request_key.in_(reviewed)).first():
         return "changed"
     return None
@@ -205,11 +214,12 @@ def options(db, user, thread):
     if not row:
         return None
     event, mid = row
-    return dict(reply_to=mid, until=utc(event.created) + timedelta(hours=24),
+    chat = bool(cfg.get("pilot"))
+    return dict(reply_to=mid, chat=chat, until=utc(event.created) + timedelta(hours=24),
                 reminders=bool(cfg["appointment_templates"]),
                 hint=("ID …" + event.sender_id[-6:] if event.sender_id and not cfg.get("pilot")
                       else "•••• " + event.phone[-4:] if event.phone else "—"),
-                reason=reason(db, thread, cfg, event, mid))
+                reason=reason(db, thread, cfg, event, mid, chat=chat))
 
 
 def pause_external(db, thread, options):
@@ -277,14 +287,18 @@ def submit(cfg, payload):
 
 def send(db, user, thread_id, data):
     cfg, thread, event = checked(db, user, thread_id, data)
-    if reason(db, thread, cfg, event, data.reply_to):
+    if data.chat and not cfg.get("pilot"):
+        raise HTTPException(403)
+    if reason(db, thread, cfg, event, data.reply_to, chat=data.chat):
         raise HTTPException(409, "Reply unavailable")
-    payload = dict(type="text", text={"body": data.body, "preview_url": False},
-                   context={"message_id": event.provider_id})
-    return reserve_and_submit(db, user, thread, event, cfg, data.body, payload)
+    payload = dict(type="text", text={"body": data.body, "preview_url": False})
+    if not data.chat:
+        payload["context"] = {"message_id": event.provider_id}
+    return reserve_and_submit(db, user, thread, event, cfg, data.body, payload,
+                              after_message_id=data.last_id if data.chat else None)
 
 
-def reserve_and_submit(db, user, thread, event, cfg, body, content, **reminder):
+def reserve_and_submit(db, user, thread, event, cfg, body, content, *, after_message_id=None, **reminder):
     tenant, thread_id, key = user.tenant_id, thread.id, str(uuid4())
     if cfg.get("pilot"):
         if reminder or event.phone not in cfg["allowed"] or event.binding != cfg["binding"]:
@@ -300,7 +314,7 @@ def reserve_and_submit(db, user, thread, event, cfg, body, content, **reminder):
     try:
         db.flush()
         item = Reply(tenant_id=tenant, binding=event.binding, incoming_key=event.message_key,
-                     outgoing_key=key, state="pending", **reminder)
+                     outgoing_key=key, after_message_id=after_message_id, state="pending", **reminder)
         db.add(item)
         db.flush()
         action = "WA_INBOX_REMINDER" if reminder else "WA_INBOX_REPLY"
@@ -344,14 +358,24 @@ def receipt(db, tenant, binding, status, *, pilot=None):
     else:
         q = q.filter_by(provider_id=mid)
     item = q.with_for_update().first()
+    private = False
+    if item is None and pilot:
+        pending = db.query(Private).filter_by(tenant_id=tenant, binding=binding)
+        pending = pending.filter_by(outgoing_key=trace) if trace else pending.filter_by(provider_id=mid)
+        item = pending.with_for_update().first()
+        private = item is not None
     if (not item or item.provider_id not in (None, mid) or ORDER[state] <= ORDER[item.state]
             or status.get("recipient_type") == "group"):
         return
-    source = db.query(Event).filter_by(tenant_id=tenant, binding=binding, message_key=item.incoming_key).one()
+    query = db.query(Event).filter_by(tenant_id=tenant, binding=binding)
+    source = (query.filter_by(id=item.event_id, message_key=None) if private else
+              query.filter_by(message_key=item.incoming_key)).one_or_none()
+    if source is None:
+        return
     if pilot:
         if (source.phone not in pilot.recipients or status.get("recipient_id") != source.phone
                 or (status.get("recipient_user_id") is not None
-                    and status["recipient_user_id"] != source.sender_id) or item.appointment_id is not None):
+                    and status["recipient_user_id"] != source.sender_id) or (not private and item.appointment_id is not None)):
             return
     elif source.sender_id:
         if status.get("recipient_user_id") != source.sender_id:
@@ -360,9 +384,11 @@ def receipt(db, tenant, binding, status, *, pilot=None):
         return
     if not item.provider_id and db.query(Reply.id).filter_by(binding=binding, provider_id=mid).first():
         return
+    if not item.provider_id and db.query(Private.id).filter_by(binding=binding, provider_id=mid).first():
+        return
     item.provider_id, item.state = mid, state
     db.flush()
-    if item.appointment_id is not None:
+    if private or item.appointment_id is not None:
         return  # A proactive reminder never answers a pending question.
     # A late receipt must not resolve a subsequent inbound or undo a manual resolution.
     sent = db.query(Message).filter_by(tenant_id=tenant, request_key=item.outgoing_key).one()

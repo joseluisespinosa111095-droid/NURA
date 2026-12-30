@@ -266,3 +266,58 @@
     #tab-inbox .ib-bar .ib-avatar {display:none}
     #tab-inbox #ib-pane .ib-person button {font-size:12px}
 }
+
+/* WhatsApp chat. Keep the input mounted while messages and receipts arrive. */
+#ib-pane .ib-wa-chat {
+    display:flex;flex:1 1 100%;align-items:flex-end;gap:8px;min-width:0
+}
+#tab-inbox #ib-wa-actions {flex:none}
+#tab-inbox #ib-wa-actions #ib-wa-text {
+    flex:1;resize:none;font-size:16px;line-height:22px;padding:10px 15px;
+    background:var(--nura-surface-muted,#f5f8fc);color:var(--nura-text-primary,#152945);
+    border:1px solid var(--nura-border,#dfe7f0);border-radius:22px;height:44px;
+    max-height:112px;overscroll-behavior:contain
+}
+#ib-wa-text::placeholder {color:var(--nura-text-muted,#526984)}
+#tab-inbox #ib-wa-actions #ib-wa-send {
+    display:grid;place-items:center;flex:0 0 44px;width:44px;height:44px;
+    padding:0;border-radius:50%;border:0;touch-action:manipulation;color:#fff;
+    background:var(--ib-blue);cursor:pointer
+}
+#tab-inbox #ib-wa-actions #ib-wa-send:disabled {cursor:default;opacity:.55}
+#tab-inbox #ib-wa-actions #ib-wa-send svg {margin-left:2px}
+#ib-wa-actions [role=status] {color:var(--nura-danger,#b43433)}
+#ib-pane .ib-log .ib-sending {opacity:.75}
+#ib-pane .ib-log article.outgoing small {gap:12px}
+@media(max-width:850px){
+    #tab-inbox #ib-wa-actions {padding:9px 10px}
+    #ib-pane .ib-bar .ib-contact small {display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+    #ib-dialog.ib-keyboard:has(.ib-private) {max-height:var(--ib-visible);margin:0 auto;top:0}
+    #ib-dialog.ib-keyboard .ib-private-options {display:none}
+    #ib-dialog.ib-keyboard .ib-private .ib-log {height:clamp(60px,calc(var(--ib-visible) - 250px),460px);min-height:60px}
+    #tab-inbox.ib-focus .ib-frame.ib-keyboard:has(#ib-wa-text:focus) {
+        height:clamp(280px,calc(var(--ib-visible,100dvh) - 102px),920px)
+    }
+    .ib-keyboard #ib-pane:has(#ib-wa-text:focus) :is(.ib-person,.ib-manual:not([open]),#ib-team) {display:none}
+    .ib-keyboard #ib-pane:has(#ib-wa-text:focus) .ib-log {min-height:55px}
+}
+
+#ib-dialog:has(.ib-private){padding:14px;width:min(520px,96vw);max-height:94dvh}
+#ib-dialog:has(.ib-private) .ib-line {margin:0;align-items:center}
+#ib-dialog:has(.ib-private) h2 {font-size:17px}
+#ib-dialog .ib-private-head,#ib-dialog .ib-private-options {display:flex;align-items:center;gap:6px}
+#ib-dialog .ib-private-head {justify-content:space-between;margin:0 0 8px}
+#ib-dialog .ib-private-head strong {background:#fff0cc;color:#864400;font-size:12px;border-radius:20px;padding:4px 10px}
+#ib-dialog .ib-private .ib-log {height:clamp(145px,45dvh,460px);overflow:auto;border-radius:14px;padding:12px}
+#ib-dialog .ib-private article {padding:8px 12px;box-shadow:0 1px 2px #18314b0d;max-width:88%;margin-bottom:8px}
+#ib-dialog .ib-private article p {margin:0;font-size:15px;line-height:1.4}
+#ib-dialog .ib-private .outgoing {background:#0863bd;color:#fff}
+#ib-dialog .ib-private article small {display:block;text-align:right;font-size:11px;margin-top:4px}
+#ib-dialog .ib-private .outgoing small {color:#e2f1ff}
+#ib-dialog .ib-private .ib-wa-chat {display:flex;align-items:flex-end;gap:6px;margin:10px 0 3px}
+#ib-dialog #ib-pending-text {resize:none;flex:1;min-width:0;font-size:16px;line-height:22px;border-radius:22px;margin:0;padding:10px 14px}
+#ib-dialog #ib-pending-send {flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;padding:0;margin:0}
+#ib-dialog #ib-pending-send:disabled {opacity:.5;cursor:default}
+#ib-dialog .ib-private-options button {flex:1;min-width:0;font-size:13px;padding:6px 2px;margin:3px 0}
+#ib-dialog #ib-wa-request,#ib-dialog .ib-private #ib-wa-refresh {color:var(--nura-link);background:transparent;border:none}
+#ib-dialog .ib-private .ib-wa-new {color:var(--nura-link);background:var(--nura-brand-soft);border-color:transparent}

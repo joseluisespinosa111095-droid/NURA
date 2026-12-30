@@ -237,6 +237,7 @@ def test_browser_reply_confirmation_and_status(width):
             }
             throw Error('Timeout '+fn);
         };
+        await new Promise(done=>setTimeout(done,150));
         const viewer={role:'SALES_AGENT',enabled_modules:['CORE','COMMERCE'],full_name:'Test'};
         currentUser=viewer;
         NuraI18n.currentLang='es';
@@ -470,3 +471,300 @@ def test_two_pilot_senders_same_thread_blocks_reply(channel, controlled_pilot):
     assert c.get(view).json()["whatsapp"]["reason"] == "ambiguous"
     assert c.post(api+"/reply", json=payload(c, view), headers=h).status_code == 409
     assert not calls
+
+def test_chat_can_continue_delivered_and_accepted_without_extending_window(channel, controlled_pilot,
+                                                                           d1_env, monkeypatch):
+    c, h, link, calls, _ = channel
+    view, api = urls(link(msg()))
+    url = api + "/reply"
+    wa = c.get(view).json()["whatsapp"]
+    assert wa["chat"] is True
+    # A reply from the old, one-at-a-time client already exists at rollout.
+    legacy = payload(c, view)
+    assert c.post(url, json=legacy, headers=h).json()["state"] == "accepted"
+    assert post(c, statuses=[dict(id="wamid.out", recipient_id=PHONE, status="delivered")]).is_success
+    detail = c.get(view).json()
+    assert detail["state"] == "open" and detail["whatsapp"]["reason"] is None
+    assert c.post(url, json=dict(payload(c, view), body="legacy retry"), headers=h).status_code == 409
+
+    def provider(cfg, data):
+        calls.append(data)
+        return "accepted", "wamid.out." + str(len(calls))
+    monkeypatch.setattr(wa_replies, "submit", provider)
+    for text in ["Sí, claro", "Nos vemos mañana", "Nos vemos mañana"]:
+        draft = dict(payload(c, view), body=text, chat=True)
+        assert c.post(url, json=draft, headers=h).json()["state"] == "accepted"
+        assert c.post(url, json=draft, headers=h).status_code == 409
+        assert calls[-1]["to"] == PHONE and calls[-1]["text"]["body"] == text
+        assert "context" not in calls[-1]
+        assert c.get(view).json()["whatsapp"]["until"] == wa["until"]
+    assert len(calls) == len({s["biz_opaque_callback_data"] for s in calls}) == 4
+    with d1_env["SessionLocal"]() as db:
+        rows = db.query(WhatsAppInboxReply).order_by(WhatsAppInboxReply.id).all()
+        assert rows[0].after_message_id is None and len({r.after_message_id for r in rows}) == 4
+        start = wa_replies.utc(db.query(WhatsAppInboxEvent).one().created)
+    for index, state in [(4,"read"), (2,"failed"), (3,"delivered")]:
+        assert post(c, statuses=[dict(id="wamid.out."+str(index), status=state, recipient_id=PHONE)]).is_success
+    detail = c.get(view).json()
+    assert detail["state"] == "open"
+    assert [m["delivery"] for m in detail["messages"][1:]] == ["delivered","failed","delivered","read"]
+    monkeypatch.setattr(wa_replies, "now", lambda: start + timedelta(hours=24))
+    assert c.get(view).json()["whatsapp"]["reason"] == "expired"
+    assert c.post(url, json=dict(payload(c, view), chat=True), headers=h).status_code == 409
+    assert len(calls) == 4
+
+
+def test_chat_no_automatic_retry_and_stop_between_sends(channel, controlled_pilot, monkeypatch):
+    c, h, link, calls, _ = channel
+    view, api = urls(link(msg()))
+    def provider(cfg, data):
+        calls.append(data)
+        return "unknown", None
+    monkeypatch.setattr(wa_replies, "submit", provider)
+    draft = lambda: dict(payload(c, view), chat=True)
+    assert c.post(api+"/reply", json=dict(draft(), confirm=False), headers=h).status_code == 403
+    assert c.post(api+"/reply", json=dict(draft(), to=PHONE), headers=h).status_code == 422
+    assert c.post(api+"/reply", json=draft(), headers=h).json()["state"] == "unknown"
+    assert c.get(view).json()["whatsapp"]["reason"] == "unconfirmed"
+    assert c.post(api+"/reply", json=draft(), headers=h).status_code == 409
+    assert post(c, statuses=[dict(id="late", status="sent", recipient_id=PHONE,
+                                   biz_opaque_callback_data=calls[0]["biz_opaque_callback_data"])]).is_success
+    assert c.get(view).json()["whatsapp"]["reason"] is None
+    pending = draft()
+    assert post(c, msg("stop",text={"body":"BAJA"})).is_success
+    assert c.post(api+"/reply", json=pending, headers=h).status_code == 409
+    assert c.get(view).json()["whatsapp"]["reason"] == "blocked"
+    assert len(calls) == 1
+
+
+def test_chat_cannot_bypass_operator_or_pending_review(channel, controlled_pilot, monkeypatch):
+    c, h, link, calls, _ = channel
+    view, api = urls(link(msg()))
+    draft = dict(payload(c, view), chat=True)
+    with monkeypatch.context() as ctx:
+        ctx.setenv("WA_INBOX_BINDINGS", json.dumps([dict(controlled_pilot, reply_operator="other@example.org")]))
+        assert c.post(api+"/reply", json=draft, headers=h).status_code == 403
+    assert post(c, msg("pending")).is_success
+    assert c.post(api+"/reply", json=draft, headers=h).status_code == 409
+    assert not calls
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_browser_chat_continuous_sends_and_private_drafts(width):
+    from tests.test_broker_frontend import _run_cdp_eval
+    result = _run_cdp_eval("""(async()=>{
+        const get=s=>document.querySelector(s), click=s=>get(s).click();
+        const wait=async fn=>{
+            for(let i=0;i<170;i++){
+                if(fn())return;
+                await new Promise(r=>setTimeout(r,15));
+            }
+            throw Error('Timeout '+fn);
+        };
+        await new Promise(done=>setTimeout(done,150));
+        currentUser={role:'OWNER_ADMIN',enabled_modules:['CORE','COMMERCE'],full_name:'Test'};
+        NuraI18n.currentLang='es';
+        document.cookie='csrf_token=demo; path=/';
+        get('#auth-view').classList.add('hidden');
+        get('#app-view').classList.remove('hidden');
+        const writes=[],check={},created=new Date().toISOString();
+        const person={kind:'customer',id:42,name:'Ana Test',state:'ACTIVE',phone:'5550001111'};
+        const item={id:21,channel:'whatsapp',name:person.name,preview:'Hola',state:'open',updated:created};
+        const messages=[{id:13,body:'Hola',author:'Ana',created,direction:'incoming',source:'whatsapp_cloud'},
+           {id:14,body:'Hola!',author:'Test',created,direction:'outgoing',delivery:'delivered',source:'whatsapp_cloud'}];
+        let reason=null,release;
+        window.fetch=async(url,opts={})=>{
+            if(opts.method==='POST'){
+                const data=JSON.parse(opts.body);
+                writes.push({url,data});
+                if(writes.length===1)await new Promise(done=>release=done);
+                messages.push({id:14+writes.length,body:data.body,author:'Test',created,
+                    direction:'outgoing',delivery:'accepted',source:'whatsapp_cloud'});
+                return Response.json({id:21,state:'accepted'});
+            }
+            if(url.endsWith('/templates'))return Response.json({items:[],business:'Test'});
+            if(url.endsWith('/threads/21'))return Response.json({...item,messages,person,whatsapp:{
+                chat:true,reply_to:13,until:new Date(Date.now()+3600000).toISOString(),hint:'•••• 1111',reason}});
+            return Response.json({items:[item]});
+        };
+        applyShellMode(false,currentUser);
+        switchTab('inbox');
+        await wait(()=>get('button[data-thread]'));
+        click('button[data-thread]');
+        await wait(()=>get('#ib-wa-send'));
+        const input=get('#ib-wa-text'),button=get('#ib-wa-send'),log=get('.ib-log');
+        const type=(el,text)=>{el.value=text;el.dispatchEvent(new Event('input'));};
+        check.visible=input.getClientRects().length>0 && !get('.ib-manual').open && button.disabled &&
+            get('.ib-frame').scrollWidth<=get('.ib-frame').clientWidth+1 && log.clientHeight>200;
+        click('.ib-manual summary');
+        type(get('#ib-body'),'Nota privada');
+        click('.ib-manual summary');
+        check.separate=!input.value && button.disabled && !get('#ib-body').getClientRects().length;
+        input.focus();type(input,'   ');button.click();
+        check.blank=!writes.length;
+        type(input,'Segunda <b>prueba</b>');
+        button.click();button.click();
+        await wait(()=>release);
+        check.direct=writes.length===1 && !get('#ib-dialog').open && !input.value && button.disabled;
+        type(input,'Tercera');button.click();
+        check.busy=writes.length===1 && log.querySelector('.ib-sending') && !log.querySelector('b');
+        release();
+        await wait(()=>!button.disabled);
+        check.focus=document.activeElement===input && input.value==='Tercera' && input===get('#ib-wa-text');
+        button.click();
+        await wait(()=>log.querySelectorAll('article').length===4 && !log.querySelector('.ib-sending'));
+        check.twice=writes.length===2 && writes.every((w,i)=>w.url==='/api/inbox/whatsapp/threads/21/reply'
+           && w.data.confirm===true && w.data.chat===true && w.data.reply_to===13 && w.data.last_id===14+i
+           && w.data.body===['Segunda <b>prueba</b>','Tercera'][i] && !w.data.to);
+        check.safe=!log.querySelector('b') && !log.textContent.includes('Nota privada') &&
+           get('#ib-body').value==='Nota privada' && !input.value && input.isConnected;
+        type(input,'Un borrador');
+        click('#ib-wa-sync');
+        await wait(()=>input!==get('#ib-wa-text'));
+        check.draft=get('#ib-wa-text').value==='Un borrador' && get('#ib-body').value==='Nota privada';
+        reason='expired';click('#ib-wa-sync');
+        await wait(()=>!get('#ib-wa-send'));
+        check.expired=get('#ib-wa-actions').textContent.includes('24 h') && writes.length===2;
+        Inbox.configure(null);
+        check.logout=!get('#tab-inbox').textContent;
+        return check;
+    })()""",viewport_width=width)
+    assert result and all(result.values()), result
+
+
+def test_private_chat_and_link(channel, controlled_pilot, d1_env, monkeypatch):
+    from models import WhatsAppPendingReply, InboxThread
+    c, h, _, calls, _ = channel
+    other = controlled_pilot["test_senders"][1]
+    with d1_env["SessionLocal"]() as db:
+        before = db.query(CustomerModel).count()
+    def provider(cfg, data):
+        calls.append(data)
+        return "accepted", "out." + str(len(calls))
+    monkeypatch.setattr(wa_replies, "submit", provider)
+    assert post(c, msg("1", **{"from":other}), msg("2", **{"from":other}), msg("3")).is_success
+    groups = c.get(QUEUE).json()
+    assert groups["grouped"] and len(groups["items"]) == 2
+    assert c.get(QUEUE+"?summary=true").json()["count"] == 2
+    eid = next(m["id"] for m in groups["items"] if m["phone"] == other)
+    path = QUEUE + "/" + str(eid)
+    def chat():
+        r = c.get(path+"/chat")
+        assert r.is_success, r.text
+        return r.json()
+    def history():
+        detail = chat()
+        return {k: detail[k] for k in ("event_ids", "last_reply")}
+    assert len(chat()["messages"]) == 2 and not chat()["reason"]
+    for text in ["Hola", "¿Con quién tengo el gusto?"]:
+        data = dict(confirm=True, history=history(), body=text)
+        assert c.post(path+"/reply", headers=h, json=dict(data, to=other)).status_code == 422
+        assert c.post(path+"/reply", headers=h, json=data).json()["state"] == "accepted"
+        assert c.post(path+"/reply", headers=h, json=data).status_code == 409
+    assert len(calls) == 2 and all(x["to"] == other for x in calls)
+    receipt = dict(id="out.2", status="delivered", recipient_id=other)
+    assert post(c, statuses=[dict(receipt, recipient_id=PHONE)]).is_success
+    assert chat()["messages"][-1]["delivery"] == "accepted"
+    assert post(c, statuses=[receipt]).is_success
+    assert chat()["messages"][-1]["delivery"] == "delivered"
+    assert not c.get("/api/inbox/threads").json()["items"]
+    with d1_env["SessionLocal"]() as db:
+        assert db.query(CustomerModel).count() == before and not db.query(InboxThread).first()
+        assert db.query(WhatsAppPendingReply).count() == 2
+    customer = dict(first_name="Ana",last_name="Luna",confirm=True,remember=True,history=history())
+    assert post(c, msg("4",text={"body":"Ana Luna"}, **{"from":other})).is_success
+    assert c.post(path+"/customer",headers=h,json=customer).status_code == 409
+    customer["history"] = history()
+    linked = c.post(path+"/customer",headers=h,json=customer)
+    assert linked.is_success, linked.text
+    assert c.get(path+"/chat").status_code == 404
+    assert c.post(path+"/reply", headers=h, json=data).status_code == 404
+    view, api = urls(linked.json()["id"])
+    assert post(c, statuses=[dict(receipt, status="read")]).is_success
+    detail = c.get(view).json()
+    assert len(detail["messages"]) == 5 and detail["remembered"]
+    assert next(m for m in detail["messages"] if m["body"]=="¿Con quién tengo el gusto?")["delivery"]=="read"
+    assert c.get(QUEUE+"?summary=true").json()["count"] == 1
+    with d1_env["SessionLocal"]() as db:
+        assert db.query(CustomerModel).count() == before+1 and not db.query(WhatsAppPendingReply).first()
+    assert not detail["whatsapp"]["reason"]
+    assert c.post(api+"/reply",json=dict(payload(c,view),chat=True),headers=h).is_success
+
+
+def test_private_chat_expires_and_respects_withdrawal(channel, controlled_pilot, monkeypatch):
+    c,h,_,calls,_ = channel
+    assert post(c,msg("start")).is_success
+    eid=c.get(QUEUE).json()["items"][0]["id"]
+    path=QUEUE+"/"+str(eid)
+    history=dict(event_ids=[eid],last_reply=0)
+    data=dict(history=history,body="Hola",confirm=True)
+    with monkeypatch.context() as ctx:
+        ctx.setenv("WA_INBOX_SEND","false")
+        assert c.post(path+"/reply",json=data,headers=h).status_code == 403
+    with monkeypatch.context() as ctx:
+        future=wa_replies.now()+timedelta(hours=24)
+        ctx.setattr(wa_replies,"now",lambda: future)
+        assert c.get(path+"/chat").json()["reason"]=="expired"
+        assert c.post(path+"/reply",json=data,headers=h).status_code == 409
+    assert c.post(path+"/stop",headers=h,json={"confirm":True}).is_success
+    assert c.get(path+"/chat").json()["reason"]=="blocked"
+    assert c.post(path+"/reply",json=data,headers=h).status_code == 409
+    assert not calls
+
+
+@pytest.mark.parametrize("width", [390,1280])
+def test_browser_pending_chat_no_customer_until_confirmation(width):
+    from tests.test_broker_frontend import _run_cdp_eval
+    result = _run_cdp_eval("""(async()=>{
+        const get=s=>document.querySelector(s), click=s=>get(s).click();
+        const wait=async fn=>{
+            for(let i=0;i<170;i++){
+                if(fn())return;
+                await new Promise(r=>setTimeout(r,15));
+            }
+            throw Error('Timeout '+fn);
+        };
+        await new Promise(done=>setTimeout(done,150));
+        currentUser={role:'OWNER_ADMIN',enabled_modules:['CORE'],full_name:'Test'};
+        NuraI18n.currentLang='es';
+        document.cookie='csrf_token=demo; path=/';
+        get('#auth-view').classList.add('hidden');
+        get('#app-view').classList.remove('hidden');
+        const base='/api/inbox/whatsapp/pending',writes=[],checks={};
+        const m={id:10,phone:'14155550123',created:new Date().toISOString(),body:'Hola <b>prueba</b>'};
+        const messages=[{...m,direction:'incoming'}];
+        window.fetch=async(url,opts={})=>{
+            if(opts.method==='POST'){
+                const data=JSON.parse(opts.body);
+                writes.push({url,data});
+                messages.push({body:data.body,created:m.created,direction:'outgoing',delivery:'delivered'});
+                return Response.json({state:'accepted'});
+            }
+            if(url===base+'?summary=true')return Response.json({enabled:true,count:1});
+            if(url===base)return Response.json({enabled:true,grouped:true,items:[m]});
+            if(url===base+'/10/chat')return Response.json({messages,phone:m.phone,event_ids:[10],last_reply:writes.length});
+            return Response.json({items:[]});
+        };
+        applyShellMode(false,currentUser); switchTab('inbox');
+        await wait(()=>get('#ib-wa-review')?.textContent.includes('(1)'));
+        click('#ib-wa-review');await wait(()=>get('.ib-wa-source'));click('.ib-wa-source');
+        await wait(()=>get('#ib-wa-request')&&!get('#ib-wa-request').disabled);
+        const modal=get('#ib-dialog');
+        checks.pending=modal.textContent.includes('Sin registrar')&&!modal.querySelector('b');
+        click('#ib-wa-request');
+        checks.draft=get('#ib-pending-text').value.includes('nombre')&&!writes.length;
+        checks.fit=modal.scrollWidth<=modal.clientWidth+1;
+        click('#ib-pending-send');click('#ib-pending-send');
+        await wait(()=>modal.textContent.includes('Entregado'));
+        const input=get('#ib-pending-text');
+        input.value='Gracias';input.dispatchEvent(new Event('input'));click('#ib-pending-send');
+        await wait(()=>modal.querySelectorAll('article').length===3);
+        checks.two=writes.length===2&&writes.every((w,i)=>w.url===base+'/10/reply'&&
+            w.data.history.last_reply===i&&!w.data.phone&&!w.data.to);
+        checks.stillPending=modal.textContent.includes('Sin registrar');
+        click('.ib-wa-new');
+        checks.confirm=!!get('#ib-wa-create-form')&&modal.textContent.includes('conversación completa')&&writes.length===2;
+        Inbox.configure(null);
+        return checks;
+    })()""", viewport_width=width)
+    assert result and all(result.values()), result

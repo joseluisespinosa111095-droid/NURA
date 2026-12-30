@@ -116,7 +116,7 @@ Disabled by default. This separate webhook accepts signed text messages for expl
 
 ### INBOX-05 · Confirmed WhatsApp replies
 
-[Optional outbound testing](docs/INBOX_05.md) has separate server-side controls. A permitted operator may confirm one text response to a reviewed, consenting sender within 24 hours. States distinguish requested, accepted, sent, delivered, read, failed and unconfirmed. A manual entry cannot trigger a provider request. The two-participant Render pilot restricts replies to a single configured owner and keeps reminders disabled.
+[Optional outbound testing](docs/INBOX_05.md) has separate server-side controls. In the restricted pilot the authorized owner can send successive texts within 24 hours of the last signed inbound message. Unregistered numbers stay in **WhatsApp · Por vincular** until the owner explicitly shares the reviewed conversation with a new or existing contact. States distinguish requested, accepted, sent, delivered, read, failed and unconfirmed. A manual entry cannot trigger a provider request. The two-participant Render pilot restricts replies to a single configured owner and keeps reminders disabled.
 
 ### INBOX-06 · Shared Inbox
 
@@ -166,7 +166,7 @@ Owners, sales agents and credit advisors can manage items. Operations officers h
 |---|---|
 | [main.py](main.py), [index.html](index.html) | Application assembly and router registration, SPA markup and authoritative script loading order |
 | [core](core), [dependencies](dependencies), [schemas](schemas) | Configuration, security, schema checks, session, permissions and request contracts |
-| [db_config.py](db_config.py), [models.py](models.py), [alembic/versions](alembic/versions) | Connection settings, ORM and migrations 001–041 |
+| [db_config.py](db_config.py), [models.py](models.py), [alembic/versions](alembic/versions) | Connection settings, ORM and migrations 001–042 |
 | [routers](routers) | HTTP endpoints. Calendar lives in leads, sales under /api/commerce |
 | [services](services), [services/external](services/external) | Domain rules, serializers, audit and provider adapters |
 | [static/css](static/css), [static/js](static/js) | app.css and real-estate.css, directory.css, inbox.css, integrations.css, scripts 00–20 including 09b |
@@ -189,10 +189,11 @@ Names below are file stems. A row groups related code for navigation. It does no
 
 ### Schema and documentation precedence
 
-The single expected head is **041**. Check [core/config.py](core/config.py), [core/schema_guard.py](core/schema_guard.py) and [the migration chain](alembic/versions) together. Back up the database and verify restoration before a downgrade.
+The single expected head is **042**. Check [core/config.py](core/config.py), [core/schema_guard.py](core/schema_guard.py) and [the migration chain](alembic/versions) together. Back up the database and verify restoration before a downgrade.
 
 | Revision | Change | Data removed on downgrade |
 |---|---|---|
+| [042](alembic/versions/042_wa_chat.py) | WhatsApp Inbox | Private conversations and one reservation per send position |
 | [041](alembic/versions/041_wa_contact_links.py) | WhatsApp Inbox | Owner-confirmed sender links and automatic message provenance |
 | [040](alembic/versions/040_wa_appointments.py) | Opt-in and reminders | Evidence, template references and one attempt per appointment |
 | [039](alembic/versions/039_inbox_team.py) | Shared Inbox | Assignments and personal read positions |
@@ -258,7 +259,7 @@ $env:MIGRATION_DATABASE_URL = $env:DATABASE_URL
 
 Render builds with `pip install -r requirements.txt` and starts with
 `alembic upgrade head && python -m scripts.check_private_db && uvicorn main:app --host 0.0.0.0 --port 10000`.
-Render applies pending migrations and runs the private database check before FastAPI validates the schema at startup. After deployment, verify the commit in Render and check `GET /api/health` for HTTP 200. The expected Alembic revision is `041`. Verify [release controls](docs/OPERATIONS.md) before merging.
+Render applies pending migrations and runs the private database check before FastAPI validates the schema at startup. After deployment, verify the commit in Render and check `GET /api/health` for HTTP 200. The expected Alembic revision is `042`. Verify [release controls](docs/OPERATIONS.md) before merging.
 Use the current schema and startup command above when consulting the older [operations guide](docs/OPERATIONS.md) before changing a schema, region or access rule.
 
 ## Tests
