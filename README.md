@@ -54,6 +54,10 @@ La selección de un archivo o una cotización no envía nada por sí sola. Si ca
 
 **Privacidad.** Los adjuntos se guardan en PostgreSQL, asociados al negocio, la línea y el mensaje. Solo la cuenta autorizada del piloto puede abrirlos en NURA. Al vincular un chat, el equipo puede consultar el texto del historial confirmado. Consulta el [aviso de privacidad y eliminación de datos](https://nura-crm-oregon.onrender.com/privacidad#whatsapp).
 
+**Estado de WhatsApp.** El operador puede abrir el indicador de la lista de chats o ir a Configuración → Integraciones. En producción, cada proceso de NURA consulta el identificador de la línea al arrancar y cada 15 minutos. Solo reintenta una consulta de lectura ante una espera agotada o un error 5xx. El Inbox visible actualiza el indicador cada minuto. Actualizar consulta el diagnóstico guardado y no envía mensajes. Operativo requiere una consulta válida y que el último envío, de las últimas 24 horas y posterior al arranque, tenga confirmación de entrega o lectura. Una consulta rechazada puede indicar falta de permiso para leer la línea aunque la mensajería siga activa.
+
+El panel muestra los diez últimos intentos sin teléfonos ni contenido. Las consultas se conservan en memoria hasta 192 muestras por proceso y se reinician al desplegar. Se muestran la última y hasta cinco incidencias anteriores. El código 10 requiere revisar permisos y asignaciones en Meta. Un envío sin confirmar queda bloqueado para evitar duplicados. No hay reenvío automático ni alertas externas.
+
 **Validación del piloto.** Las pruebas automáticas usan WhatsApp simulado. Queda por comprobar el envío y la recepción de archivos con la línea del piloto, incluido el uso del micrófono y la reproducción en un iPhone físico.
 
 **Pendiente de ampliar.** Quedan pendientes las notificaciones en segundo plano y la conexión de una línea propia por negocio.

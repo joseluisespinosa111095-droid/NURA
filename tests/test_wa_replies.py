@@ -957,3 +957,77 @@ def test_live_whatsapp_inbox_without_manual_refresh(width):
         return checks;
     })()""", viewport_width=width)
     assert result and all(result.values()), result
+
+
+def test_line_probe_is_private_and_never_retries_rejections(channel, controlled_pilot, monkeypatch, d1_env):
+    from services import wa_health
+    c, h, link, calls, _ = channel
+    monkeypatch.setattr(wa_health, "SessionLocal", d1_env["SessionLocal"])
+    monkeypatch.setattr(wa_health, "_history", wa_health.deque(maxlen=192))
+    checks = []
+
+    def check(url, **kw):
+        assert url.endswith("/123456") and kw["params"] == {"fields": "id"}
+        assert not kw["allow_redirects"] and TOKEN not in url
+        checks.append(1)
+        res = requests.Response()
+        res.status_code = 400
+        res._content = b'{"error":{"code":10,"message":"private-data"}}'
+        return res
+
+    monkeypatch.setattr(requests, "get", check)
+    wa_health.check()
+    assert checks == [1] and not calls
+    res = c.get(ROOT+"/health")
+    assert res.json()["status"] == "denied" and res.json()["checks"][0]["code"] == 10
+    assert "no-store" in res.headers["cache-control"]
+    assert all(x not in res.text for x in (TOKEN, "private-data", PHONE))
+    assert len(checks) == 1
+    other, _ = _login("ventas@clinicasur.mx")
+    assert other.get(ROOT+"/health").json() == {"status": "off", "checks": [], "attempts": []}
+
+
+def test_line_read_alone_does_not_prove_delivery(channel, controlled_pilot, monkeypatch, d1_env):
+    from services import wa_health
+    c, h, link, calls, _ = channel
+    monkeypatch.setattr(wa_health, "SessionLocal", d1_env["SessionLocal"])
+    monkeypatch.setattr(wa_health, "_history", wa_health.deque(maxlen=192))
+    checks = []
+
+    def check(*args, **kw):
+        checks.append(1)
+        if len(checks) == 1:
+            raise requests.Timeout()
+        res = requests.Response()
+        res.status_code = 200
+        res._content = b'{"id":"123456"}'
+        return res
+
+    monkeypatch.setattr(requests, "get", check)
+    wa_health.check()
+    assert len(checks) == 2 and not calls
+    health = ROOT + "/health"
+    assert c.get(health).json()["status"] == "attention"
+    view, api = urls(link(msg()))
+    assert c.post(api+"/reply", json=payload(c, view), headers=h).json()["state"] == "accepted"
+    assert c.get(health).json()["status"] == "attention"
+    assert post(c, statuses=[dict(id="wamid.out", status="delivered", recipient_id=PHONE)]).is_success
+    assert c.get(health).json()["status"] == "operational"
+    later = wa_replies.now() + timedelta(minutes=18)
+    monkeypatch.setattr(wa_replies, "now", lambda: later)
+    assert c.get(health).json()["status"] == "attention"
+    assert len(calls) == 1
+
+
+def test_line_health_rejection_overrides_read_success(channel, controlled_pilot, monkeypatch):
+    from services import wa_health, wa_webhook
+    c, h, link, calls, _ = channel
+    view, api = urls(link(msg()))
+    cfg = controlled_pilot
+    key = (cfg["tenant_id"], wa_webhook.scope_key((cfg["waba_id"], cfg["phone_id"])))
+    monkeypatch.setattr(wa_health, "_history", [(key, dict(status="reachable", at=wa_replies.now(), code=None))])
+    monkeypatch.setattr(wa_replies, "submit", lambda *_: ("failed", None, 10))
+    assert c.post(api+"/reply", json=payload(c, view), headers=h).json()["state"] == "failed"
+    res = c.get(ROOT+"/health")
+    assert res.json()["status"] == "failed" and res.json()["attempts"][0]["code"] == 10
+    assert "tenemos lugar" not in res.text and PHONE not in res.text

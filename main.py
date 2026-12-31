@@ -203,10 +203,16 @@ from routers import (
 # --- LIFESPAN & FASTAPI COMPOSITION ROOT ---
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    import asyncio
+    from services.wa_health import monitor
     verify_database_schema_compatibility(engine)
+    task = asyncio.create_task(monitor()) if is_production() else None
     try:
         yield
     finally:
+        if task:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
         engine.dispose()
 
 

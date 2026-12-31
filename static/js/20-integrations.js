@@ -5,6 +5,68 @@ const Integrations = (() => {
     const modal=el('dialog');
     const t=(es,en)=>NuraI18n.currentLang==='es'?es:en;
     let enabled=false, ticket=0, reply=null;
+    const healthUrl='/api/inbox/whatsapp/health';
+    let poll=null, generation=0;
+    function healthLabel(state){
+        return ({
+            operational:t('Operativo','Operational'),failed:t('Último envío fallido','Last send failed'),
+            denied:t('Consulta rechazada','Check denied'),unavailable:t('Sin conexión verificada','Connection unverified'),
+            configuration:t('Revisar configuración','Check configuration'),mismatch:t('Línea incorrecta','Line mismatch'),
+            attention:t('Por verificar','Verification pending'),off:t('Desactivado','Off')
+        })[state]||t('Por verificar','Verification pending');
+    }
+    async function health(){
+        const res=await fetch(healthUrl,{cache:'no-store'});
+        if(!res.ok)throw Error();
+        const info=await res.json();
+        return info.status && Array.isArray(info.checks) && Array.isArray(info.attempts)?info:null;
+    }
+    function badge(info){
+        const b=document.getElementById('ib-health');
+        if(!b)return;
+        b.hidden=!info||info.status==='off';
+        b.textContent=b.hidden?'':'WhatsApp · '+healthLabel(info.status);
+        b.dataset.state=info?.status||'off';
+    }
+    function watch(){
+        if(!enabled)return;
+        const session=generation;
+        const tick=async()=>{
+            if(document.hidden)return;
+            if(modal.open){if(!reply&&!el('refresh').disabled)refresh();return;}
+            let data;
+            try{data=await health();}catch{data={status:'unavailable'};}
+            if(session===generation&&!modal.open)badge(data);
+        };
+        clearInterval(poll);
+        poll=setInterval(tick,60000);
+        tick();
+    }
+    function showHealth(data){
+        badge(data);
+        const s=el('status');
+        s.dataset.mode=data.status==='operational'?'reply':data.status==='attention'?'wait':'error';
+        s.textContent=healthLabel(data.status);
+        el('intro').textContent=t('Inbox · Consulta automática de la línea cada 15 min.','Inbox · Automatic line check every 15 min.');
+        const last=data.attempts[0];
+        const code=last?.code||data.checks[0]?.code;
+        el('hint').textContent=code===10?t('Revisa los permisos de la app y las dos cuentas en Meta.','Check app permissions and both accounts in Meta.'):
+            code===190?t('Revisa la vigencia de la credencial.','Check credential expiration.'):
+            t('Operativo requiere una consulta vigente y una entrega confirmada tras el último reinicio.','Operational requires a current check and a confirmed delivery since restart.');
+        const box=el('history');
+        function entry(title,item,detail){
+            const row=document.createElement('article');
+            const when=document.createElement('small');
+            when.textContent=title+' · '+new Date(item.at).toLocaleString(t('es-MX','en-US'));
+            const p=document.createElement('p');
+            p.textContent=detail+(item.code?' · Meta '+item.code:'');
+            row.append(when,p);
+            box.append(row);
+        }
+        data.checks.forEach((item,i)=>entry(i?t('Incidencia','Incident'):t('Última consulta','Last check'),item,
+            item.status==='reachable'?t('Línea accesible','Line accessible'):healthLabel(item.status)));
+        data.attempts.forEach(item=>entry(t('Envío','Send'),item,label(item.state)));
+    }
     function clear(){
         ticket++;
         reply=null;
@@ -18,6 +80,7 @@ const Integrations = (() => {
         el('refresh').disabled=false;
     }
     function reset(){
+        clearInterval(poll); generation++; badge(null);
         if(modal.open) modal.close();
         clear();
     }
@@ -45,6 +108,10 @@ const Integrations = (() => {
         el('history').replaceChildren();
         el('hint').textContent='';
         try{
+            const info=await health();
+            if(seq!==ticket||!modal.open)return;
+            if(info&&info.status!=='off'){showHealth(info);return;}
+            badge(null);
             const res=await fetch(url,{cache:'no-store'});
             if(!res.ok) throw Error();
             const data=await res.json();
@@ -52,7 +119,7 @@ const Integrations = (() => {
             const status=el('status');
             status.dataset.mode=!data.enabled?'off':data.sending?'reply':'read';
             if(!data.enabled){
-                status.textContent=t('Sin configurar','Not configured');
+                status.textContent=t('Desactivado','Off');
                 el('hint').textContent=t('Se necesita un número de prueba de Meta y configurar el servidor. Tu WhatsApp actual no cambia.','A Meta test number and server configuration are required. Your current WhatsApp stays unchanged.');
                 return;
             }
@@ -119,5 +186,5 @@ const Integrations = (() => {
     el('refresh').onclick=()=>{el('report').textContent='';refresh();};
     el('close').onclick=reset;
     modal.oncancel=clear;
-    return {configure,open,reset};
+    return {configure,open,reset,watch};
 })();

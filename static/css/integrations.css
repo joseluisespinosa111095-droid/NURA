@@ -1,3 +1,5 @@
+/* Keep the pilot form within the viewport even before external base styles load. */
+#wa-dialog,#wa-dialog textarea,#wa-dialog #wa-send{box-sizing:border-box}
 #wa-settings[hidden],#wa-dialog [hidden]{display:none!important}
 #wa-settings,#wa-dialog{color:#132741;font-size:14px;line-height:1.5;background:white;border:1px solid #dce6ef;border-radius:16px;padding:18px}
 #wa-settings,.wa-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
@@ -17,3 +19,8 @@
 #wa-history .wa-out{background:#e1efff;margin-left:auto}
 #wa-dialog textarea{display:block;width:100%;border:1px solid #ccd7e5;font-size:16px;padding:10px;border-radius:10px;margin:12px 0}
 #wa-report:not(:empty){margin-top:12px;font-weight:600}
+#ib-health[hidden]{display:none!important}
+#ib-health{width:100%;border:0;border-radius:10px;padding:10px 12px;font-size:13px;font-weight:600;text-align:left;cursor:pointer}
+#ib-health,#wa-status[data-mode=error]{background:#ffedea;color:#94261e}
+#ib-health[data-state=attention],#wa-status[data-mode=wait]{background:#fff3cd;color:#684600}
+#ib-health[data-state=operational]{background:#def7ee;color:#075b43}
