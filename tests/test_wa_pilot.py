@@ -139,12 +139,12 @@ def test_mobile_integrations_and_session_reset():
         applyShellMode(false,currentUser);
         switchTab('inbox');
         get('ib-integrations').click();
-        await wait();
+        for(let i=0;i<30&&get('wa-refresh').disabled;i++)await wait();
         const checks={open:get('wa-dialog').open,off:get('wa-form').hidden&&!get('wa-settings').hidden};
         data={enabled:true,sending:true,reply_to:1,peer:'1111',
             items:[{id:1,body:'<b>Test</b>',created:'2026-01-02T00:00:00Z',state:'received'}]};
         get('wa-refresh').click();
-        await wait();
+        for(let i=0;i<30&&get('wa-refresh').disabled;i++)await wait();
         checks.safe=!get('wa-history').querySelector('b')&&get('wa-history').textContent.includes('<b>Test</b>');
         checks.layout=get('wa-dialog').scrollWidth<=get('wa-dialog').clientWidth+1;
         checks.active=!get('wa-form').hidden;
@@ -160,6 +160,40 @@ def test_mobile_integrations_and_session_reset():
         Inbox.configure(currentUser);
         await wait();
         checks.reopened=Inbox.allowed()&&!!get('ib-list')&&!get('ib-integrations');
+        return checks;
+    })()""",viewport_width=390)
+    assert result and all(result.values()),result
+
+
+def test_mobile_inbox_health_without_live_sends():
+    from tests.test_broker_frontend import _run_cdp_eval
+    result = _run_cdp_eval("""(async()=>{
+        const get=id=>document.getElementById(id);
+        const wait=()=>new Promise(resolve=>setTimeout(resolve,100));
+        currentUser={role:'OWNER_ADMIN',enabled_modules:['CORE'],full_name:'Admin'};
+        NuraI18n.currentLang='es';
+        get('auth-view').classList.add('hidden');
+        get('app-view').classList.remove('hidden');
+        const at=new Date().toISOString();
+        let sends=0;
+        window.fetch=async(url,opts={})=>{
+            if(opts.method==='POST')sends++;
+            if(url==='/api/inbox/whatsapp/health')return Response.json({
+                status:'failed',checks:[{status:'reachable',at}],
+                attempts:[{state:'failed',code:10,at}]});
+            return Response.json({items:[]});
+        };
+        applyShellMode(false,currentUser);
+        switchTab('inbox');
+        for(let i=0;i<20&&get('ib-health').hidden;i++)await wait();
+        const visible=!get('ib-health').hidden&&get('ib-health').textContent.includes('fallido');
+        get('ib-health').click();
+        for(let i=0;i<20&&get('wa-refresh').disabled;i++)await wait();
+        const checks={visible,open:get('wa-dialog').open,detail:get('wa-history').textContent.includes('Meta 10'),
+            narrow:get('wa-dialog').scrollWidth<=get('wa-dialog').clientWidth+1,
+            blocked:get('wa-form').hidden&&sends===0};
+        Inbox.configure(null);
+        checks.clean=!get('wa-dialog').open&&!get('wa-history').textContent&&!get('ib-health');
         return checks;
     })()""",viewport_width=390)
     assert result and all(result.values()),result

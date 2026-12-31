@@ -627,6 +627,7 @@ def test_c_fastapi_route_inventory_and_effective_dependency_coverage(p3_env):
         ("POST", "/api/inbox/whatsapp/threads/{thread_id}/reply"),
         ("POST", "/api/inbox/whatsapp/threads/{key}/media"),
         ("POST", "/api/inbox/whatsapp/pending/{key}/media"),
+        ("GET", "/api/inbox/whatsapp/health"),
         ("GET", "/api/inbox/whatsapp/media/{key}"),
         ("GET", "/api/inbox/whatsapp/threads/{thread_id}/quotes"),
         ("POST", "/api/inbox/whatsapp/threads/{thread_id}/quotes"),

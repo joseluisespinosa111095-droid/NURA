@@ -126,6 +126,7 @@ const Inbox = (() => {
                 ${options({'':t('Todo el equipo','Whole team'),mine:t('Mis conversaciones','Assigned to me'),unassigned:t('Sin asignar','Unassigned')})}</select>
                 </div></div>
             ${owner()?'<button type="button" id="ib-wa-review" hidden></button>':''}
+            ${owner()?'<button type="button" id="ib-health" aria-live="polite" hidden></button>':''}
             <div id="ib-list"></div></aside><div id="ib-pane"></div></div><dialog id="ib-dialog"></dialog>`;
         if(owner())$('#ib-private').hidden=true;
         if(owner()) review=InboxWhatsApp.mount({$,t,esc,date,dialog,api,picker,viewer,quick,
@@ -139,6 +140,8 @@ const Inbox = (() => {
             onQueue:items=>{privateRows=items;drawPrivate();},
             linked:id=>{chooseFilter('all');openThread(id);}});
         bind('integrations',Integrations.open);
+        bind('health',Integrations.open);
+        if(owner())Integrations.watch?.();
         bind('new',picker);
         bind('manage',()=>manage());
         $('#ib-search').oninput=()=>{clearTimeout(timer); listToken++; timer=setTimeout(()=>list(1),250);};

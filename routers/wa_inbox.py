@@ -533,3 +533,10 @@ def list_pdfs(thread_id: int, response: Response,
 @router.post("/threads/{thread_id}/quotes", dependencies=commerce_review)
 def send_pdf(thread_id: int, data: SendPDF, user: UserModel = Depends(owner), db: Session = Depends(get_db)):
     return wa_media.send(db, user, thread_id, data)
+
+
+@router.get("/health", dependencies=[Depends(require_module("CORE"))])
+def pilot_health(response: Response, user: UserModel = Depends(owner), db: Session = Depends(get_db)):
+    from services.wa_health import report
+    response.headers["Cache-Control"] = "private, no-store"
+    return report(db, user) or {"status": "off", "attempts": [], "checks": []}
