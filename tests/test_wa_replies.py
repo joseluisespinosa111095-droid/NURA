@@ -967,7 +967,7 @@ def test_line_probe_is_private_and_never_retries_rejections(channel, controlled_
     checks = []
 
     def check(url, **kw):
-        assert url.endswith("/123456") and kw["params"] == {"fields": "id"}
+        assert url.endswith("/123456") and kw["params"] == {"fields": "id,health_status"}
         assert not kw["allow_redirects"] and TOKEN not in url
         checks.append(1)
         res = requests.Response()
@@ -987,6 +987,63 @@ def test_line_probe_is_private_and_never_retries_rejections(channel, controlled_
     assert other.get(ROOT+"/health").json() == {"status": "off", "checks": [], "attempts": []}
 
 
+def _line_response():
+    return dict(id="123456", health_status=dict(can_send_message="AVAILABLE", entities=[
+        dict(entity_type="PHONE_NUMBER", id="123456", can_send_message="AVAILABLE",
+             errors=[dict(error_code=138024)]),
+        dict(entity_type="WABA", id="654321", can_send_message="AVAILABLE"),
+        dict(entity_type="APP", id="app-private", can_send_message="AVAILABLE"),
+        dict(entity_type="BUSINESS", id="business-private", can_send_message="AVAILABLE"),
+    ]))
+
+
+def test_line_health_requires_matching_assets():
+    from services.wa_health import messaging_status
+    cfg = dict(phone_id="123456", waba_id="654321")
+    data = _line_response()
+    nodes = data["health_status"]["entities"]
+    assert messaging_status(data, cfg) == ("reachable", None, [])
+    assert messaging_status(dict(id="123456"), cfg)[0] == "unavailable"
+    nodes[1].update(can_send_message="LIMITED")
+    assert messaging_status(data, cfg)[0] == "limited"
+    nodes[1].update(id="654322")
+    assert messaging_status(data, cfg) == ("mismatch", None, [])
+    nodes.pop(1)
+    assert messaging_status(data, cfg)[0] == "unavailable"
+
+
+def test_line_reports_alerts_separately_from_live_delivery(channel, controlled_pilot, monkeypatch, d1_env, caplog):
+    from services import wa_health
+    c, h, link, calls, _ = channel
+    monkeypatch.setattr(wa_health, "SessionLocal", d1_env["SessionLocal"])
+    monkeypatch.setattr(wa_health, "_history", wa_health.deque(maxlen=192))
+    data = _line_response()
+    data["health_status"]["can_send_message"] = "BLOCKED"
+    nodes = data["health_status"]["entities"]
+    nodes[1].update(can_send_message="BLOCKED", errors=[dict(error_code=141006)])
+    nodes[3].update(can_send_message="BLOCKED", errors=[
+        dict(error_code=141010), dict(error_code=131000, error_description="secret-detail"),
+        dict(error_code=PHONE), dict(error_code=int(PHONE)), dict(error_code=True), None])
+    res = requests.Response()
+    res.status_code = 200
+    res._content = json.dumps(data).encode()
+    monkeypatch.setattr(requests, "get", lambda *a, **kw: res)
+    with caplog.at_level("INFO", logger="nura.whatsapp"):
+        wa_health.check()
+    report = c.get(ROOT+"/health")
+    assert not calls and report.json()["status"] == "blocked"
+    assert report.json()["checks"][0]["issues"] == [
+        dict(entity="WABA", status="blocked", codes=[141006]),
+        dict(entity="BUSINESS", status="blocked", codes=[141010, 131000])]
+    assert all(value not in report.text+caplog.text for value in (
+        "secret-detail", "app-private", "business-private", TOKEN, PHONE, "138024"))
+    view, api = urls(link(msg()))
+    assert c.post(api+"/reply", json=payload(c, view), headers=h).json()["state"] == "accepted"
+    assert post(c, statuses=[dict(id="wamid.out", status="delivered", recipient_id=PHONE)]).is_success
+    assert c.get(ROOT+"/health").json()["status"] == "delivered_with_alerts"
+    assert len(calls) == 1
+
+
 def test_line_read_alone_does_not_prove_delivery(channel, controlled_pilot, monkeypatch, d1_env):
     from services import wa_health
     c, h, link, calls, _ = channel
@@ -1000,7 +1057,7 @@ def test_line_read_alone_does_not_prove_delivery(channel, controlled_pilot, monk
             raise requests.Timeout()
         res = requests.Response()
         res.status_code = 200
-        res._content = b'{"id":"123456"}'
+        res._content = json.dumps(_line_response()).encode()
         return res
 
     monkeypatch.setattr(requests, "get", check)

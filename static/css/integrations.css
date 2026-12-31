@@ -22,5 +22,5 @@
 #ib-health[hidden]{display:none!important}
 #ib-health{width:100%;border:0;border-radius:10px;padding:10px 12px;font-size:13px;font-weight:600;text-align:left;cursor:pointer}
 #ib-health,#wa-status[data-mode=error]{background:#ffedea;color:#94261e}
-#ib-health[data-state=attention],#wa-status[data-mode=wait]{background:#fff3cd;color:#684600}
+#ib-health[data-state=limited],#ib-health[data-state=delivered_with_alerts],#ib-health[data-state=attention],#wa-status[data-mode=wait]{background:#fff3cd;color:#684600}
 #ib-health[data-state=operational]{background:#def7ee;color:#075b43}

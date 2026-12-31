@@ -10,6 +10,9 @@ const Integrations = (() => {
     function healthLabel(state){
         return ({
             operational:t('Operativo','Operational'),failed:t('Último envío fallido','Last send failed'),
+            blocked:t('Bloqueo reportado por Meta','Block reported by Meta'),
+            limited:t('Envíos limitados','Messaging limited'),
+            delivered_with_alerts:t('Entrega confirmada con avisos de Meta','Delivered with Meta alerts'),
             denied:t('Consulta rechazada','Check denied'),unavailable:t('Sin conexión verificada','Connection unverified'),
             configuration:t('Revisar configuración','Check configuration'),mismatch:t('Línea incorrecta','Line mismatch'),
             attention:t('Por verificar','Verification pending'),off:t('Desactivado','Off')
@@ -42,17 +45,40 @@ const Integrations = (() => {
         poll=setInterval(tick,60000);
         tick();
     }
+    function issuesFor(item){
+        const names={
+            PHONE_NUMBER:t('Línea','Number'),WABA:t('Cuenta de mensajes','Messaging account'),
+            BUSINESS:t('Negocio','Business'),APP:t('Aplicación','App')
+        };
+        return (item.issues||[]).map(issue=>{
+            const codes=issue.codes.map(code=>'Meta '+code);
+            return [names[issue.entity],healthLabel(issue.status),...codes].join(' · ');
+        });
+    }
+    function advice(item){
+        const has=(kind,code)=>item?.issues?.some(i=>i.entity===kind&&i.codes.includes(code));
+        const tips=[];
+        if(has('BUSINESS',131000))tips.push(t('Revisa el perfil del negocio en Meta, incluido el nombre legal, el país y el sitio web.',
+            'Check the business profile in Meta, including legal name, country and website.'));
+        if(has('BUSINESS',141010))tips.push(t('Revisa la verificación del negocio.','Check business verification.'));
+        if(has('WABA',141006))tips.push(t('El aviso de pago afecta a conversaciones iniciadas por el negocio.',
+            'The payment alert applies to business-initiated conversations.'));
+        return tips.join(' ');
+    }
     function showHealth(data){
         badge(data);
         const s=el('status');
-        s.dataset.mode=data.status==='operational'?'reply':data.status==='attention'?'wait':'error';
+        s.dataset.mode=data.status==='operational'?'reply':['attention','limited','delivered_with_alerts'].includes(data.status)?'wait':'error';
         s.textContent=healthLabel(data.status);
         el('intro').textContent=t('Inbox · Consulta automática de la línea cada 15 min.','Inbox · Automatic line check every 15 min.');
         const last=data.attempts[0];
-        const code=last?.code||data.checks[0]?.code;
-        el('hint').textContent=code===10?t('Revisa los permisos de la app y las dos cuentas en Meta.','Check app permissions and both accounts in Meta.'):
+        const current=data.checks[0];
+        const code=current?.code||last?.code;
+        const tips=advice(current);
+        const standard=code===10?t('Revisa los permisos de la app y las dos cuentas en Meta.','Check app permissions and both accounts in Meta.'):
             code===190?t('Revisa la vigencia de la credencial.','Check credential expiration.'):
             t('Operativo requiere una consulta vigente y una entrega confirmada tras el último reinicio.','Operational requires a current check and a confirmed delivery since restart.');
+        el('hint').textContent=[tips,(!tips||code)?standard:''].filter(Boolean).join(' ');
         const box=el('history');
         function entry(title,item,detail){
             const row=document.createElement('article');
@@ -64,7 +90,8 @@ const Integrations = (() => {
             box.append(row);
         }
         data.checks.forEach((item,i)=>entry(i?t('Incidencia','Incident'):t('Última consulta','Last check'),item,
-            item.status==='reachable'?t('Línea accesible','Line accessible'):healthLabel(item.status)));
+            item.status==='reachable'?t('Línea accesible','Line accessible'):
+                issuesFor(item).join('\n')||healthLabel(item.status)));
         data.attempts.forEach(item=>entry(t('Envío','Send'),item,label(item.state)));
     }
     function clear(){
