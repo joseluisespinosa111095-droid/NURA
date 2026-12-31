@@ -113,7 +113,9 @@ const Inbox = (() => {
         root.innerHTML=`<div class="ib-head"><h1>Inbox</h1>${owner()?btn('integrations',t('Integraciones','Integrations')):''}${owner()?btn('manage',t('Plantillas','Templates')):''}
             ${btn('new',t('+ Conversación','+ Conversation'),'ib-primary')}</div>
             <p id="ib-error" role="alert"></p>
-            <div class="ib-frame"><aside class="ib-side">
+            <div class="ib-frame">
+            ${owner()?'<button type="button" id="ib-wa-alert" aria-live="polite" hidden></button>':''}
+            <aside class="ib-side">
             <div class="ib-line ib-find"><input type="search" id="ib-search" maxlength="120" placeholder="${t('Buscar cliente','Find customer')}" aria-label="${t('Buscar cliente','Find customer')}">
             <button type="button" id="ib-filters" aria-expanded="false" aria-label="${t('Más filtros','More filters')}">
             <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.3"/><circle cx="15" cy="17" r="2.3"/></svg></button></div>
@@ -141,6 +143,7 @@ const Inbox = (() => {
             linked:id=>{chooseFilter('all');openThread(id);}});
         bind('integrations',Integrations.open);
         bind('health',Integrations.open);
+        bind('wa-alert',Integrations.open);
         if(owner())Integrations.watch?.();
         bind('new',picker);
         bind('manage',()=>manage());

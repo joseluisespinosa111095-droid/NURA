@@ -16,13 +16,13 @@ Revision 044 keeps the numeric Meta error code for a failed send or a verified f
 
 ## Restricted pilot on Render
 
-Use the signed webhook in [INBOX-04](INBOX_04.md) with migration 044 and the updated public notice. Deploy the code before replacing the original receive-only binding. No testing against live contacts.
+Use the signed webhook in [INBOX-04](INBOX_04.md) with migration 045 and the updated public notice. Deploy the code before replacing the original receive-only binding. No testing against live contacts.
 
 1. Verify the owning tenant, dedicated Meta account and business line. Keep exactly one private WA_INBOX_BINDINGS row with the existing tenant_id, waba_id and phone_id. Replace test_from with test_senders (one or two unique full international digit strings), reply_operator (exact unique account email of one active OWNER_ADMIN) and reply_to (a separate array of consenting numbers drawn from test_senders, empty for no replies). Verify consent to storage and replies separately. Never put production values into source or logs.
 2. Keep WA_PILOT_ENABLED, WA_PILOT_SEND and WA_INBOX_REMINDERS false. Begin with WA_INBOX_SEND=false. For authorized manual replies, set a dedicated WA_INBOX_REPLY_TOKEN in private service variables and WA_INBOX_GRAPH_VERSION to a supported version. Enable WA_INBOX_SEND only for that test. Development WA_INBOX_SENDERS entries do not grant pilot access. A temporary token needs renewal before expiry. Disable sending and revoke it at the end of the test.
 3. A signed inbound phone must be present in both lists to reply. The provider request uses the original sender phone and a unique callback key. Conflicting senders in one thread block sending. Linked CRM numbers, notes, and external logs cannot select a destination. Only matching signed receipts can update an attempt. Each send reserves the current conversation position before contacting Meta. An uncertain result blocks further sends on the same inbound until reconciled.
 4. In the pilot **Enviar** submits the text directly. Desktop Enter sends and Shift+Enter inserts a new line. Sending never extends the 24-hour window. In **Por vincular**, **Pedir nombre** only fills an empty draft. Each number stays **Sin registrar** until an owner confirms sharing the reviewed history with a new or existing contact. An intervening change requires review. **Nota interna o registro manual** never sends anything. The options menu contains opt-out and forget-link controls when available. The visible chat automatically checks receipts. Manual refresh remains available.
-5. To stop new sends set WA_INBOX_SEND=false. Retain revision 044 and the receiving configuration for late receipts. Downgrade is blocked once new chat records exist. Preserve the history and reservation keys.
+5. To stop new sends set WA_INBOX_SEND=false. Retain revision 045 and the receiving configuration for late receipts. Downgrade is blocked once new chat records exist. Preserve the history and reservation keys.
 
 ## Live updates for the restricted operator
 
@@ -30,7 +30,7 @@ Only the grouped pilot summary includes an opaque cursor. While Inbox is visible
 
 The fast path runs in one application process. Regular refresh timers cover restarts, network interruptions and changes handled by a different worker. Use a shared notification channel before relying on immediate updates across replicas. No schema migration is required. Test with signed synthetic events in tests/test_wa_replies.py.
 
-For longer testing, use a dedicated Meta system user with messaging permission only on the intended app and WhatsApp account. Replace only WA_INBOX_REPLY_TOKEN in the service secret settings. Keep the sender restrictions, webhook secrets and 24-hour window unchanged. Never store the token in the repository. Verify a manual reply with a consenting tester and its delivery status before retiring the prior credential.
+For the monitored pilot, use a dedicated Meta system user with whatsapp_business_messaging and whatsapp_business_management limited to the intended app and test accounts. Replace only WA_INBOX_REPLY_TOKEN in the service secret settings. Keep the sender restrictions, webhook secrets and 24-hour window unchanged. Never store the token in the repository. Verify a manual reply with a consenting tester and its delivery status before retiring the prior credential.
 
 ## Isolated development environment
 
@@ -57,3 +57,12 @@ Run `python -m pytest -q tests/test_wa_replies.py tests/test_wa_inbox.py tests/t
 The authorized pilot operator sees private WhatsApp previews alongside shared threads. **Sin registrar** filters private conversations. The team unread count and assignment filters still apply only to shared messages. If an exact sender has unlinked texts, **Revisar y responder** opens the private chat. The operator may reply there, or explicitly confirm the proposed contact after checking identity. Both paths retain the server-side opt-out, sender, tenant, and time checks. Other operators cannot see private previews.
 
 Tap the name for a profile summary or **+** for available actions. Follow-up schedules a call. Notes remain separate from WhatsApp. Assignment, refresh, and resolve are in the options menu.
+
+
+## Monitoring the restricted pilot
+
+Revision 045 adds only wa_health_checks. The worker reads line health, the authenticated user's permissions and the matching Messaging account assignment. The last check uses only IDs and tasks in memory. It compares the assignment with the tested configuration (MANAGE). A change is a reason to review access, never an instruction to expand privileges. Incomplete responses and unrecognized identities cannot prove loss of access. The worker neither contacts recipients nor changes provider settings.
+
+The key is the tenant, hashed binding and UTC quarter-hour. Only the latest observation per slot is kept. Each write prunes older slots for the same tenant. Inactive tenants may retain earlier rows until the next write, but reports always filter to the current 192 slots and authorized binding. There is no historical backfill. No provider bodies, phone numbers, user identifiers, or tokens are stored in this table. The operator sees in-app alerts while the Inbox is visible. These alerts cannot notify anyone during a full application outage.
+
+After release check that observations continue after 15 minutes and after a restart. Compare the latest actual delivery separately. Never run a synthetic send against a live contact. Downgrading to 044 drops the monitor history and requires coordinating the application version with the schema guard. It leaves messages, attachments and delivery reservations intact.

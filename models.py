@@ -2070,3 +2070,16 @@ class WhatsAppMedia(Base):
         UniqueConstraint("tenant_id", "binding", "origin", name="uq_media_origin"),
         CheckConstraint("content IS NOT NULL OR remote_id IS NOT NULL", name="ck_media_source"),
     )
+
+
+class WhatsAppHealthCheck(Base):
+    __tablename__ = "wa_health_checks"
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="CASCADE"), primary_key=True)
+    binding = Column(String(64), primary_key=True)
+    slot = Column(Integer, primary_key=True)
+    checked_at = Column(DateTime(timezone=True), nullable=False)
+    status = Column(String(24), nullable=False)
+    code = Column(Integer)
+    issues = Column(JSON, nullable=False)
+    permissions = Column(String(24), nullable=False)
+    access = Column(String(24), nullable=False)
