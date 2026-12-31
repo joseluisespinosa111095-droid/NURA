@@ -209,3 +209,50 @@ def test_mobile_inbox_health_without_live_sends():
         return checks;
     })()""",viewport_width=390)
     assert result and all(result.values()),result
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_stability_alerts_resolve_without_a_send_or_reopening_inbox(width):
+    from tests.test_broker_frontend import _run_cdp_eval
+    result = _run_cdp_eval("""(async()=>{
+        const get=id=>document.getElementById(id);
+        const wait=async f=>{for(let i=0;i<80&&!f();i++)await new Promise(r=>setTimeout(r,25));};
+        currentUser={role:'OWNER_ADMIN',enabled_modules:['CORE'],full_name:'Admin'};
+        NuraI18n.currentLang='es';
+        get('auth-view').classList.add('hidden');
+        get('app-view').classList.remove('hidden');
+        let mode='templates_only',posts=0,tick;
+        const interval=window.setInterval;
+        window.setInterval=(fn,ms,...args)=>{
+            if(ms===60000)tick=fn;
+            return interval(fn,ms,...args);
+        };
+        const at=new Date().toISOString();
+        window.fetch=async(url,opts={})=>{
+            if(opts.method==='POST')posts++;
+            if(url==='/api/inbox/whatsapp/health')return Response.json({
+                status:mode,timeline:[...Array(191).fill('gap'),'critical'],
+                checks:[{at,status:'reachable',permissions:'granted',access:mode==='templates_only'?mode:'managed'}],
+                attempts:[{at,state:'read'}]});
+            return Response.json({items:[]});
+        };
+        applyShellMode(false,currentUser);
+        switchTab('inbox');
+        const alert=get('ib-wa-alert');
+        await wait(()=>!alert.hidden);
+        const checks={warning:!alert.hidden&&alert.textContent.includes('plantillas')};
+        alert.click();
+        await wait(()=>get('wa-stability').childElementCount>0);
+        checks.bars=document.querySelectorAll('.wa-track span').length===48;
+        checks.gaps=get('wa-stability').textContent.includes('191 sin datos');
+        checks.scope=get('wa-history').textContent.includes('Ambos permisos activos');
+        checks.width=get('wa-dialog').scrollWidth<=get('wa-dialog').clientWidth+1;
+        get('wa-close').click();
+        mode='delivered_with_alerts';
+        await tick();
+        checks.recovered=alert.hidden&&get('ib-health').textContent.includes('Entrega confirmada')&&!posts;
+        Inbox.configure(null);
+        checks.clean=!get('ib-wa-alert')&&!get('wa-stability').textContent;
+        return checks;
+    })()""",viewport_width=width)
+    assert result and all(result.values()),result

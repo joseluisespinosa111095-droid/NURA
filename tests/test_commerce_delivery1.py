@@ -669,7 +669,7 @@ def test_05_quote_terms_020_head_and_quote_pdf_print_rules():
     """Check the quote terms migration and quote PDF boundaries."""
     from core.config import EXPECTED_ALEMBIC_REVISION
 
-    assert EXPECTED_ALEMBIC_REVISION == "044"
+    assert EXPECTED_ALEMBIC_REVISION == "045"
     versions = sorted(p.name for p in (REPO_ROOT / "alembic" / "versions").glob("*.py"))
     assert "020_quote_customer_terms.py" in versions
     assert "030_catalog_photos.py" in versions
@@ -687,6 +687,7 @@ def test_05_quote_terms_020_head_and_quote_pdf_print_rules():
     assert "042_wa_chat.py" in versions
     assert "043_wa_media.py" in versions
     assert "044_wa_rejections.py" in versions
+    assert "045_wa_health.py" in versions
     assert "029_direct_sales.py" in versions
     assert "028_appointment_history.py" in versions
 

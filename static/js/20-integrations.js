@@ -10,7 +10,17 @@ const Integrations = (() => {
     function healthLabel(state){
         return ({
             operational:t('Operativo','Operational'),failed:t('Último envío fallido','Last send failed'),
-            blocked:t('Bloqueo reportado por Meta','Block reported by Meta'),
+            blocked:t('Avisos de Meta','Meta alerts'),
+            stale:t('Monitor sin datos recientes','Monitor data out of date'),
+            templates_only:t('Acceso limitado a plantillas','Templates-only access'),
+            changed:t('Cambió el acceso de la cuenta','Account access changed'),
+            access_unknown:t('Acceso sin verificar','Account access unverified'),
+            credential:t('Credencial rechazada','Credential rejected'),
+            line_blocked:t('Meta bloqueó la línea o la app','Meta blocked the number or app'),
+            missing_messaging:t('Falta permiso para enviar','Messaging permission missing'),
+            missing_management:t('Falta permiso de gestión','Management permission missing'),
+            missing_both:t('Faltan los dos permisos de WhatsApp','Both WhatsApp permissions missing'),
+            unverified:t('Permisos sin verificar','Permissions unverified'),
             limited:t('Envíos limitados','Messaging limited'),
             delivered_with_alerts:t('Entrega confirmada con avisos de Meta','Delivered with Meta alerts'),
             denied:t('Consulta rechazada','Check denied'),unavailable:t('Sin conexión verificada','Connection unverified'),
@@ -24,21 +34,38 @@ const Integrations = (() => {
         const info=await res.json();
         return info.status && Array.isArray(info.checks) && Array.isArray(info.attempts)?info:null;
     }
+    function tone(state){
+        if(state==='operational')return 'reply';
+        return ['attention','limited','blocked','delivered_with_alerts','stale','unverified','changed','access_unknown','missing_management','unavailable'].includes(state)?'wait':'error';
+    }
     function badge(info){
         const b=document.getElementById('ib-health');
         if(!b)return;
         b.hidden=!info||info.status==='off';
-        b.textContent=b.hidden?'':'WhatsApp · '+healthLabel(info.status);
+        const label=b.hidden?'':'WhatsApp · '+healthLabel(info.status);
+        if(label!==b.textContent)b.textContent=label;
         b.dataset.state=info?.status||'off';
+        b.dataset.mode=tone(info?.status);
+        const alert=document.getElementById('ib-wa-alert');
+        if(!alert)return;
+        const warn=!b.hidden && (tone(info.status)==='error'||['stale','unverified','changed','access_unknown','missing_management','unavailable'].includes(info.status));
+        const message=warn?b.textContent+' · '+t('Ver detalles','View details'):'';
+        if(alert.textContent!==message)alert.textContent=message;
+        alert.dataset.mode=b.dataset.mode;
+        alert.hidden=!warn;
+    }
+    function bindingVisible(){
+        const b=document.getElementById('ib-health');
+        return b&&!b.hidden;
     }
     function watch(){
         if(!enabled)return;
-        const session=generation;
+        const session=++generation;
         const tick=async()=>{
             if(document.hidden)return;
             if(modal.open){if(!reply&&!el('refresh').disabled)refresh();return;}
             let data;
-            try{data=await health();}catch{data={status:'unavailable'};}
+            try{data=await health();}catch{data=bindingVisible()?{status:'unavailable'}:null;}
             if(session===generation&&!modal.open)badge(data);
         };
         clearInterval(poll);
@@ -52,7 +79,8 @@ const Integrations = (() => {
         };
         return (item.issues||[]).map(issue=>{
             const codes=issue.codes.map(code=>'Meta '+code);
-            return [names[issue.entity],healthLabel(issue.status),...codes].join(' · ');
+            const status=issue.status==='blocked'?t('Bloqueo de Meta','Blocked by Meta'):healthLabel(issue.status);
+            return [names[issue.entity],status,...codes].join(' · ');
         });
     }
     function advice(item){
@@ -65,20 +93,58 @@ const Integrations = (() => {
             'The payment alert applies to business-initiated conversations.'));
         return tips.join(' ');
     }
+    function stability(data){
+        const section=el('stability');
+        section.replaceChildren();
+        section.hidden=!Array.isArray(data.timeline)||data.timeline.length!==192;
+        if(section.hidden)return;
+        const title=document.createElement('strong');
+        title.textContent=t('Comprobaciones · 48 h','Checks · 48 h');
+        const legend=document.createElement('p');
+        const bar=document.createElement('div');
+        bar.className='wa-track';
+        bar.setAttribute('aria-hidden','true');
+        const states=['critical','unknown','warning','clear','gap'];
+        const names=[t('críticas','critical'),t('sin verificar','unverified'),t('con avisos','warnings'),t('sin avisos','clear'),t('sin datos','no data')];
+        const totals=states.map(state=>data.timeline.filter(x=>x===state).length);
+        legend.textContent=totals.map((n,i)=>n?n+' '+names[i]:'').filter(Boolean).join(' · ');
+        for(let i=0;i<192;i+=4){
+            const group=data.timeline.slice(i,i+4);
+            const cell=document.createElement('span');
+            cell.dataset.level=states.find(x=>group.includes(x))||'gap';
+            cell.title=t('Hace ','About ')+(48-i/4)+t(' h',' h ago')+' · '+group.map(x=>names[states.indexOf(x)]).join(', ');
+            bar.append(cell);
+        }
+        const caption=document.createElement('small');
+        caption.textContent=t('Hace 48 h → Ahora · Cada barra resume cuatro consultas.','48 h ago → Now · Each bar groups four checks.');
+        section.append(title,bar,caption,legend);
+    }
     function showHealth(data){
         badge(data);
         const s=el('status');
-        s.dataset.mode=data.status==='operational'?'reply':['attention','limited','delivered_with_alerts'].includes(data.status)?'wait':'error';
+        s.dataset.mode=tone(data.status);
+        stability(data);
         s.textContent=healthLabel(data.status);
         el('intro').textContent=t('Inbox · Consulta automática de la línea cada 15 min.','Inbox · Automatic line check every 15 min.');
         const last=data.attempts[0];
         const current=data.checks[0];
-        const code=current?.code||last?.code;
+        const code=current?.code||(data.status==='failed'?last?.code:null);
         const tips=advice(current);
+        const action={
+            templates_only:t('Revisa la asignación del usuario en la cuenta de mensajes. Solo puede ver y usar plantillas.','Check the user assignment on the messaging account. Only template viewing and use are assigned.'),
+            changed:t('La asignación difiere de la probada. Confirma el permiso de envío en Meta.','Access differs from the tested configuration. Confirm messaging access in Meta.'),
+            access_unknown:t('Meta no confirmó la asignación del usuario. Revisa la cuenta de mensajes.','Meta could not confirm the user assignment. Check the messaging account.'),
+            credential:t('Revisa la vigencia de la credencial en Meta.','Check the credential in Meta.'),
+            stale:t('El monitor lleva más de 17 minutos sin una lectura reciente. Revisa el servicio.','No recent check for over 17 minutes. Check the service.'),
+            unverified:t('Meta no confirmó los permisos. Espera la siguiente revisión.','Meta did not confirm permissions. Wait for the next check.'),
+            missing_messaging:'whatsapp_business_messaging',
+            missing_management:'whatsapp_business_management',
+            missing_both:'whatsapp_business_messaging · whatsapp_business_management'
+        }[data.status];
         const standard=code===10?t('Revisa los permisos de la app y las dos cuentas en Meta.','Check app permissions and both accounts in Meta.'):
             code===190?t('Revisa la vigencia de la credencial.','Check credential expiration.'):
             t('Operativo requiere una consulta vigente y una entrega confirmada tras el último reinicio.','Operational requires a current check and a confirmed delivery since restart.');
-        el('hint').textContent=[tips,(!tips||code)?standard:''].filter(Boolean).join(' ');
+        el('hint').textContent=[action||((!tips||code)?standard:''),tips].filter(Boolean).join(' ');
         const box=el('history');
         function entry(title,item,detail){
             const row=document.createElement('article');
@@ -89,15 +155,26 @@ const Integrations = (() => {
             row.append(when,p);
             box.append(row);
         }
-        data.checks.forEach((item,i)=>entry(i?t('Incidencia','Incident'):t('Última consulta','Last check'),item,
-            item.status==='reachable'?t('Línea accesible','Line accessible'):
-                issuesFor(item).join('\n')||healthLabel(item.status)));
-        data.attempts.forEach(item=>entry(t('Envío','Send'),item,label(item.state)));
+        function checkEntry(item,i){
+            const details=issuesFor(item);
+            if(!details.length)details.push(item.status==='reachable'?t('Línea accesible','Line accessible'):healthLabel(item.status));
+            if(item.permissions)details.push(item.permissions==='granted'?t('Ambos permisos activos','Both permissions granted'):
+                healthLabel(item.permissions==='unknown'?'unverified':item.permissions));
+            if(item.access==='managed')details.push(t('Acceso de la cuenta confirmado','Account access confirmed'));
+            else if(item.access&&item.permissions==='granted')details.push(healthLabel(item.access==='unknown'?'access_unknown':item.access));
+            entry(i?t('Estado anterior','Previous status'):t('Última consulta','Last check'),item,details.join('\n'));
+        }
+        if(current)checkEntry(current,0);
+        if(last)entry(t('Último envío','Last send'),last,label(last.state));
+        data.checks.slice(1).forEach((item,i)=>checkEntry(item,i+1));
+        data.attempts.slice(1).forEach(item=>entry(t('Envío','Send'),item,label(item.state)));
     }
     function clear(){
         ticket++;
         reply=null;
         el('history').replaceChildren();
+        el('stability').replaceChildren();
+        el('stability').hidden=true;
         el('message').value='';
         el('report').textContent='';
         el('status').textContent='';
@@ -133,6 +210,8 @@ const Integrations = (() => {
         el('form').hidden=true;
         el('status').textContent=t('Consultando…','Loading…');
         el('history').replaceChildren();
+        el('stability').replaceChildren();
+        el('stability').hidden=true;
         el('hint').textContent='';
         try{
             const info=await health();
@@ -175,7 +254,7 @@ const Integrations = (() => {
     }
     function open(){
         if(!enabled)return;
-        reset();
+        clear();
         el('title').textContent=t('Integraciones','Integrations');
         el('close').textContent=t('Cerrar','Close');
         el('refresh').textContent=t('Actualizar','Refresh');
@@ -211,7 +290,7 @@ const Integrations = (() => {
     };
     el('open').onclick=open;
     el('refresh').onclick=()=>{el('report').textContent='';refresh();};
-    el('close').onclick=reset;
+    el('close').onclick=()=>{modal.close();clear();};
     modal.oncancel=clear;
     return {configure,open,reset,watch};
 })();

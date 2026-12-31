@@ -963,10 +963,11 @@ def test_line_probe_is_private_and_never_retries_rejections(channel, controlled_
     from services import wa_health
     c, h, link, calls, _ = channel
     monkeypatch.setattr(wa_health, "SessionLocal", d1_env["SessionLocal"])
-    monkeypatch.setattr(wa_health, "_history", wa_health.deque(maxlen=192))
     checks = []
 
     def check(url, **kw):
+        if url.endswith("/me"):
+            return _grants()
         assert url.endswith("/123456") and kw["params"] == {"fields": "id,health_status"}
         assert not kw["allow_redirects"] and TOKEN not in url
         checks.append(1)
@@ -987,13 +988,32 @@ def test_line_probe_is_private_and_never_retries_rejections(channel, controlled_
     assert other.get(ROOT+"/health").json() == {"status": "off", "checks": [], "attempts": []}
 
 
+def _assignment(tasks=None, actor="fixture-actor"):
+    res = requests.Response()
+    res.status_code = 200
+    res._content = json.dumps(dict(data=[
+        dict(id="other", tasks=["MANAGE"]),
+        dict(id=actor, tasks=["MANAGE"] if tasks is None else tasks)])).encode()
+    return res
+
+
+def _grants(messaging="granted", management="granted", paged=False):
+    res = requests.Response()
+    res.status_code = 200
+    data = [dict(permission="whatsapp_business_"+name, status=status)
+            for name, status in (("messaging", messaging), ("management", management)) if status]
+    res._content = json.dumps(dict(id="fixture-actor", permissions=dict(
+        data=data, paging={"next": "private-url"} if paged else {}))).encode()
+    return res
+
+
 def _line_response():
     return dict(id="123456", health_status=dict(can_send_message="AVAILABLE", entities=[
         dict(entity_type="PHONE_NUMBER", id="123456", can_send_message="AVAILABLE",
              errors=[dict(error_code=138024)]),
         dict(entity_type="WABA", id="654321", can_send_message="AVAILABLE"),
         dict(entity_type="APP", id="app-private", can_send_message="AVAILABLE"),
-        dict(entity_type="BUSINESS", id="business-private", can_send_message="AVAILABLE"),
+        dict(entity_type="BUSINESS", id="78123456", can_send_message="AVAILABLE"),
     ]))
 
 
@@ -1016,7 +1036,6 @@ def test_line_reports_alerts_separately_from_live_delivery(channel, controlled_p
     from services import wa_health
     c, h, link, calls, _ = channel
     monkeypatch.setattr(wa_health, "SessionLocal", d1_env["SessionLocal"])
-    monkeypatch.setattr(wa_health, "_history", wa_health.deque(maxlen=192))
     data = _line_response()
     data["health_status"]["can_send_message"] = "BLOCKED"
     nodes = data["health_status"]["entities"]
@@ -1028,6 +1047,7 @@ def test_line_reports_alerts_separately_from_live_delivery(channel, controlled_p
     res.status_code = 200
     res._content = json.dumps(data).encode()
     monkeypatch.setattr(requests, "get", lambda *a, **kw: res)
+    monkeypatch.setattr(wa_health, "check_access", lambda *_: ("granted", "managed"))
     with caplog.at_level("INFO", logger="nura.whatsapp"):
         wa_health.check()
     report = c.get(ROOT+"/health")
@@ -1036,7 +1056,7 @@ def test_line_reports_alerts_separately_from_live_delivery(channel, controlled_p
         dict(entity="WABA", status="blocked", codes=[141006]),
         dict(entity="BUSINESS", status="blocked", codes=[141010, 131000])]
     assert all(value not in report.text+caplog.text for value in (
-        "secret-detail", "app-private", "business-private", TOKEN, PHONE, "138024"))
+        "secret-detail", "app-private", "78123456", TOKEN, PHONE, "138024"))
     view, api = urls(link(msg()))
     assert c.post(api+"/reply", json=payload(c, view), headers=h).json()["state"] == "accepted"
     assert post(c, statuses=[dict(id="wamid.out", status="delivered", recipient_id=PHONE)]).is_success
@@ -1048,10 +1068,13 @@ def test_line_read_alone_does_not_prove_delivery(channel, controlled_pilot, monk
     from services import wa_health
     c, h, link, calls, _ = channel
     monkeypatch.setattr(wa_health, "SessionLocal", d1_env["SessionLocal"])
-    monkeypatch.setattr(wa_health, "_history", wa_health.deque(maxlen=192))
     checks = []
 
-    def check(*args, **kw):
+    def check(url, **kw):
+        if url.endswith("/me"):
+            return _grants()
+        if url.endswith("/assigned_users"):
+            return _assignment()
         checks.append(1)
         if len(checks) == 1:
             raise requests.Timeout()
@@ -1072,19 +1095,132 @@ def test_line_read_alone_does_not_prove_delivery(channel, controlled_pilot, monk
     assert c.get(health).json()["status"] == "operational"
     later = wa_replies.now() + timedelta(minutes=18)
     monkeypatch.setattr(wa_replies, "now", lambda: later)
-    assert c.get(health).json()["status"] == "attention"
+    assert c.get(health).json()["status"] == "stale"
     assert len(calls) == 1
 
 
-def test_line_health_rejection_overrides_read_success(channel, controlled_pilot, monkeypatch):
+def test_line_health_rejection_overrides_read_success(channel, controlled_pilot, monkeypatch, d1_env):
     from services import wa_health, wa_webhook
     c, h, link, calls, _ = channel
     view, api = urls(link(msg()))
     cfg = controlled_pilot
     key = (cfg["tenant_id"], wa_webhook.scope_key((cfg["waba_id"], cfg["phone_id"])))
-    monkeypatch.setattr(wa_health, "_history", [(key, dict(status="reachable", at=wa_replies.now(), code=None))])
+    with d1_env["SessionLocal"]() as db:
+        wa_health.save_check(db, *key, wa_replies.now(), "reachable", None, [], "granted", "managed")
     monkeypatch.setattr(wa_replies, "submit", lambda *_: ("failed", None, 10))
     assert c.post(api+"/reply", json=payload(c, view), headers=h).json()["state"] == "failed"
     res = c.get(ROOT+"/health")
     assert res.json()["status"] == "failed" and res.json()["attempts"][0]["code"] == 10
     assert "tenemos lugar" not in res.text and PHONE not in res.text
+
+
+@pytest.mark.parametrize("messaging,management,paged,expected", [
+    ("declined", "granted", False, "missing_messaging"),
+    ("granted", "expired", False, "missing_management"),
+    (None, None, False, "missing_both"),
+    (None, "granted", True, "unverified"),
+    ("unexpected", "granted", False, "unverified"),
+])
+def test_line_detects_permission_loss_without_contact(channel, controlled_pilot, d1_env, monkeypatch,
+                                                       messaging, management, paged, expected):
+    from services import wa_health
+    c, _, _, calls, _ = channel
+    monkeypatch.setattr(wa_health, "SessionLocal", d1_env["SessionLocal"])
+    seen = []
+
+    def get(url, **kw):
+        seen.append(url)
+        assert kw["headers"] == {"Authorization": "Bearer " + TOKEN}
+        assert TOKEN not in url and not kw["allow_redirects"]
+        if url.endswith("/me"):
+            return _grants(messaging, management, paged)
+        res = requests.Response()
+        res.status_code = 200
+        res._content = json.dumps(_line_response()).encode()
+        return res
+
+    monkeypatch.setattr(requests, "get", get)
+    wa_health.check()
+    report = c.get(ROOT+"/health")
+    assert report.json()["status"] == expected
+    assert len(seen) == 2 and not calls
+    assert all(v not in report.text for v in ("private-url", TOKEN, PHONE, "654321", "app-private"))
+    assert report.json()["timeline"].count("gap") == 191
+
+
+def test_line_history_is_durable_bounded_and_isolated(channel, controlled_pilot, d1_env, monkeypatch):
+    from services import wa_health, wa_webhook
+    from models import WhatsAppHealthCheck
+    c, _, _, calls, _ = channel
+    tenant = controlled_pilot["tenant_id"]
+    key = wa_webhook.scope_key(("654321", "123456"))
+    now = wa_replies.now().replace(minute=8, second=0, microsecond=0)
+    monkeypatch.setattr(wa_replies, "now", lambda: now)
+    with d1_env["SessionLocal"]() as db:
+        for hours in (49, 47):
+            wa_health.save_check(db, tenant, key, now-timedelta(hours=hours), "denied", 190, [], "unknown", "unknown")
+        for tid, binding in ((tenant, "other"), (d1_env["t_b"], key)):
+            wa_health.save_check(db, tid, binding, now, "denied", 8888, [], "unknown", "unknown")
+        wa_health.save_check(db, tenant, key, now, "reachable", None, [], "granted", "managed")
+        wa_health.save_check(db, tenant, key, now-timedelta(seconds=5), "denied", 190, [], "unknown", "unknown")
+        assert db.query(WhatsAppHealthCheck).filter_by(tenant_id=tenant, binding=key).count() == 2
+    monkeypatch.setattr(wa_health, "_STARTED", now)
+    res = c.get(ROOT+"/health")
+    data = res.json()
+    assert [x["status"] for x in data["checks"]] == ["reachable", "denied"]
+    assert key not in res.text and [x["code"] for x in data["checks"]] == [None, 190]
+    assert data["timeline"].count("critical") == 1 and data["timeline"][-1] == "clear"
+    assert len(data["timeline"]) == 192 and data["timeline"].count("gap") == 190
+    monkeypatch.setattr(wa_replies, "now", lambda: now + timedelta(minutes=18))
+    assert c.get(ROOT+"/health").json()["status"] == "stale"
+    monkeypatch.setenv("WA_INBOX_SEND", "false")
+    assert c.get(ROOT+"/health").json() == dict(status="off", checks=[], attempts=[])
+    assert not calls
+
+
+def test_line_warning_does_not_mask_failure_or_expired_credential():
+    from services import wa_health
+    now = wa_replies.now()
+    sample = dict(at=now, status="blocked", issues=[dict(entity="BUSINESS", status="blocked")],
+                  permissions="granted", access="managed", code=None)
+    last = dict(at=now, state="failed", code=10)
+    assert wa_health.monitor_status(sample, last, now) == "failed"
+    assert wa_health.monitor_status(dict(sample, code=190), last, now) == "credential"
+    sample["issues"][0]["entity"] = "PHONE_NUMBER"
+    assert wa_health.monitor_status(sample, dict(last, state="read"), now) == "line_blocked"
+
+
+@pytest.mark.parametrize("tasks,actor,want", [
+    (["VIEW_TEMPLATES"], "fixture-actor", "templates_only"),
+    (["DEVELOP"], "fixture-actor", "changed"),
+    (["MANAGE"], "different-actor", "access_unknown"),
+    (["MANAGE"], "fixture-actor", "attention"),
+])
+def test_line_checks_asset_even_when_both_scopes_granted(channel, controlled_pilot, monkeypatch, d1_env,
+                                                         tasks, actor, want):
+    from services import wa_health
+    c, _, _, calls, _ = channel
+    monkeypatch.setattr(wa_health, "SessionLocal", d1_env["SessionLocal"])
+    seen = []
+
+    def get(url, **kw):
+        seen.append(url)
+        assert not kw["allow_redirects"] and TOKEN not in url
+        if url.endswith("/me"):
+            assert kw["params"] == {"fields": "id,permissions"}
+            return _grants()
+        if url.endswith("/654321/assigned_users"):
+            assert kw["params"] == {"business": "78123456", "fields": "id,tasks"}
+            return _assignment(tasks, actor)
+        res = requests.Response()
+        res.status_code = 200
+        res._content = json.dumps(_line_response()).encode()
+        return res
+
+    monkeypatch.setattr(requests, "get", get)
+    wa_health.check()
+    report = c.get(ROOT+"/health")
+    assert report.json()["status"] == want
+    assert report.json()["checks"][0]["permissions"] == "granted"
+    assert len(seen) == 3 and not calls
+    assert all(x not in report.text for x in (actor, "78123456", TOKEN, PHONE, "VIEW_TEMPLATES"))

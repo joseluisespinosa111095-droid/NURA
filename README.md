@@ -2,7 +2,7 @@
 
 NURA CRM reúne conversaciones, citas, cotizaciones, ventas y cobros en el historial de cada cliente. Cada negocio tiene sus propios datos, permisos y módulos.
 
-**Estado al 30 de diciembre de 2026** · [WhatsApp en el Inbox · PR #60](https://github.com/joseluisespinosa111095-droid/NURA/pull/60) · Alembic `044`
+**Estado al 30 de diciembre de 2026** · [WhatsApp en el Inbox · PR #60](https://github.com/joseluisespinosa111095-droid/NURA/pull/60) · Alembic `045`
 
 [Guía rápida](#guía-rápida) · [WhatsApp](#whatsapp-en-el-inbox) · [Modules](#what-is-available) · [Local setup](#local-development) · [Deployment](#deployment-and-schema-checks) · [Tests](#tests)
 
@@ -54,11 +54,13 @@ La selección de un archivo o una cotización no envía nada por sí sola. Si ca
 
 **Privacidad.** Los adjuntos se guardan en PostgreSQL, asociados al negocio, la línea y el mensaje. Solo la cuenta autorizada del piloto puede abrirlos en NURA. Al vincular un chat, el equipo puede consultar el texto del historial confirmado. Consulta el [aviso de privacidad y eliminación de datos](https://nura-crm-oregon.onrender.com/privacidad#whatsapp).
 
-**Estado de WhatsApp.** El operador puede abrir el indicador de la lista de chats o ir a Configuración → Integraciones. En producción, cada proceso de NURA consulta el identificador de la línea y el [estado de envío de Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/support/health-status) al arrancar y cada 15 minutos. Comprueba que coincidan la línea y la cuenta de mensajería. Una respuesta sin datos de estado queda sin verificar. Solo reintenta una consulta de lectura ante una espera agotada o un error 5xx. El Inbox visible actualiza el indicador cada minuto. Actualizar consulta el diagnóstico guardado y no envía mensajes. Operativo requiere una consulta válida y que el último envío, de las últimas 24 horas y posterior al arranque, tenga confirmación de entrega o lectura. Una consulta rechazada puede indicar falta de permiso para leer la línea aunque la mensajería siga activa.
+**Estado de WhatsApp.** El operador del piloto puede abrir el indicador del Inbox o ir a Configuración → Integraciones. Al arrancar y cada 15 minutos, NURA consulta el [estado de envío de Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/support/health-status), los dos permisos de WhatsApp y, si se pueden comprobar, las tareas del usuario en la cuenta de mensajes. Solo la lectura de la línea admite un reintento por tiempo de espera o error 5xx. La comprobación nunca envía mensajes.
 
-El panel muestra los diez últimos intentos sin teléfonos ni contenido. Las consultas se conservan en memoria hasta 192 muestras por proceso y se reinician al desplegar. Se muestran la última y hasta cinco incidencias anteriores. Para el código 10, revisa los permisos de la app, las asignaciones del usuario en las cuentas de WhatsApp y de mensajería y los requisitos del servicio. El panel separa los avisos de Meta por componente del resultado de los envíos. Un aviso de pago para conversaciones iniciadas por el negocio puede coexistir con una respuesta entregada. Los avisos no cambian las reglas del piloto. Un envío sin confirmar queda bloqueado para evitar duplicados. No hay reenvío automático ni alertas externas.
+El Inbox visible consulta el diagnóstico guardado cada minuto. Aparece una alerta interna si falta un permiso, cambia la asignación de la cuenta, se rechaza la credencial o pasan más de 17 minutos sin una lectura vigente. **Acceso limitado a plantillas** identifica la asignación de solo lectura. **Acceso sin verificar** indica que Meta no confirmó la asignación. Los avisos del perfil o de facturación pueden coexistir con una respuesta entregada. Las alertas no cambian los permisos ni bloquean o reintentan envíos.
 
-**Validación del piloto.** Las pruebas automáticas usan WhatsApp simulado. Queda por comprobar el envío y la recepción de archivos con la línea del piloto, incluido el uso del micrófono y la reproducción en un iPhone físico.
+**Historial de 48 horas.** El gráfico resume 192 intervalos de 15 minutos. Cada barra toma el estado de mayor prioridad en cuatro intervalos. Los huecos corresponden a periodos sin datos. El historial empieza con el despliegue de la versión 045 y sobrevive a reinicios. Mide las comprobaciones de acceso, no el porcentaje de mensajes entregados. El panel separa hasta ocho estados consecutivos distintos de los últimos diez intentos de envío, sin teléfonos ni contenido. Operativo requiere una consulta válida y que el último envío esté entregado o leído, tenga menos de 24 horas y sea posterior al arranque.
+
+**Validación del piloto.** Las pruebas automáticas usan WhatsApp simulado. En el piloto se confirmó la entrega de texto y de una foto saliente. Faltan pruebas reales de recepción de adjuntos, videos, audios, documentos, cotizaciones, micrófono y reproducción en iPhone.
 
 **Pendiente de ampliar.** Quedan pendientes las notificaciones en segundo plano y la conexión de una línea propia por negocio.
 
@@ -212,7 +214,7 @@ Owners, sales agents and credit advisors can manage items. Operations officers h
 |---|---|
 | [main.py](main.py), [index.html](index.html) | Application assembly and router registration, SPA markup and authoritative script loading order |
 | [core](core), [dependencies](dependencies), [schemas](schemas) | Configuration, security, schema checks, session, permissions and request contracts |
-| [db_config.py](db_config.py), [models.py](models.py), [alembic/versions](alembic/versions) | Connection settings, ORM and migrations 001–044 |
+| [db_config.py](db_config.py), [models.py](models.py), [alembic/versions](alembic/versions) | Connection settings, ORM and migrations 001–045 |
 | [routers](routers) | HTTP endpoints. Calendar lives in leads, sales under /api/commerce |
 | [services](services), [services/external](services/external) | Domain rules, serializers, audit and provider adapters |
 | [static/css](static/css), [static/js](static/js) | app.css and real-estate.css, directory.css, inbox.css, integrations.css, scripts 00–20 including 09b |
@@ -235,10 +237,11 @@ Names below are file stems. A row groups related code for navigation. It does no
 
 ### Schema and documentation precedence
 
-The single expected head is **044**. Check [core/config.py](core/config.py), [core/schema_guard.py](core/schema_guard.py) and [the migration chain](alembic/versions) together. Back up the database and verify restoration before a downgrade.
+The single expected head is **045**. Check [core/config.py](core/config.py), [core/schema_guard.py](core/schema_guard.py) and [the migration chain](alembic/versions) together. Back up the database and verify restoration before a downgrade.
 
 | Revision | Change | Data removed on downgrade |
 |---|---|---|
+| [045](alembic/versions/045_wa_health.py) | Restricted WhatsApp monitor | Per-tenant and per-line access checks in 15-minute slots |
 | [044](alembic/versions/044_wa_rejections.py) | WhatsApp delivery diagnostics | Numeric rejection codes only |
 | [043](alembic/versions/043_wa_media.py) | Private WhatsApp attachments | Downgrade blocked while files or pending downloads exist |
 | [042](alembic/versions/042_wa_chat.py) | WhatsApp Inbox | Private conversations and one reservation per send position |

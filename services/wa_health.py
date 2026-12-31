@@ -2,22 +2,95 @@
 import asyncio
 import logging
 import os
-from collections import deque
 from datetime import timedelta
 
 import requests
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from db_config import SessionLocal
 from models import (InboxMessage, TenantModel, UserModel, WhatsAppInboxReply as Reply,
-                    WhatsAppPendingReply as Pending)
+                    WhatsAppPendingReply as Pending, WhatsAppHealthCheck as Check)
 from services import wa_errors, wa_replies, wa_webhook
 from services.modules import is_module_enabled
 
 log = logging.getLogger("nura.whatsapp")
 INTERVAL = 900
 _STARTED = wa_replies.now()
-# The restricted pilot permits exactly one binding. Replace snapshots atomically.
-_history = deque(maxlen=192)
+SLOTS = 48 * 3600 // INTERVAL
+
+
+def read_access(cfg, path, params):
+    try:
+        res = requests.get(f"https://graph.facebook.com/{cfg['version']}/{path}", params=params,
+                           headers={"Authorization": "Bearer " + cfg["token"]},
+                           timeout=(3, 5), allow_redirects=False)
+        if res.status_code == 200:
+            body = res.json()
+            if isinstance(body, dict) and "error" not in body:
+                return body
+    except (requests.RequestException, ValueError, RecursionError):
+        pass
+    return {}
+
+
+def permission_state(body):
+    """Use only the two scope names. Never follow provider pagination links."""
+    if not isinstance(body, dict) or not isinstance(body.get("data"), list) or "error" in body:
+        return "unknown"
+    scopes = ("whatsapp_business_messaging", "whatsapp_business_management")
+    found = {}
+    for row in body["data"]:
+        if not isinstance(row, dict) or not isinstance(row.get("permission"), str):
+            return "unknown"
+        name = row["permission"]
+        if name in scopes:
+            if name in found or row.get("status") not in ("granted", "declined", "expired"):
+                return "unknown"
+            found[name] = row["status"]
+    paging = body.get("paging", {})
+    if len(found) < 2 and (not isinstance(paging, dict) or paging.get("next") or paging.get("previous")):
+        return "unknown"
+    missing = tuple(found.get(name) != "granted" for name in scopes)
+    return {(False, False): "granted", (True, False): "missing_messaging",
+            (False, True): "missing_management", (True, True): "missing_both"}[missing]
+
+
+def check_access(cfg, health):
+    # Both scopes can be granted even when the system user can only view templates.
+    me = read_access(cfg, "me", {"fields": "id,permissions"})
+    scopes = permission_state(me.get("permissions"))
+    actor = me.get("id")
+    businesses = [x.get("id") for x in wa_webhook.objects(health, "entities")
+                  if x.get("entity_type") == "BUSINESS"]
+    if (scopes != "granted" or not actor or len(businesses) != 1 or
+            not isinstance(businesses[0], str) or not businesses[0].isascii() or not businesses[0].isdigit()):
+        return scopes, "unknown"
+    acl = read_access(cfg, cfg["waba_id"] + "/assigned_users",
+                      {"business": businesses[0], "fields": "id,tasks"})
+    matches = [x.get("tasks") for x in wa_webhook.objects(acl, "data") if x.get("id") == actor]
+    if len(matches) != 1 or not isinstance(matches[0], list):
+        # Do not infer removal from an incomplete page or a different ID namespace.
+        return scopes, "unknown"
+    tasks = matches[0]
+    if "MANAGE" in tasks:
+        return scopes, "managed"
+    if tasks == ["VIEW_TEMPLATES"]:
+        return scopes, "templates_only"
+    return scopes, "changed"
+
+
+def save_check(db, tenant, binding, at, status, code, issues, permissions, access):
+    # One UTC quarter-hour per tenant and line. An older worker cannot overwrite a newer check.
+    slot = int(at.timestamp()) // INTERVAL
+    insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else pg_insert
+    values = dict(checked_at=at, status=status, code=code, issues=issues, permissions=permissions, access=access)
+    stmt = insert(Check).values(tenant_id=tenant, binding=binding, slot=slot, **values)
+    db.execute(stmt.on_conflict_do_update(index_elements=["tenant_id", "binding", "slot"],
+                                          set_=values, where=Check.checked_at < at))
+    db.query(Check).filter(Check.tenant_id == tenant, Check.slot <= slot - SLOTS).delete(
+        synchronize_session=False)
+    db.commit()
 
 
 def messaging_status(data, cfg):
@@ -65,15 +138,21 @@ def probe(cfg):
                                headers={"Authorization": "Bearer " + cfg["token"]},
                                timeout=(3, 5), allow_redirects=False)
             if res.status_code == 200:
-                return messaging_status(res.json(), cfg)
+                data = res.json()
+                result = messaging_status(data, cfg)
+                access = check_access(cfg, data["health_status"]) if result[0] in (
+                    "reachable", "limited", "blocked") else ("unknown", "unknown")
+                return (*result, *access)
             if res.status_code < 500:
                 status = "denied" if res.status_code in (400, 401, 403) else "unavailable"
-                return status, wa_errors.rejected(res, "check"), []
+                code = wa_errors.rejected(res, "check")
+                scopes = "unknown" if code == 190 or status != "denied" else check_access(cfg, {})[0]
+                return status, code, [], scopes, "unknown"
         except requests.Timeout:
             pass
         except (requests.RequestException, ValueError, RecursionError):
             break
-    return "unavailable", None, []
+    return "unavailable", None, [], "unknown", "unknown"
 
 
 def check():
@@ -86,10 +165,10 @@ def check():
                 continue
             user = db.query(UserModel).filter_by(tenant_id=tenant, email=pilot.operator).one_or_none()
             cfg = wa_replies.configuration(user) if user else None
-        status, code, issues = probe(cfg) if cfg else ("configuration", None, [])
-        key = (tenant, wa_webhook.scope_key(pair))
-        _history.appendleft((key, dict(at=wa_replies.now(), status=status, code=code, issues=issues)))
-        log.info("WhatsApp check status=%s meta_code=%s issues=%s", status, code, issues)
+        result = probe(cfg) if cfg else ("configuration", None, [], "unknown", "unknown")
+        with SessionLocal() as db:
+            save_check(db, tenant, wa_webhook.scope_key(pair), wa_replies.now(), *result)
+        log.info("WhatsApp check status=%s meta_code=%s issues=%s permissions=%s access=%s", *result)
 
 
 async def monitor():
@@ -116,6 +195,67 @@ def recent(db, tenant, binding):
                    for at, state, code in rows], key=lambda x: x["at"], reverse=True)[:10]
 
 
+def severity(row):
+    if row.permissions in ("missing_messaging", "missing_both") or row.access == "templates_only":
+        return "critical"
+    if row.status in ("denied", "mismatch", "configuration"):
+        return "critical"
+    if any(i["entity"] in ("APP", "PHONE_NUMBER") and i["status"] == "blocked" for i in row.issues):
+        return "critical"
+    if row.status == "unavailable":
+        return "unknown"
+    if row.status != "reachable" or row.permissions != "granted" or row.access != "managed":
+        return "warning"
+    return "clear"
+
+
+def history(db, tenant, binding, now):
+    slot = int(now.timestamp()) // INTERVAL
+    rows = db.query(Check).filter_by(tenant_id=tenant, binding=binding).filter(
+        Check.slot > slot - SLOTS, Check.slot <= slot).order_by(Check.slot.desc()).all()
+    timeline = ["gap"] * SLOTS
+    checks = []
+    previous = None
+    for row in rows:
+        timeline[row.slot - slot + SLOTS - 1] = severity(row)
+        fingerprint = (row.status, row.code, row.issues, row.permissions, row.access)
+        if fingerprint != previous and len(checks) < 8:
+            checks.append(dict(at=wa_replies.utc(row.checked_at), status=row.status, code=row.code,
+                               issues=row.issues, permissions=row.permissions, access=row.access))
+        previous = fingerprint
+    return checks, timeline
+
+
+def monitor_status(latest, last, now):
+    if not latest:
+        return "attention" if now - _STARTED < timedelta(minutes=17) else "stale"
+    if not timedelta(0) <= now - latest["at"] <= timedelta(minutes=17):
+        return "stale"
+    if latest["code"] == 190:
+        return "credential"
+    if latest["permissions"].startswith("missing_"):
+        return latest["permissions"]
+    if latest["access"] in ("templates_only", "changed"):
+        return latest["access"]
+    if latest["status"] in ("denied", "mismatch", "configuration", "unavailable"):
+        return latest["status"]
+    if any(i["entity"] in ("APP", "PHONE_NUMBER") and i["status"] == "blocked" for i in latest["issues"]):
+        return "line_blocked"
+    recent_attempt = last and timedelta(0) <= now - last["at"] < timedelta(hours=24)
+    if recent_attempt and last["state"] == "failed":
+        return "failed"
+    if latest["permissions"] != "granted":
+        return "unverified"
+    if latest["access"] == "unknown":
+        return "access_unknown"
+    delivered = recent_attempt and last["state"] in ("delivered", "read")
+    if latest["status"] in ("blocked", "limited"):
+        return "delivered_with_alerts" if delivered else latest["status"]
+    if delivered and last["at"] >= _STARTED:
+        return "operational"
+    return "attention"
+
+
 def report(db, user):
     tenant = user.tenant_id
     pair, pilot = wa_webhook.inbox_routes().get(tenant, (None, None))
@@ -124,26 +264,10 @@ def report(db, user):
     if os.getenv("WA_INBOX_SEND") != "true":
         return dict(status="off", attempts=[], checks=[])
     key = (tenant, wa_webhook.scope_key(pair))
-    checks = [v for k, v in list(_history) if k == key]
-    attempts = recent(db, *key)
     now = wa_replies.now()
-    last = attempts[0] if attempts else None
-    latest = checks[0] if checks else None
-    status = "attention"
-    current = latest and timedelta(0) <= now - latest["at"] <= timedelta(minutes=17)
-    delivered = (last and last["state"] in ("delivered", "read") and _STARTED <= last["at"] <= now
-                 and now - last["at"] < timedelta(hours=24))
+    checks, timeline = history(db, *key, now)
+    attempts = recent(db, *key)
+    status = monitor_status(checks[0] if checks else None, attempts[0] if attempts else None, now)
     if not wa_replies.configuration(user):
         status = "configuration"
-    elif current and latest["status"] in ("blocked", "limited"):
-        # An alert can be specific to business-initiated messages. Never disable replies here.
-        status = "delivered_with_alerts" if delivered else latest["status"]
-    elif last and last["state"] == "failed":
-        status = "failed"
-    elif current:
-        if latest["status"] != "reachable":
-            status = latest["status"]
-        elif delivered:
-            status = "operational"
-    return dict(status=status, attempts=attempts, checks=checks[:1] + [
-        item for item in checks[1:] if item["status"] != "reachable"][:5])
+    return dict(status=status, attempts=attempts, checks=checks, timeline=timeline)
