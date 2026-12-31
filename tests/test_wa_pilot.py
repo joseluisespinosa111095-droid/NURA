@@ -175,9 +175,14 @@ def test_mobile_inbox_health_without_live_sends():
         get('auth-view').classList.add('hidden');
         get('app-view').classList.remove('hidden');
         const at=new Date().toISOString();
-        let sends=0;
+        let sends=0,alerts=false;
         window.fetch=async(url,opts={})=>{
             if(opts.method==='POST')sends++;
+            if(url==='/api/inbox/whatsapp/health'&&alerts)return Response.json({
+                status:'blocked',checks:[{status:'blocked',at,issues:[
+                    {entity:'WABA',status:'blocked',codes:[141006]},
+                    {entity:'BUSINESS',status:'blocked',codes:[141010,131000]}]}],
+                attempts:[{state:'failed',code:10,at}]});
             if(url==='/api/inbox/whatsapp/health')return Response.json({
                 status:'failed',checks:[{status:'reachable',at}],
                 attempts:[{state:'failed',code:10,at}]});
@@ -192,6 +197,13 @@ def test_mobile_inbox_health_without_live_sends():
         const checks={visible,open:get('wa-dialog').open,detail:get('wa-history').textContent.includes('Meta 10'),
             narrow:get('wa-dialog').scrollWidth<=get('wa-dialog').clientWidth+1,
             blocked:get('wa-form').hidden&&sends===0};
+        alerts=true;
+        get('wa-refresh').click();
+        for(let i=0;i<20&&get('wa-refresh').disabled;i++)await wait();
+        const history=get('wa-history').textContent;
+        checks.issues=['Meta 141006','Meta 131000','Meta 141010','Meta 10'].every(code=>history.includes(code));
+        checks.help=get('wa-hint').textContent.includes('sitio web')&&get('wa-hint').textContent.includes('iniciadas');
+        checks.alertWidth=get('wa-dialog').scrollWidth<=get('wa-dialog').clientWidth+1&&sends===0;
         Inbox.configure(null);
         checks.clean=!get('wa-dialog').open&&!get('wa-history').textContent&&!get('ib-health');
         return checks;
