@@ -19,7 +19,7 @@ Ver [validación](HAPPY_PATHS.md), [operación](OPERATIONS.md) y [revisión téc
 | CAT-06 | Exportación reutilizable | P1 | Reproducido localmente | CAT-04 | Reimportar exportación extensa de 15 sucursales y resolver el límite de 5,001 activos sin perder filas. |
 | OPS-06 | Rendimiento y adopción | P1 | Pendiente | EV-E1 | Medir Tu Día con 50,000 eventos, paginar adopción y distinguir importaciones de actividad comercial. |
 
-EV-E2 mantiene abierta la conciliación de la copia restaurada. Repetir SEG-01 al activar cada integración. Validar conflictos de existencias con la misma fecha en INV-01.
+EV-E2 mantiene abierta la conciliación de la copia restaurada. Repetir SEG-01 al activar cada integración.
 
 ## A · Validación del CRM
 
@@ -45,6 +45,7 @@ EV-E2 mantiene abierta la conciliación de la copia restaurada. Repetir SEG-01 a
 | CAT-03 | Duplicados, cambios masivos y bitácora | P1 | Publicado · #34 · validar | CAT-02, INTG-01 | Muestra altas, cambios y errores por fila. Repetir la misma carga no duplica productos ni suma existencias. Queda registro del responsable. |
 | CAT-04 | Plantilla y exportación | P1 | Publicado · #34 · validar | CAT-03 | Exportar y volver a importar conserva códigos, precios y sucursales. El reporte de errores permite corregir filas. |
 | INV-01 | Consulta de existencias por sucursal | P1 | Publicado · #34 · validar | INTG-01, CAT-03 | Distingue cero, desconocido y dato antiguo. Muestra fuente y hora por sucursal. Permite ocultar inventario en servicios. |
+| INV-01b | Disponibilidad al cotizar y vender | P1 | En revisión | INV-01 | Suma líneas del mismo producto, compara por sucursal y señala faltantes sin reservar unidades. Rechaza conteos contradictorios del mismo instante en Excel y CSV. |
 | EPOS-01 | Preparar conexión de solo lectura | P1 | Publicado · #34 · validar | INTG-01, SEG-01 | Pruebas con dos empresas y datos ficticios. No escribe en el POS, no expone credenciales ni comparte datos. |
 
 ## C · Epos Now y sucursales

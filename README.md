@@ -195,6 +195,16 @@ CORE teams can claim and transfer conversations, filter by assignee and unread s
 | WhatsApp Cloud API | Isolated test sender, reviewed Inbox queue and controlled replies are disabled by default. The restricted pilot supports multimedia and keeps appointment reminders off. A passing test suite does not establish live delivery. |
 | Resend | Optional password recovery only. See [email setup](#activating-password-recovery-by-email). |
 
+### Disponibilidad al cotizar y vender
+
+Al agregar productos del catálogo a una cotización o venta directa, abre **Existencias por sucursal** y selecciona una sucursal para ver el detalle. **Actualizar** vuelve a consultar los datos guardados en NURA. Los servicios y conceptos libres quedan fuera del cálculo.
+
+- NURA suma las cantidades de las líneas con el mismo artículo. Cada sucursal se evalúa por separado. Si pides cuatro llantas y hay dos en cada sucursal, ambas muestran un faltante de dos.
+- Una lectura de cero indica que no quedan unidades. Una cantidad desconocida o de hace más de 24 horas requiere verificación. Si la consulta falla, el borrador sigue disponible y puedes volver a consultar.
+- En **Catálogo → Importar o exportar catálogo**, la vista previa muestra las cantidades anteriores y nuevas por sucursal y la hora de observación en UTC. Dos cantidades distintas para el mismo artículo, sucursal e instante bloquean toda la carga. Corrige el archivo o usa la fecha real de un conteo posterior.
+
+La consulta es informativa. Cotizar o registrar la venta no reserva ni descuenta existencias. La conexión con Epos Now sigue en modo de simulación.
+
 ### Visual catalog
 
 [Plan de producto y pendientes por fase](docs/ROADMAP.md) · [Pruebas de aceptación](docs/HAPPY_PATHS.md) · [Revisión técnica](docs/REVISION_035.md)

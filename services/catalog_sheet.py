@@ -126,13 +126,19 @@ def normalize(data, existing, now):
             try:
                 at = datetime.fromisoformat((data.get("date:"+branch) or data.get("observed","")).replace("Z","+00:00"))
                 at = (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
-            except ValueError:
+            except (ValueError, OverflowError):
                 raise ValueError("Falta Fecha UTC válida para las existencias.")
             if at>now:
                 raise ValueError("La fecha de existencias está en el futuro.")
             old = stock.get(branch)
-            if old and datetime.fromisoformat(old["at"]) > at:
-                raise ValueError("Ya hay existencias más recientes en "+branch)
+            if old:
+                previous = datetime.fromisoformat(old["at"])
+                if previous > at:
+                    raise ValueError("Ya hay existencias más recientes en "+branch)
+                if previous == at:
+                    if Decimal(str(old["qty"])) != Decimal(qty):
+                        raise ValueError(f"{branch} ya tiene otra cantidad a esa hora. Verifica la fecha y las existencias.")
+                    continue  # Same observation, preserve its original source.
             if any(key.casefold()==branch.casefold() and key!=branch for key in stock):
                 raise ValueError("Usa la misma escritura de la sucursal en todas las filas.")
             stock[branch] = dict(qty=qty, at=at.isoformat(), source="file")

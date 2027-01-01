@@ -286,8 +286,10 @@ window.NuraSales = (() => {
             (source?muted('Borrador de '+source+' con precios originales y sin descuentos. Revisa los importes.'):'')+
             '<form id="ds-form"><div id="ds-catalog"></div>'+
             '<div id="ds-lines" class="sale-stack"></div>'+btn('manual','+ Concepto manual')+
+            '<section id="ds-availability" hidden></section>'+
             '<p class="sale-total" id="ds-total" aria-live="polite"></p>'+submit('Continuar al cobro')+'</form>');
         const form=el('ds-form'), list=el('ds-lines');
+        const availability=NuraAvailability.mount(el('ds-availability'));
         function calculate(){
             let total=0, valid=true;
             const result=[...list.children].map(node=>{
@@ -302,6 +304,7 @@ window.NuraSales = (() => {
                 return {item_id:Number(node.dataset.item)||null,description:value('description'),quantity100,price,discount};
             });
             el('ds-total').textContent=Number.isSafeInteger(total)&&total>=0?'Total '+money(total):'Revisa los importes';
+            availability.update(result);
             return {total,lines:result,valid:valid && total>0 && total<=999999999999};
         }
         function add(x={}){
@@ -315,10 +318,10 @@ window.NuraSales = (() => {
                 field('discount','Descuento MXN',x.discount??0)+'</div>'+row('<output></output>',btn('remove','Quitar'));
             node.querySelector('button').onclick=()=>{node.remove();calculate();};
             list.append(node);
-            calculate();
         }
         lines.forEach(add);
         if (!lines.length) add();
+        calculate();
         body.querySelector('[data-action=switch-buyer]').onclick=()=>{
             const {lines}=calculate();
             if (lines.some(x=>![x.quantity100,x.price,x.discount].every(Number.isSafeInteger)))
@@ -326,15 +329,17 @@ window.NuraSales = (() => {
             direct(null,{draft:lines,number:source});
         };
         form.oninput=calculate;
-        form.querySelector('[data-action=manual]').onclick=()=>{add();list.lastChild.querySelector('input').focus();};
-        disposeCatalog=NuraCatalog.picker(el('ds-catalog'), (item, description)=>{
+        form.querySelector('[data-action=manual]').onclick=()=>{add();calculate();list.lastChild.querySelector('input').focus();};
+        const disposePicker=NuraCatalog.picker(el('ds-catalog'), (item, description)=>{
             const last=list.lastElementChild;
             if (last && !last.dataset.item && !last.querySelector('[name=description]').value.trim() &&
                 Number(last.querySelector('[name=qty]').value)===1 &&
                 Number(last.querySelector('[name=price]').value)===0 &&
                 Number(last.querySelector('[name=discount]').value)===0) last.remove();
             add({item_id:item.id,description,price:Math.round(item.unit_price*100)});
+            calculate();
         });
+        disposeCatalog=()=>{disposePicker();availability.dispose();};
         form.onsubmit=e=>{
             e.preventDefault();
             const data=calculate();

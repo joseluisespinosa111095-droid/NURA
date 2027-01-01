@@ -145,7 +145,8 @@ def test_mobile_import_preview_and_reset():
         window.fetch=async (url,options)=>{
             if(url.endsWith('/preview'))return Response.json({created:1,updated:0,unchanged:0,errors:0,
                 token:'ok',header:['SKU'],fields:['sku'],labels:{sku:'SKU'},
-                report:[{row:2,code:'001',price:'99',name:'<em>Test</em>',status:'created'}]});
+                report:[{row:2,code:'001',price:'99',name:'<em>Test</em>',status:'created',
+                    stock_changes:[{branch:'<em>Centro</em>',before:'4.00',after:'0.00',at:'2025-01-01T10:00:00Z'}]}]});
             if(url.endsWith('/apply'))commits++;
             return Response.json({items:[],mode:'manual',sample:[]});
         };
@@ -157,7 +158,8 @@ def test_mobile_import_preview_and_reset():
         input.dispatchEvent(new Event('change'));
         get('review').click();
         for(let i=0;i<40 && get('import').hidden;i++)await new Promise(r=>setTimeout(r,15));
-        const ok=!get('bulk').hidden&&!get('import').hidden&&!get('report').querySelector('em');
+        const ok=!get('bulk').hidden&&!get('import').hidden&&!get('report').querySelector('em') &&
+            get('report').textContent.includes('4.00 → 0.00') && get('report').textContent.includes('UTC');
         get('map').querySelector('select').dispatchEvent(new Event('change',{bubbles:true}));
         const reset=get('import').hidden;
         currentUser.role='SALES_AGENT';
