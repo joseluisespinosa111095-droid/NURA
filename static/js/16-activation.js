@@ -228,7 +228,14 @@ window.Activation = (() => {
                 <tbody>${rows.map(r=>`<tr>${[r.name,r.percent+'%',r.last?new Date(r.last).toLocaleDateString('es-MX'):'—',r.users,r.days,r.quotes,r.sales].map(v=>'<td>'+esc(v)+'</td>').join('')}</tr>`).join('')}</tbody></table></div>`;
         } catch { if (session===generation) retry(companies,adoption); }
     }
+    function openMonthly() {
+        if(!owner() || !hasModule('COMMERCE'))return;
+        month='';
+        mode(true);
+        switchTab('results');
+    }
     function navigate(tab) {
+        if (tab!=='home') window.NuraHome?.clearProgress();
         queue.hidden=true;
         if (tab==='home') refresh();
         if (tab==='results') results();
@@ -248,5 +255,5 @@ window.Activation = (() => {
         togglePlatformCreateLenderField();
     };
     el('plat-create-modules-list').addEventListener('change',()=>el('act-package').value='');
-    return {reset,labels,navigate,refresh,reopen,book,afterBusiness};
+    return {reset,labels,navigate,openMonthly,refresh,reopen,book,afterBusiness};
 })();

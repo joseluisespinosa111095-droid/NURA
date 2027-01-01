@@ -571,6 +571,7 @@ def get_commerce_summary(
     tenant_id: int,
     *,
     recent_limit: int = 5,
+    include_progress: bool = False,
 ) -> dict:
     """Executive summary metrics for the Dashboard COMMERCE card & recent activity."""
     from services.sales import sales_summary
@@ -628,7 +629,7 @@ def get_commerce_summary(
         for q in hydrated_recent
     ]
 
-    return {
+    result = {
         "sales": sales_summary(db, tenant_id, now_local),
         "local_time": now_local.isoformat(),
         "month_start": month_start_utc.isoformat(),
@@ -643,6 +644,10 @@ def get_commerce_summary(
         "currency": "MXN",
         "recent_quotes": recent_quotes,
     }
+    if include_progress:
+        from services.monthly_report import home_progress
+        result["monthly_progress"] = home_progress(db, tenant_id, now_local, result["sales"])
+    return result
 
 
 def create_commerce_quote(
