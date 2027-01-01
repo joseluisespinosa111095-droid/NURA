@@ -1087,7 +1087,7 @@ def list_open_quotes_for_daily_queue(
             item_due["urgency_label"] = "Atrasado" if next_utc < today_start_utc else "Vence hoy"
             due_entries.append((next_utc, item_due))
 
-        if updated_utc is not None and updated_utc < cooling_cutoff_utc:
+        if (not next_utc or next_utc <= now_utc) and updated_utc is not None and updated_utc < cooling_cutoff_utc:
             item_cool = dict(deal_item)
             hours_since = int((now_utc - updated_utc).total_seconds() // 3600)
             item_cool["urgency_label"] = f"+{hours_since}h sin avance"

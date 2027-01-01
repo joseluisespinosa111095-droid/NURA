@@ -41,9 +41,10 @@ def test_my_day_mixed_tenant_and_appointment_links():
         by('#dq-due-today-list .dq-footer > button').click();
         const creditHidden=!financial();
         const canQuote=by('#dq-options').textContent.includes('Crear cotización');
+        if (by('#dq-options .dq-book')) throw Error('Duplicate booking in results');
+        closeDailyQueueResultModal();
         for(let i=0;i<2;i++){
-            if(i===0)by('#dq-options .dq-book').click();
-            else document.querySelectorAll('#dq-due-today-list .dq-book')[1].click();
+            document.querySelectorAll('#dq-due-today-list .dq-book')[i].click();
             await wait(()=>!by('#calendar-schedule-modal').classList.contains('hidden'));
             by('#csf-datetime').value='2035-02-08T10:00';
             by('#csf-datetime').form.requestSubmit();

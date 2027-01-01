@@ -2,7 +2,7 @@
 
 NURA CRM reúne conversaciones, citas, cotizaciones, ventas y cobros en el historial de cada cliente. Cada negocio tiene sus propios datos, permisos y módulos.
 
-**Superadministrador 2.0 · en revisión** · Base de producción con [Inicio comercial #70](https://github.com/joseluisespinosa111095-droid/NURA/pull/70). La rama añade Alembic `048`.
+**Tu Día · en revisión** · Base de producción con [Superadministrador #71](https://github.com/joseluisespinosa111095-droid/NURA/pull/71). Sin migraciones adicionales a `048`.
 
 [Guía rápida](#guía-rápida) · [WhatsApp](#whatsapp-en-el-inbox) · [Modules](#what-is-available) · [Local setup](#local-development) · [Deployment](#deployment-and-schema-checks) · [Tests](#tests)
 
@@ -25,6 +25,14 @@ NURA CRM reúne conversaciones, citas, cotizaciones, ventas y cobros en el histo
 3. **Cotizaciones.** Agrega productos o servicios del catálogo. La fecha de seguimiento indica cuándo contactar al cliente. **Válida hasta** indica cuándo vence la propuesta y es opcional.
 4. **Ventas.** Registra una venta desde una cotización aceptada o usa **Nueva venta** para vender directamente. Si vendes sin identificar al cliente, cobra el importe completo. Para registrar un abono, abre **Registrar pago** desde el perfil.
 5. **Tu Día → Retomar contacto.** Revisa el motivo, prepara el mensaje y edítalo antes de copiarlo o abrir WhatsApp. El envío es manual.
+
+### Seguimientos en Tu Día
+
+- **Hoy** conserva las prioridades y los filtros. Toca **Llamar** o **WhatsApp** y revisa la última nota. **Mover al final** solo cambia el orden temporal de la lista.
+- En **Próximo seguimiento**, elige **Hablé con el cliente** para registrar la llamada y una nota opcional, o **Solo posponer** para mover la fecha sin registrar un contacto. Elige mañana, 3 días, 1 o 2 semanas, 1 mes o una fecha y hora en la zona del negocio. Confirma con **Guardar**. **Deshacer fecha** permite recuperar la fecha anterior si existía, conservando el historial.
+- **Registrar resultado** incluye respuestas rápidas según el tipo de pendiente y los permisos. Usa **Agendar cita** para reservar una visita y **Agenda** para cambiarla.
+- **Próximos** muestra los seguimientos y citas desde mañana. **Cambiar fecha** mueve una llamada o el seguimiento de una cotización. Un acuerdo futuro evita el aviso de inactividad de 72 horas. Se conservan los avisos independientes de vencimiento y cobranza.
+- **Completados** reúne los resultados que registraste en Tu Día y las citas o llamadas atendidas o sin respuesta que registraste en Agenda durante el día local. Posponer, preparar un mensaje o abrir WhatsApp no cuenta como resultado.
 
 Para ajustar los avisos del equipo, abre **Tu Día → Ajustar seguimientos** con la cuenta del dueño. Para conciliar los cobros del negocio, abre **Ventas → Corte de caja**. Ambas funciones requieren el módulo comercial.
 
@@ -375,7 +383,7 @@ $env:MIGRATION_DATABASE_URL = $env:DATABASE_URL
 
 ## Deployment and schema checks
 
-This branch upgrades `047` to `048` without changing existing businesses. The pending WhatsApp PR #66 is separate. Reconcile its unapplied migration with the deployed head before integration. Do not rewrite deployed migrations. Removing subscription rows may reinstate server defaults. Do not downgrade with stored plans or overrides.
+This branch keeps the deployed schema at `048`. The pending WhatsApp PR #66 is separate. Reconcile its unapplied migration with the deployed head before integration. Do not rewrite deployed migrations. Removing subscription rows may reinstate server defaults. Do not downgrade with stored plans or overrides.
 
 Render builds with `pip install -r requirements.txt` and starts with
 `alembic upgrade head && python -m scripts.check_private_db && uvicorn main:app --host 0.0.0.0 --port 10000`.

@@ -419,7 +419,7 @@ def test_02_daily_queue_blocks_and_module_decoupling(dq_env):
             owner_user_id=dq_env["u_a"],
             created_by_user_id=dq_env["u_a"],
         )
-        # 2) Lead cooling down (>72h without contact, next_action_at in future)
+        # 2) Idle lead with a future agreement should appear only in Upcoming
         lead_cool = LeadModel(
             tenant_id=dq_env["t_a"],
             lead_number="LD-90002",
@@ -573,7 +573,15 @@ def test_02_daily_queue_blocks_and_module_decoupling(dq_env):
     assert lead_due_id in due_ids
     assert lead_cool_id not in due_ids
     assert lead_lost_id not in due_ids
-    assert lead_cool_id in cool_ids
+    assert lead_cool_id not in cool_ids
+    future = c_a.get("/api/daily-queue/plan/upcoming").json()["items"]
+    assert any(i["entity_type"] == "lead" and i["entity_id"] == lead_cool_id for i in future)
+    # The 72h safety net still catches leads without an agreed time.
+    with SessionLocal() as db:
+        db.get(LeadModel, lead_cool_id).next_action_at = None
+        db.commit()
+    inactive = c_a.get("/api/daily-queue").json()["cooling_down"]
+    assert any(i["entity_type"] == "lead" and i["entity_id"] == lead_cool_id for i in inactive)
     assert lead_lost_id not in cool_ids
 
     # Collections ordered by urgency (overdue first, then due soon; far loan excluded)
