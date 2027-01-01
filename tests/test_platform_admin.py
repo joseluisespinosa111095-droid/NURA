@@ -435,6 +435,8 @@ def test_a1_superadmin_receives_403_on_all_commercial_routes_without_mutations(p
             ("PATCH", "/api/broker/commissions/1", {"json": {"status": "PAID"}}),
             # Commerce (8)
             ("GET", "/api/commerce/summary", {}),
+            ("GET", "/api/commerce/monthly-report?export=xlsx", {}),
+            ("POST", "/api/commerce/monthly-report/goals", {"json": {"month": "2025-01", "sold": 1, "collected": None, "revision": 0}}),
             ("GET", "/api/commerce/catalog/file", {}),
             ("GET", "/api/commerce/catalog/availability?item_id=1", {}),
             ("POST", "/api/commerce/catalog/preview", {}),
@@ -458,7 +460,7 @@ def test_a1_superadmin_receives_403_on_all_commercial_routes_without_mutations(p
             ("POST", "/chat-ejecutivo", {"json": {"mensaje": "Hola"}}),
             ("POST", "/api/intelligence/ask", {"json": {"intent": "sales_mtd"}}),
         ]
-        assert len(commercial_calls) == 79
+        assert len(commercial_calls) == 81
 
         for method, path, kwargs in commercial_calls:
             req_kwargs = dict(kwargs)
@@ -734,6 +736,7 @@ def test_c_fastapi_route_inventory_and_effective_dependency_coverage(p3_env):
         ("POST", "/api/commerce/sales/{sale_id}/payments"),
         ("GET", "/api/commerce/sales"),
         ("GET", "/api/commerce/monthly-report"),
+        ("POST", "/api/commerce/monthly-report/goals"),
         ("GET", "/api/commerce/cash-close"),
         ("GET", "/api/commerce/cash-close/history"),
         ("POST", "/api/commerce/cash-close"),

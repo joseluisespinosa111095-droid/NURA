@@ -101,7 +101,7 @@ def top_products(db, tenant, start, cutoff, es):
     return result, dict(concepts=len(totals), excluded_sales=skipped)
 
 
-def team_activity(db, tenant, start, cutoff, es):
+def team_totals(db, tenant, start, cutoff):
     # Use the person recording each event. Do not infer the salesperson from the customer owner.
     events = db.query(Audit.event_type, Audit.resource_id, func.min(Audit.actor_user_id).label("actor"),
                       func.count(func.distinct(Audit.actor_user_id)).label("actors")).filter(
@@ -126,6 +126,11 @@ def team_activity(db, tenant, start, cutoff, es):
         by_actor[uid][3] += int(amount)
     names = dict(db.query(UserModel.id, UserModel.full_name).filter(
         UserModel.tenant_id == tenant, UserModel.id.in_([i for i in by_actor if i is not None])).all())
+    return by_actor, names
+
+
+def team_activity(db, tenant, start, cutoff, es):
+    by_actor, names = team_totals(db, tenant, start, cutoff)
     result = ["Este mes · Actividad de quien registró cada operación" if es else
               "This month · Activity by person recording each transaction"]
     for uid, (quotes, sales, amount, receipts) in sorted(

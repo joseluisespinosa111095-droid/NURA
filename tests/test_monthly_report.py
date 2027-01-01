@@ -1,9 +1,12 @@
 from datetime import datetime, timedelta, timezone
 
+from io import BytesIO
+
 import pytest
+from openpyxl import load_workbook
 
 from models import CommerceSale, UserModel
-from services.monthly_report import cutoff_for, report
+from services.monthly_report import annual_cutoff, cutoff_for, report
 from tests.test_commerce_delivery1 import d1_env, d1_template_db, _login
 from tests.test_commerce_sales import direct_data
 from tests.test_commercial_review import NOW, ZONE, seed
@@ -18,6 +21,17 @@ def test_snapshot_splits_receipts_and_compares_matching_days(d1_env):
         s, p = data["selected"], data["previous"]
         assert (s["sold"], s["sales"], s["ticket"]) == (15001, 2, 7501)
         assert (s["collected"], s["earlier_sales"], s["payments"]) == (21001, 15000, 3)
+        assert data["annual"]["month"] == "2025-03"
+        assert data["changes"]["annual"]["sold"] is None
+        assert data["changes"]["previous"]["sold"] == -5000
+        history = data["history"]
+        assert len(history) == 12 and history[0]["month"] == "2025-04"
+        assert history[0]["sold"] == 0 and history[0]["conversion_bp"] is None
+        assert (history[-2]["sold"], history[-2]["collected"]) == (39000, 19000)
+        assert (history[-1]["sold"], history[-1]["conversion_bp"]) == (15001, 3333)
+        people = data["sellers"]
+        assert [(r["name"], r["sold"]) for r in people] == [("Carlos Ventas", 10000), (None, 5001)]
+        assert sum(r["collected"] for r in people) == 21001
         assert data["methods"] == {"cash":21001}
         assert (s["quotes"], s["converted"], s["conversion_bp"]) == (3, 1, 3333)
         assert data["products"] == [dict(name="Private service", amount=15001, quantity100=300)]
@@ -44,6 +58,10 @@ def test_closed_month_cutoff_dst_and_year():
     for month, following in [("2024-02","2024-03-01"),("2025-12","2026-01-01"),("2026-03","2026-04-01")]:
         cutoff = cutoff_for(month, now)
         assert cutoff + timedelta(microseconds=1) == datetime.fromisoformat(following).replace(tzinfo=ZONE)
+    assert annual_cutoff(cutoff_for("2025-02", now), False).day == 29
+    leap = datetime(2024, 2, 29, 12, tzinfo=ZONE)
+    assert annual_cutoff(leap, True) == cutoff_for("2023-02", now)
+    assert annual_cutoff(NOW, True) == NOW.replace(year=2025)
     assert cutoff_for("2026-03", now).astimezone(timezone.utc).hour == 6
 
 
@@ -67,6 +85,9 @@ def test_real_direct_sale_discount_permissions_and_tenant_scope(d1_env):
         db.get(UserModel,d1_env["u_a"]).role = "SALES_AGENT"
         db.commit()
     assert c.get(URL).status_code == 403
+    assert c.get(URL+"?export=pdf").status_code == 403
+    assert c.post(URL+"/goals", headers=h, json=dict(month=data["selected"]["month"], revision=0,
+                  sold=10, collected=None)).status_code == 403
 
 
 @pytest.mark.parametrize("width", [390,1280])
@@ -92,8 +113,18 @@ def test_month_selector_ranking_and_session_change(width):
             current:true,latest_month:'2026-03',timezone:'America/Tijuana',products:[
                 {name:'<em>Prueba</em>',amount:140000,quantity100:100},
                 {name:'Servicio',amount:14000,quantity100:350}]};
-        let release;
-        window.fetch=async url=>{
+        data.annual={...sums,month:'2025-03',through:'2025-03-12T17:30:00Z'};
+        data.changes={previous:{sold:10000},annual:{sold:0}};
+        data.goals={revision:0,sold:100000,sold_bp:15400,collected:null};
+        data.sellers=[{name:'<em>Equipo</em>',sales:2,quotes:4,sold:154000,ticket:77000,collected:44000}];
+        data.history=Array.from({length:12},(_,i)=>({...sums,month:new Date(Date.UTC(2025,3+i,1)).toISOString().slice(0,7)}));
+        let release,post;
+
+        window.fetch=async (url,options)=>{
+            if(url.endsWith('/monthly-report/goals')){
+                post=JSON.parse(options.body);
+                return Response.json({}, {status:409});
+            }
             if(url.startsWith('/api/commerce/monthly-report')){
                 calls.push(url);
                 if(calls.length===3)await new Promise(r=>release=r);
@@ -109,6 +140,16 @@ def test_month_selector_ranking_and_session_change(width):
         checks.totals=get('.mr-summary').textContent.includes('1,540.00')&&get('.mr-summary').textContent.includes('25%');
         checks.mobile=get('.mr').scrollWidth<=get('.mr').clientWidth+1&&get('#mr-prev').offsetHeight>=44;
         checks.safe=!get('.mr em')&&get('.mr-product span').textContent==='<em>Prueba</em>';
+        checks.files=get('.mr-download a').href.endsWith('month=2026-03&export=xlsx')&&!!get('a[download$=".pdf"]');
+        checks.team=get('#mr-sellers').textContent.includes('<em>Equipo</em>')&&get('.mr-target').textContent.includes('154%');
+        click('#mr-bars button');
+        get('#mr-view').value='conversion_bp';get('#mr-view').dispatchEvent(new Event('change'));
+        checks.chart=document.querySelectorAll('#mr-bars button').length===12&&get('#mr-detail').textContent.includes('abril')
+            &&get('#mr-detail').textContent.includes('25%');
+        get('#mr-goals').elements.sold.value='1234,56';
+        get('#mr-goals').requestSubmit();
+        await wait(()=>get('#mr-goals [role=status]').textContent.includes('cambió'));
+        checks.save=post.sold===123456&&post.collected===null&&post.month==='2026-03';
         get('#mr-sort').value='quantity100';get('#mr-sort').dispatchEvent(new Event('change'));
         checks.sorted=get('.mr-product span').textContent==='Servicio';
         click('#mr-prev');await wait(()=>get('#mr-month')?.value==='2026-02');
@@ -120,4 +161,41 @@ def test_month_selector_ranking_and_session_change(width):
         checks.reset=get('#act-modes').hidden&&!get('.mr')&&!get('#act-report').textContent;
         return checks;
     })()""",viewport_width=width)
-    assert len(checks)==7 and all(checks.values()),checks
+    assert len(checks)==11 and all(checks.values()),checks
+
+
+def test_targets_exports_and_stale_edits(d1_env):
+    c, h = _login("ventas@tallernorte.mx")
+    assert c.post("/api/commerce/sales", headers=h, json=direct_data()).is_success
+    month = c.get(URL).json()["selected"]["month"]
+    path = URL + "/goals"
+    goal = dict(month=month, sold=100000, collected=290000, revision=0)
+    assert c.post(path, json=goal).status_code == 403
+    for invalid in (dict(sold=0), dict(collected=True), dict(month="9999-01"), dict(tenant_id=2)):
+        assert c.post(path, headers=h, json={**goal, **invalid}).status_code == 422
+    assert c.post(path, headers=h, json=goal).json()["revision"] == 1
+    assert c.post(path, headers=h, json=goal).status_code == 409
+    assert c.get(URL).json()["goals"] == dict(sold=100000, sold_bp=14500,
+                                              collected=290000, collected_bp=5000, revision=1)
+    other, _ = _login("ventas@clinicasur.mx")
+    assert other.get(URL).json()["goals"]["sold"] is None
+    assert not other.get(URL).json()["sellers"]
+    foreign = other.get(URL+"?export=xlsx").content
+    assert load_workbook(BytesIO(foreign))["Resultados"]["B6"].value == 0
+    with d1_env["SessionLocal"]() as db:
+        sale = db.query(CommerceSale).filter_by(tenant_id=d1_env["t_a"]).one()
+        sale.lines = [dict(sale.lines[0], description="=1+2")]
+        db.commit()
+    excel = c.get(URL+"?export=xlsx")
+    assert "no-store" in excel.headers["cache-control"] and "attachment" in excel.headers["content-disposition"]
+    book = load_workbook(BytesIO(excel.content))
+    assert len(book.sheetnames) == 6 and book["Resultados"]["B6"].value == 1450
+    assert book["Metas"]["C6"].value == 1.45 and book["Evolución"]["C17"].value == 1450
+    assert book["Productos y servicios"]["A6"].data_type == "s"
+    pdf = c.get(URL+"?export=pdf")
+    assert pdf.content.startswith(b"%PDF") and "no-store" in pdf.headers["cache-control"]
+    assert c.get(URL+"?export=csv").status_code == 422
+    clear = dict(goal, revision=1, sold=None, collected=None)
+    assert c.post(path, headers=h, json=clear).json()["revision"] == 2
+    assert c.get(URL).json()["goals"]["sold_bp"] is None
+    assert c.post(path, headers=h, json=clear).status_code == 409
