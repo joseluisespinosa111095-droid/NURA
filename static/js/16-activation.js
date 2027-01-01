@@ -8,6 +8,16 @@ window.Activation = (() => {
     const esc = value => escapeHtml(String(value ?? '—'));
     let generation = 0, guideSeq = 0, reportSeq = 0, reopened = false, guided = false;
 
+    let monthly=false, month='';
+    function mode(active) {
+        monthly=active;
+        period.hidden=active;
+        el('act-monthly').setAttribute('aria-pressed',String(active));
+        el('act-activity').setAttribute('aria-pressed',String(!active));
+    }
+    el('act-activity').onclick=()=>{mode(false);results();};
+    el('act-monthly').onclick=()=>{if(owner()){mode(true);results();}};
+
     async function request(path, post = false) {
         const response = await fetch('/api/'+path, post
             ? {method:'POST',headers:{'X-CSRF-Token':getCookie('csrf_token')}}
@@ -23,6 +33,9 @@ window.Activation = (() => {
         el('adoption').open = false;
         el('review-guide').classList.add('hidden');
         period.value = '7d';
+        mode(false);
+        month='';
+        el('act-modes').hidden=true;
     }
     function retry(root,run) {
         root.hidden = false;
@@ -34,6 +47,12 @@ window.Activation = (() => {
         el('review-guide').textContent=tr('Revisar guía de inicio','Review setup guide');
         el('side-btn-results').querySelector('span').textContent=tr('Resultados','Results');
         el('tab-results').querySelector('h1').textContent=tr('Resultados','Results');
+        const canReport=user.role==='OWNER_ADMIN' && !isPlatformSuperadmin(user) && hasModule('COMMERCE',user);
+        el('act-modes').hidden=!canReport;
+        if(!canReport && monthly){reportSeq++;mode(false);month='';report.replaceChildren();}
+        el('act-activity').textContent=tr('Actividad','Activity');
+        el('act-monthly').textContent=tr('Reporte mensual','Monthly report');
+        period.setAttribute('aria-label',tr('Periodo','Period'));
         [...period.options].forEach((option,i) => option.textContent=tr(
             ['Hoy','Últimos 7 días','Últimos 30 días','Este mes'][i],
             ['Today','Last 7 days','Last 30 days','This month'][i]));
@@ -163,6 +182,17 @@ window.Activation = (() => {
         const session=generation, seq=++reportSeq;
         report.textContent=tr('Cargando resultados…','Loading results…');
         try {
+            if(monthly && owner()){
+                const viewer=currentUser;
+                const snapshot=await request('commerce/monthly-report'+(month?'?month='+encodeURIComponent(month):''));
+                const active=()=>session===generation && seq===reportSeq && viewer===currentUser &&
+                    monthly && owner() && hasModule('COMMERCE');
+                if(!active())return;
+                MonthlyReport.render(report,snapshot,tr,esc,value=>{
+                    if(active()){month=value;results();}
+                });
+                return;
+            }
             const d=await request('commerce/results?period='+period.value);
             if(session!==generation || seq!==reportSeq) return;
             const cards=[
