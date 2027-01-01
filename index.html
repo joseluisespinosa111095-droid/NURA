@@ -32,6 +32,7 @@
     <link rel="stylesheet" href="/static/css/team-calendar.css?v=1">
     <link rel="stylesheet" href="/static/css/real-estate.css?v=re041">
     <link rel="stylesheet" href="/static/css/business-insights.css?v=home-pilot-1" media="screen">
+    <link rel="stylesheet" href="/static/css/monthly.css?v=1">
     <link rel="stylesheet" href="/static/css/appearance.css?v=appearance-2" media="screen">
     <script src="/static/js/appearance.js?v=appearance-2"></script>
 </head>
@@ -2508,6 +2509,10 @@
                                 <option value="today">Hoy</option><option value="7d" selected>Últimos 7 días</option>
                                 <option value="30d">Últimos 30 días</option><option value="month">Este mes</option>
                             </select></div>
+                            <div id="act-modes" hidden>
+                                <button type="button" id="act-activity" aria-pressed="true">Actividad</button>
+                                <button type="button" id="act-monthly" aria-pressed="false">Reporte mensual</button>
+                            </div>
                             <div id="act-report" aria-live="polite"></div>
                         </section>
                         <section id="tab-commerce-catalog" class="tab-content commerce-only-ui">
@@ -5413,7 +5418,8 @@
     <script src="/static/js/18-directory.js?v=contacts-1"></script>
     <script src="/static/js/03-core-auth.js?v=chat-2"></script>
     <script src="/static/js/04-platform.js?v=inbox1"></script>
-    <script src="/static/js/16-activation.js?v=focus-1"></script>
+    <script src="/static/js/monthly.js?v=1"></script>
+    <script src="/static/js/16-activation.js?v=monthly-1"></script>
                         <script src="/static/js/15-home.js?v=home-pilot-1"></script>
     <script src="/static/js/05-dashboard-customers.js?v=360-20"></script>
     <script src="/static/js/06-leads.js?v=360-6"></script>

@@ -66,7 +66,7 @@ def conversion(db, tenant, start, cutoff):
                 accepted_without_sale=unlinked, conversion_bp=percentage(sold, made))
 
 
-def top_products(db, tenant, start, cutoff, es):
+def product_totals(db, tenant, start, cutoff):
     # Use the line snapshots on the sale, never today's catalog prices.
     totals = defaultdict(lambda: [0, 0])
     skipped = 0
@@ -83,6 +83,11 @@ def top_products(db, tenant, start, cutoff, es):
             key = " ".join(item["description"].split())
             totals[key][0] += item["subtotal"]
             totals[key][1] += item["quantity100"]
+    return totals, skipped
+
+
+def top_products(db, tenant, start, cutoff, es):
+    totals, skipped = product_totals(db, tenant, start, cutoff)
     result = ["Este mes · Hasta 5 conceptos por importe vendido" if es else
               "This month · Up to 5 items by sales value"]
     for label, (cents, units) in sorted(totals.items(), key=lambda row: (-row[1][0], row[0]))[:5]:

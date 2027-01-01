@@ -1,0 +1,49 @@
+#act-modes:not([hidden]) {
+    display:inline-flex; flex-wrap:wrap; gap:4px; margin:16px 0; padding:4px;
+    background:var(--nura-surface-muted); border:1px solid var(--nura-border); border-radius:15px;
+}
+#tab-results [hidden] { display:none!important }
+#act-modes button, .mr-dates button {
+    min-height:44px; padding:0 15px; font-size:14px; font-weight:650; border-radius:11px;
+    color:var(--nura-text-secondary);
+}
+#act-modes [aria-pressed=true] { background:var(--nura-brand); color:white }
+.mr { font-variant-numeric:tabular-nums; overflow-wrap:anywhere; container-type:inline-size }
+.mr header { margin:4px 0 12px }
+.mr #mr-heading { margin:0; font-size:23px }
+#mr-heading::first-letter { text-transform:uppercase }
+.mr-dates { display:flex; flex-wrap:wrap; gap:6px; max-width:100% }
+.mr-dates button { min-width:44px; border:1px solid var(--nura-border); color:var(--nura-link); background:var(--nura-surface) }
+.mr-dates button:disabled { opacity:.4; cursor:default }
+.mr-dates :is(#mr-prev,#mr-next) { font-size:23px; padding:0 }
+.mr-dates input { min-height:44px; min-width:0; max-width:100%; font-size:16px; width:180px; text-align:center }
+.mr-summary,.mr-balances { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin:16px 0 }
+.mr-summary article { display:flex; flex-direction:column; font-size:13px; gap:6px; color:var(--nura-text-secondary) }
+.mr-summary h3 { color:var(--nura-text-primary) }
+.mr-summary strong { font-size:clamp(19px,2.2cqw,28px); letter-spacing:-.035em; margin:0; color:var(--nura-link) }
+.mr-summary small { display:block; margin-top:auto; border-top:1px solid var(--nura-border); padding-top:10px; font-size:12px }
+.mr-delta { display:inline-block; font-weight:700; color:var(--nura-link); margin-left:3px }
+.mr-balances { grid-template-columns:repeat(2,minmax(0,1fr)) }
+.mr-balances h3 { margin-bottom:12px }
+.mr-balances summary { color:var(--nura-link); margin-top:8px }
+.mr-line { display:flex; justify-content:space-between; gap:10px; align-items:center; padding:5px 0; font-size:14px }
+.mr-line b { text-align:right; flex-shrink:0; max-width:54% }
+.mr-line small { white-space:nowrap; font-size:13px; color:var(--nura-text-secondary) }
+.mr-product { border-top:1px solid var(--nura-border); padding:10px 0 }
+.mr-product .mr-line { padding:1px 0 }
+.mr-product progress { flex:1; min-width:0; height:9px; margin:0 }
+#mr-products { margin-top:14px }
+@container (max-width:930px) {
+    .mr-summary { grid-template-columns:repeat(2,minmax(0,1fr)) }
+}
+@container (max-width:590px) {
+    .mr-balances { grid-template-columns:1fr }
+    .mr-summary { gap:8px }
+    .mr-summary article.fintech-card { padding:12px }
+    .mr-dates { width:100% }
+    .mr-dates input { width:140px; flex:1 1 128px; padding-inline:4px }
+    .mr-dates #mr-current { flex:auto; padding-inline:7px }
+}
+@container (max-width:310px) {
+    .mr-summary { grid-template-columns:1fr }
+}
