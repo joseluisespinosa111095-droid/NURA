@@ -234,7 +234,7 @@ def get_daily_queue(db: Session, *, tenant_id: int, viewer=None, enabled_modules
             item_due["urgency_label"] = "Atrasado" if effective_next < today_start_utc else "Vence hoy"
             due_today_entries.append((effective_next, item_due))
 
-        booked = lead_activity_type == "MEETING" and effective_next and effective_next > now_utc
+        booked = effective_next and effective_next > now_utc
         if not booked and effective_last_contact is not None and effective_last_contact < cooling_cutoff_utc:
             item_cool = dict(base_item)
             hours_since = int((now_utc - effective_last_contact).total_seconds() // 3600)
@@ -833,6 +833,21 @@ def execute_nudge(
     )
 
 
+def sync_lead_call(db, lead, target):
+    """Keep the calendar mirror of this call in sync, never move a separate visit."""
+    before = lead.next_follow_up_at
+    if not before or lead.next_follow_up_type == "MEETING":
+        return
+    if lead.next_action_at and _as_utc(lead.next_action_at) != _as_utc(before):
+        return
+    mirrors = db.query(InteractionModel).filter_by(
+        tenant_id=lead.tenant_id, lead_id=lead.id, next_follow_up_at=before,
+        next_follow_up_type="CALL", assigned_user_id=None, calendar_ref=None
+    ).with_for_update().all()
+    for call in mirrors:
+        call.next_follow_up_at = target
+
+
 def record_follow_up_result(
     db: Session,
     *,
@@ -905,12 +920,14 @@ def record_follow_up_result(
                 raise DailyQueueValidationError(
                     "next_action_at is required when a lead remains in an open stage (zero orphan leads rule)."
                 )
+            sync_lead_call(db, lead, parsed_next_action)
             lead.next_action_at = parsed_next_action
             lead.next_follow_up_at = parsed_next_action
             if not lead.next_follow_up_type:
                 lead.next_follow_up_type = "CALL"
             final_next_action_utc = parsed_next_action
         else:
+            sync_lead_call(db, lead, None)
             lead.next_action_at = None
             lead.next_follow_up_at = None
             if target_stage == "LOST":
@@ -956,7 +973,9 @@ def record_follow_up_result(
             InteractionModel.next_follow_up_at.isnot(None),
         )
         if interaction_id is not None:
-            pending_rows = pending_q.filter(InteractionModel.id == interaction_id).all()
+            pending_rows = pending_q.filter(InteractionModel.id == interaction_id).with_for_update().all()
+            if not pending_rows:
+                raise DailyQueueError("La actividad ya cambió. Actualiza Tu Día.", status_code=409)
         else:
             pending_rows = pending_q.filter(InteractionModel.next_follow_up_at <= today_end_utc).all()
 

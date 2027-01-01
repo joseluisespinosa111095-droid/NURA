@@ -111,9 +111,41 @@
             ? (es ? '¿Cómo te fue con el cliente?' : 'How did it go?')
             : (es ? 'Registrar resultado' : 'Log result');
         options.replaceChildren();
-        options.hidden = !lead && !deal;
+        const customer = item?.entity_type === 'customer' && item.activity_type === 'CALL';
+        const note = document.getElementById('dq-res-note');
+        note.dataset.suggestion = '';
+        note.required = !simple && !customer;
+        note.labels[0].textContent = note.required ? (es?'¿Qué pasó? *':'What happened? *') :
+            (es?'Nota opcional':'Optional note');
+        const dealStatus = document.getElementById('dq-res-deal-status');
+        for (const el of [stage,dealStatus]) el.parentElement.hidden = false;
+        options.hidden = !lead && !deal && !customer;
         if (options.hidden) return;
-        options.innerHTML = bookingButton(item);
+        const chips = document.createElement('div');
+        chips.className = 'dq-outcomes';
+        if (simple || customer) options.append(chips);
+        function choice(label, apply) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.textContent = label;
+            b.setAttribute('aria-pressed','false');
+            b.onclick = () => {
+                for (const child of chips.children) child.setAttribute('aria-pressed', String(child === b));
+                apply();
+            };
+            chips.append(b);
+            return b;
+        }
+        if (customer) {
+            for (const text of es?['Hablé con el cliente','No contestó']:['Spoke to customer','No answer']) {
+                choice(text, () => {
+                    note.dataset.suggestion = text;
+                    if (text === 'No contestó' || text === 'No answer') setDailyQueueNextActionPreset(1);
+                    else clearDailyQueueCustomerReschedule();
+                });
+            }
+            return;
+        }
         if (lead && hasModule('COMMERCE')) {
             const quote = document.createElement('button');
             quote.type = 'button';
@@ -126,9 +158,7 @@
             };
             options.append(quote);
         }
-        const note = document.getElementById('dq-res-note');
-        note.dataset.suggestion = '';
-        const select = lead ? stage : document.getElementById('dq-res-deal-status');
+        const select = lead ? stage : dealStatus;
         if (lead) {
             const names = es
                 ? {'':'Otro resultado', CONTACT_ATTEMPTED:'No contestó', CONTACTED:'Está interesado', NURTURE:'Volver a contactar', LOST:'No le interesa'}
@@ -144,10 +174,25 @@
             syncDailyQueueResultStageUI();
             if (!simple) return;
             if (!note.value.trim() || note.value === note.dataset.suggestion) {
-                note.value = select.value ? select.selectedOptions[0].textContent : '';
-                note.dataset.suggestion = note.value;
+                note.dataset.suggestion = select.value ? select.selectedOptions[0].textContent : '';
             }
         };
+        if (simple) {
+            select.parentElement.hidden = true;
+            for (const opt of select.options) {
+                if (opt.disabled || opt.hidden) continue;
+                const b = choice(opt.textContent, () => {
+                    select.value = opt.value;
+                    select.dispatchEvent(new Event('change'));
+                    if (opt.value === 'CONTACT_ATTEMPTED') {
+                        document.getElementById('dq-res-channel').value = 'call';
+                        setDailyQueueNextActionPreset(1);
+                    }
+                });
+                b.setAttribute('aria-pressed',String(opt.selected));
+                if (opt.selected && opt.value) note.dataset.suggestion = opt.textContent;
+            }
+        }
     }
 
     const descriptions = {
@@ -170,6 +215,7 @@
     window.priorityReason=code=>descriptions[code]?.[_isEs()?0:1] || '';
     const deferred = new Set();
     window.openPriorityQueue=(filter='all')=>{
+        DailyPlan.today();
         dqState.filter=filter;
         switchTab('daily-queue');
     };
@@ -248,12 +294,15 @@
 
         const waBtnLabel = item.phone ? 'WhatsApp' : (isEs ? 'Preparar mensaje' : 'Prepare message');
         const resBtnLabel = isEs ? 'Registrar resultado' : 'Log Result';
+        const digits = String(item.phone || '').replace(/[^0-9+]/g,'');
+        const call = canAct && /^\+?\d{7,15}$/.test(digits) && ['lead','deal','customer'].includes(item.entity_type);
+        const plan = canAct && DailyPlan.canPlan(item);
         const activity = item.activity_type === 'MEETING' ? (isEs ? 'Cita' : 'Meeting')
             : item.activity_type === 'CALL' ? (isEs ? 'Llamada' : 'Call') : '';
         const title = String(item.entity_type === 'lead' && typeof tEnum === 'function'
             ? tEnum(item.title || '') : item.title || '').trim();
         const subject = title.replace(/^(cotización|quote)\s*·\s*/i, '');
-        const task = [activity || label, item.provider_name, subject && !/^general$/i.test(subject) ? subject : '']
+        const task = [activity || label, item.provider_name, item.entity_type === 'customer' ? (subject.match(/\(\+.*\)/)?.[0] || '') : subject && !/^general$/i.test(subject) ? subject : '']
             .filter(Boolean).join(' · ');
         const phone = item.phone ? (typeof renderPhoneLink === 'function'
             ? renderPhoneLink(item.phone) : _esc(item.phone)) : (isEs ? 'Sin teléfono registrado' : 'No phone on file');
@@ -269,6 +318,7 @@
                     ${amountStr ? `<strong>${_esc(amountStr)}</strong>` : ''}
                 </div>
                 <p>${_esc(task)}</p>
+                ${item.last_note && plan ? `<p class="dq-preview">${_esc(noteText)}</p>` : ''}
                 <p class="dq-time${overdue ? ' dq-late' : ''}">${urgency && blockType === 'collections' ? _esc(urgency) + ' · ' : ''}${dateLabel}</p>
                     ${item.entity_type === 'loan' && item.installment_count > 1 ? `
                         <p class="text-xs text-slate-600">${isEs
@@ -277,10 +327,12 @@
                             <strong>${_esc(_fmtAmount(item.first_installment_cents, item.currency))}</strong>.
                         </p>` : ''}
                 ${canAct ? `
-                <div class="dq-actions">
+                <div class="dq-actions${call?' dq-has-call':''}">
+                    ${call?`<a href="tel:${digits}">${isEs?'Llamar':'Call'}</a>`:''}
                     ${bookingButton(item)}
                     <button type="button" class="dq-message" onclick="triggerDailyQueueNudge('${_esc(item.entity_type)}', ${Number(item.entity_id)}, this)">${waBtnLabel}</button>
                 </div>` : ''}
+                ${plan ? `<button class="dq-next" type="button" onclick="openDailyPlan('${item.entity_type}',${Number(item.entity_id)})">${isEs?'Próximo seguimiento':'Next follow-up'}</button>` : ''}
                 <div class="dq-footer">
                     ${canAct ? `<button type="button" onclick="openDailyQueueResultModal('${_esc(item.entity_type)}', ${Number(item.entity_id)})">${resBtnLabel}</button>` : ''}
                     <details class="dq-more">
@@ -292,10 +344,7 @@
                             <p>${_esc(noteText)}</p>
                         </div>
                         ${canAct && item.entity_type === 'deal' ? `
-                    <div class="grid grid-cols-3 gap-1.5" data-dq-deal-quick-actions="${Number(item.entity_id)}">
-                        <button type="button" onclick="quickRescheduleDealDays(${Number(item.entity_id)}, 3, this)" class="py-1.5 px-1.5 sm:px-2 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-semibold whitespace-nowrap transition">
-                            ${isEs ? 'Reagendar +3d' : '+3d Follow-up'}
-                        </button>
+                    <div class="grid grid-cols-2 gap-1.5" data-dq-deal-quick-actions="${Number(item.entity_id)}">
                         <button type="button" onclick="quickCloseDeal(${Number(item.entity_id)}, 'closed_won', this)" class="py-1.5 px-1.5 sm:px-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-semibold whitespace-nowrap transition">
                             ${isEs ? '✓ Aceptada' : '✓ Accepted'}
                         </button>
@@ -375,7 +424,7 @@
                 .sort((a,b)=>Number(deferred.has(id(a)))-Number(deferred.has(id(b))));
             list.innerHTML=shown.map((r,i)=>{
                 const delayed=deferred.has(id(r));
-                const label=delayed?(_isEs()?'Restaurar':'Restore'):(_isEs()?'Dejar para después':'Move to end');
+                const label=delayed?(_isEs()?'Restaurar':'Restore'):(_isEs()?'Mover al final':'Move to end');
                 return `<section class="dq-ranked-row">
                     <div class="dq-why"><span>${_esc(priorityReason(r.reason))}${r.expires_soon?_esc((_isEs()?' · Vence ':' · Expires ')+r.expires_soon):''}${r.reason==='return' && data.reminders?' · '+Number(data.reminders.return_days)+(_isEs()?' días o más':' days or more'):''}</span>
                     <button type="button" data-defer="${i}" aria-pressed="${delayed}">${label}</button></div>
@@ -455,6 +504,7 @@
     function renderDailyQueue(data) {
         if (!data || typeof data !== 'object') return;
         const isEs = _isEs();
+        DailyPlan.labels();
         dqState.itemsByKey.clear();
 
         const dueToday = Array.isArray(data.due_today) ? data.due_today : [];
@@ -560,6 +610,8 @@
     window.resetDailyQueue = () => {
         queueSession++;
         deferred.clear();
+        DailyPlan.reset();
+        closeDailyQueueResultModal();
         drawRules(null);
         const ranked=document.getElementById('dq-ranked');
         ranked.onclick=null;
@@ -575,6 +627,7 @@
         document.getElementById('side-badge-daily-queue')?.classList.add('hidden');
     };
     async function loadDailyQueue() {
+        DailyPlan.refresh();
         // A booking or role change can require fresh data while an older read is pending.
         const request = ++dqState.requestId;
         const errBox = document.getElementById('dq-error-box');
@@ -668,66 +721,6 @@
         wrap.querySelectorAll('button').forEach(b => {
             b.disabled = Boolean(disabled);
         });
-    }
-
-    function _buildCalendarOffsetLocalIso(baseIso, offsetDays) {
-        return _localDateTimeValueFromOffsetDays(offsetDays, baseIso);
-    }
-
-    async function quickRescheduleDealDays(dealId, days, btnEl) {
-        const numId = Number(dealId);
-        if (!Number.isSafeInteger(numId) || numId <= 0 || dqState.busyDealIds.has(numId)) return;
-        const isEs = _isEs();
-        const item = dqState.itemsByKey.get(`deal:${numId}`) || null;
-        const targetLocalIso = _buildCalendarOffsetLocalIso(item?.next_action_at || null, Number(days || 3));
-
-        dqState.busyDealIds.add(numId);
-        _setDealQuickActionsDisabled(numId, true);
-        const prevTxt = btnEl ? btnEl.innerText : '';
-        if (btnEl) btnEl.innerText = isEs ? 'Guardando...' : 'Saving...';
-
-        try {
-            const csrf = typeof getCookie === 'function' ? getCookie('csrf_token') : null;
-            const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
-            if (csrf) headers['X-CSRF-Token'] = csrf;
-
-            const res = await fetch(`/api/daily-queue/deal/${numId}/result`, {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers,
-                body: JSON.stringify({
-                    note: isEs ? `Seguimiento reagendado +${days} días` : `Follow-up rescheduled +${days} days`,
-                    channel: 'note',
-                    stage: 'follow_up',
-                    next_action_at: targetLocalIso,
-                }),
-            });
-            if (res.status === 401) {
-                if (typeof mostrarAuthView === 'function') mostrarAuthView();
-                return;
-            }
-            const data = await res.json().catch(() => ({}));
-            if (!res.ok) {
-                throw new Error(data?.detail || `HTTP ${res.status}`);
-            }
-            if (typeof NuraUI !== 'undefined' && NuraUI.toast) {
-                NuraUI.toast(
-                    isEs ? `Cotización ${data.quote_number || ''} reagendada +${days} días.` : `Quote ${data.quote_number || ''} rescheduled +${days} days.`,
-                    { type: 'success' }
-                );
-            }
-            await loadDailyQueue();
-            if (typeof loadCommerceQuotes === 'function') loadCommerceQuotes();
-            if (typeof loadDashboardSummary === 'function') loadDashboardSummary();
-        } catch (err) {
-            if (typeof NuraUI !== 'undefined' && NuraUI.toast) {
-                NuraUI.toast(err.message || (isEs ? 'No se pudo reagendar.' : 'Could not reschedule.'), { type: 'error' });
-            }
-        } finally {
-            dqState.busyDealIds.delete(numId);
-            _setDealQuickActionsDisabled(numId, false);
-            if (btnEl && document.body.contains(btnEl)) btnEl.innerText = prevTxt;
-        }
     }
 
     async function quickCloseDeal(dealId, targetStatus, btnEl) {
@@ -957,7 +950,9 @@
 
         const entityType = document.getElementById('dq-res-entity-type').value;
         const entityId = Number(document.getElementById('dq-res-entity-id').value);
-        const note = (document.getElementById('dq-res-note').value || '').trim();
+        const memo = document.getElementById('dq-res-note');
+        const note = memo.value.trim() || memo.dataset.suggestion ||
+            (isEs ? 'Seguimiento registrado' : 'Follow-up recorded');
         const channel = document.getElementById('dq-res-channel').value || 'note';
 
         const body = { note, channel };
@@ -1059,6 +1054,8 @@
     }
 
     function rerenderDailyQueueOnLangChange() {
+        DailyPlan.translate();
+        DailyPlan.refresh();
         if (dqState.lastPayload) {
             renderDailyQueue(dqState.lastPayload);
         }
@@ -1066,7 +1063,10 @@
 
     window.loadDailyQueue = loadDailyQueue;
     window.triggerDailyQueueNudge = triggerDailyQueueNudge;
-    window.quickRescheduleDealDays = quickRescheduleDealDays;
+    window.openDailyPlan = (type,id) => {
+        const item = dqState.itemsByKey.get(type+':'+id);
+        if (item) DailyPlan.open(item);
+    };
     window.quickCloseDeal = quickCloseDeal;
     window.openDailyQueueResultModal = openDailyQueueResultModal;
     window.closeDailyQueueResultModal = closeDailyQueueResultModal;

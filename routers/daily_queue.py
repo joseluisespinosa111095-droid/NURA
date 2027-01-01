@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException, Request
+from typing import Literal
+from services import daily_plan
+from fastapi import APIRouter, Query, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from core.config import logger
@@ -265,7 +267,8 @@ def post_daily_queue_result(
             actor=current_user,
             resource_id=str(entity_id),
             ip_address=ip,
-            details={"channel": res["channel"], "stage": res["stage"] or "N/A"},
+            details={"channel": res["channel"], "stage": res["stage"] or "N/A",
+                     "rescheduled_at": res.get("next_action_at"), "activity_type": res["channel"]},
             commit=False,
         )
         db.commit()
@@ -281,3 +284,40 @@ def post_daily_queue_result(
         db.rollback()
         logger.exception("Failed to record daily-queue follow-up result")
         raise HTTPException(status_code=500, detail="Could not record follow-up result.")
+
+
+class CallPlan(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    mode: Literal["contact", "postpone", "undo"]
+    expected_at: str | None = Field(max_length=48)
+    next_action_at: str | None = Field(default=None, max_length=48)
+    interaction_id: int | None = Field(default=None, gt=0)
+    undo_id: int | None = Field(default=None, gt=0)
+    note: str | None = Field(default=None, max_length=2000)
+
+
+@router.get("/api/daily-queue/plan/{view}", dependencies=[Depends(require_core_module)])
+def read_plan(view: Literal["upcoming", "completed"], offset: int = Query(default=0, ge=0),
+              db: Session = Depends(get_db), user: UserModel = Depends(require_commercial_tenant),
+              enabled: list[str] = Depends(request_module_codes)):
+    if view == "completed":
+        return daily_plan.completed(db, user, enabled)
+    return daily_plan.upcoming(db, user.tenant_id, enabled, offset)
+
+
+@router.post("/api/daily-queue/{kind}/{key}/plan",
+             dependencies=[Depends(verify_csrf), Depends(require_core_module)])
+def move_call(kind: Literal["lead", "deal", "customer"], key: int, payload: CallPlan, request: Request,
+              user: UserModel = Depends(require_roles(
+                  "OWNER_ADMIN", "SALES_AGENT", "CREDIT_ADVISOR", "OPERATIONS_OFFICER")),
+              enabled: list[str] = Depends(request_module_codes), db: Session = Depends(get_db)):
+    if (kind != "customer" and user.role == "OPERATIONS_OFFICER") or (
+            kind == "deal" and "COMMERCE" not in enabled):
+        raise HTTPException(403, "Sin permiso para este seguimiento.")
+    ip = get_client_ip(request)
+    try:
+        result = daily_plan.plan_call(db, user, kind, key, payload, ip)
+        db.commit()
+        return result
+    except DailyQueueError as exc:
+        _raise_queue_http_error(db, exc, current_user=user, ip=ip, entity_type=kind, entity_id=key)
