@@ -79,7 +79,7 @@
 }
 
 #home-progress[hidden] { display:none!important }
-#home-progress { padding:clamp(15px,1.5vw,22px); color:var(--nura-text-primary) }
+#home-progress { container-type:inline-size; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; padding:clamp(15px,1.5vw,22px); color:var(--nura-text-primary) }
 #home-progress .home-line button { min-height:44px; color:var(--nura-link) }
 #home-progress h3 { font-size:14px; font-weight:650; padding-bottom:8px }
 #home-progress progress { display:block; margin:4px 0 8px }

@@ -14,16 +14,18 @@ def test_home_keeps_appointments_first_and_scopes_sales_by_module_and_role():
         applyShellMode(false, user);
         NuraHome.render({active_customers:4}, {local_time:'2026-12-15T10:00:00-08:00',
             sales:{received_today:125015,received_month:950000,sold_month:1000000,sold_today:200000}});
-        const tasks = byId('home-tasks');
-        const panel = byId('dash-commerce-section');
-        const select = panel.querySelector('select');
-        const before = panel.querySelector('.home-stats').textContent;
-        select.value = 'today';
-        select.dispatchEvent(new Event('change'));
-        const after = panel.querySelector('.home-stats').textContent;
-        const cash = panel.querySelector('[data-home=todayReceipts]');
-        const daily = cash.getClientRects().length && cash.innerText.includes('$1,250.15')
-            && panel.innerText.split('$1,250.15').length===2;
+        const tasks = byId('executive-day');
+        const panel = byId('executive-sales');
+        const figures = panel.querySelector('.day-figures');
+        const [today,month] = panel.querySelectorAll('.day-toggle button');
+        const firstPeriod = today.getAttribute('aria-pressed') === 'true';
+        month.click();
+        const before = figures.textContent;
+        today.click();
+        const after = figures.textContent;
+        const cash = figures.querySelector('button:last-child');
+        const daily = firstPeriod && cash.getClientRects().length && cash.innerText.includes('$1,250.15')
+            && panel.innerText.split('$1,250.15').length===2 && !byId('dash-commerce-section').getClientRects().length;
         const first = byId('dash-today-appointments-card').compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING;
         const heading = byId('dash-main-title').textContent;
         const unique = ['top-btn-new-commerce-quote','dash-new-quote'].filter(id=>byId(id).getClientRects().length).length;
