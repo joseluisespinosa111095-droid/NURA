@@ -132,9 +132,10 @@ const InboxReplies = (() => {
         async function submit(){
             const text=input.value.trim();
             if(!text||!valid()||busy||stale||send.disabled)return;
-            const data={reply_to:r.whatsapp.reply_to,last_id:r.messages.at(-1).id,body:text,confirm:true,chat:true};
+            const data={reply_to:r.whatsapp.reply_to,last_id:r.messages.at(-1).id,body:text,confirm:true};
             const quote=selected.get();
             if(quote)data.message_id=quote.id;
+            else data.chat=true;
             selected.set(null);
             busy=true;
             sequence++;

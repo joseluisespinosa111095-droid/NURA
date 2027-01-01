@@ -2,7 +2,7 @@ from datetime import date, datetime, timezone
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, AwareDatetime, NaiveDatetime, model_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -240,3 +240,16 @@ def close_register(payload: CashCount, user: UserModel = Depends(cashier), db: S
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(409, "Revisa el último corte antes de continuar.") from exc
+
+
+@router.get("/monthly-report")
+def monthly_report(response: Response, month: str | None = Query(None, pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$"),
+                   user: UserModel = Depends(require_roles("OWNER_ADMIN")), db: Session = Depends(get_db)):
+    from services.monthly_report import cutoff_for, report
+    response.headers["Cache-Control"] = "private, no-store"
+    now = datetime.now(get_crm_timezone())
+    try:
+        cutoff = cutoff_for(month, now)
+    except (ValueError, OverflowError):
+        raise HTTPException(422, "Mes no disponible.") from None
+    return dict(report(db, user.tenant_id, cutoff, current=cutoff == now), latest_month=now.strftime("%Y-%m"))

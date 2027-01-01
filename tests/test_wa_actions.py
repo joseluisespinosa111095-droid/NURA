@@ -120,7 +120,7 @@ def test_no_retry_for_receipt_or_expired_action(channel, graph, d1_env):
 
 
 @pytest.mark.parametrize("width", [390, 1280])
-def test_browser_message_controls(width):
+def test_browser_message_controls(width, channel, graph, monkeypatch):
     from tests.test_broker_frontend import _run_cdp_eval
     result = _run_cdp_eval("""(async()=>{
         const get=s=>document.querySelector(s), click=s=>get(s).click();
@@ -183,6 +183,35 @@ def test_browser_message_controls(width):
         click('#ib-close');click('.ib-more summary');click('#ib-pin');
         await wait(()=>get('button[data-pin=true]'));
         check.pin=writes.length===3;
-        return check;
+        editor.value='Sin cita';editor.dispatchEvent(new Event('input'));
+        click('#ib-wa-send');await wait(()=>get('[data-message="17"]'));
+        return {check,writes};
     })()""",viewport_width=width)
-    assert len(result)==10 and all(result.values()),result
+    assert len(result["check"]) == 10 and all(result["check"].values()), result
+
+    # Replay the browser's JSON through the real routes, mapping only the
+    # synthetic thread and message IDs. The first rejection enables one retry.
+    c, h, link, *_ = channel
+    thread = link(msg())
+    view, api = urls(thread)
+    original = position(c, view)["reply_to"]
+    assert len(result["writes"]) == 4
+    for i, request in enumerate(result["writes"]):
+        data = request["data"]
+        assert data["last_id"] == 13 + i and data["reply_to"] == 13
+        data.update(position(c, view))
+        if "message_id" in data:
+            assert data["message_id"] == 13
+            data["message_id"] = original
+        path = request["url"].replace("/threads/21/", f"/threads/{thread}/")
+        assert path == api + ["/action", "/retry", "/action", "/reply"][i]
+        with monkeypatch.context() as patch:
+            if i == 0:
+                patch.setattr(wa_replies, "submit", lambda *_: ("failed", None, 10))
+            res = c.post(path, headers=h, json=data)
+        assert res.is_success, res.text
+        assert res.json()["state"] == ("failed" if i == 0 else "accepted")
+    quoted, reaction, normal = graph[1]
+    assert quoted["context"]["message_id"] == reaction["reaction"]["message_id"] == "wamid.1"
+    assert quoted["text"]["body"] == "Con cita"
+    assert normal["text"]["body"] == "Sin cita" and "context" not in normal

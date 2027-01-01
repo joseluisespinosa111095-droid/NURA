@@ -126,6 +126,19 @@ For example, a threshold of 180 days gives a return window of 180–270 days aft
 | `POST /api/daily-queue/reminders` | Owner only. Submit the three integer settings, current `revision` and CSRF header. Refresh after HTTP 409 to review another editor’s changes. |
 | `GET /api/directory/{kind}/{id}` | Contact profile with at most one recommended next action. Existing role checks apply to sales and collections. |
 
+### Reporte comercial mensual
+
+Con el rol de propietario y el módulo Comercio, abre **Comercial → Resultados → Reporte mensual**. La pestaña **Actividad** conserva los filtros de siempre. Usa las flechas o el selector para consultar otro mes. Los importes están en MXN y el corte sigue la hora del negocio.
+
+- **Ventas y ticket promedio** incluyen ventas directas y ventas vinculadas a cotizaciones. El ticket divide el importe vendido entre el número de ventas.
+- **Conversión** cuenta las cotizaciones creadas en el mes que ya tenían una venta registrada al corte. Marcar una cotización como ganada no basta. El indicador muestra un guion cuando no hay cotizaciones.
+- **Productos y servicios** agrupa las descripciones guardadas en las ventas. Puedes ordenar por importe después de descuentos o por cantidad. Las ventas sin desglose verificable se cuentan en el total y se indican aparte.
+- **Cobranza** separa los pagos de ventas del mes de los pagos de ventas anteriores. Abre **Por forma de pago** para consultar el desglose. El saldo vencido forma parte del total por cobrar y solo incluye cuotas con fecha anterior al día del corte.
+
+El mes en curso se compara hasta el mismo día y hora del mes anterior, con límite en su último instante. Los meses cerrados se comparan completos. La variación de conversión se expresa en puntos porcentuales.
+
+`GET /api/commerce/monthly-report?month=YYYY-MM` returns owner-only aggregates in integer MXN cents, quantities in hundredths and conversion in basis points. Omit the month for the current period. The report uses existing commercial records without an AI request or a schema change.
+
 ### Sales and daily cash reconciliation
 
 A won quote still needs a sale record. Direct sales use `POST /api/commerce/sales` with integer MXN cents, quantities in hundredths, a per-line discount in cents and a retry key. Repeating a sale creates an editable draft with historical prices and no discounts. Payment plans require a customer.
