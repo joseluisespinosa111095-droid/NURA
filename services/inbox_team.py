@@ -7,7 +7,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 
-from models import (InboxAssignment as Assignment, InboxMessage as Message, InboxRead as Read,
+from models import (WhatsAppChatAction as Action, InboxPin, InboxAssignment as Assignment, InboxMessage as Message, InboxRead as Read,
                     InboxThread as Thread, UserModel as User, WhatsAppInboxReply as Reply)
 from services.audit import record_audit_event
 
@@ -43,7 +43,9 @@ def with_team(query, user, assignee=None, unread_only=False, thread_id=None):
     )).outerjoin(User, and_(
         eligible(user.tenant_id), User.id == Assignment.assigned_user_id
     )).outerjoin(counts, counts.c.thread_id == Thread.id).add_columns(
-        User.id, User.full_name, Assignment.revision, counts.c.unread)
+        User.id, User.full_name, Assignment.revision, counts.c.unread, InboxPin.thread_id).outerjoin(
+        InboxPin, and_(InboxPin.tenant_id == user.tenant_id, InboxPin.user_id == user.id,
+                       InboxPin.thread_id == Thread.id))
     if assignee == "unassigned":
         q = q.filter(User.id.is_(None))
     elif assignee:
@@ -53,9 +55,33 @@ def with_team(query, user, assignee=None, unread_only=False, thread_id=None):
     return q
 
 
-def metadata(assigned, name, revision, unread_count):
+def metadata(assigned, name, revision, unread_count, pinned):
     return dict(assigned_user_id=assigned, assigned_name=name, revision=revision or 0,
-                unread=unread_count or 0)
+                unread=unread_count or 0, pinned=bool(pinned))
+
+
+def personal(db, user, thread_id, action, last_id):
+    keys = dict(tenant_id=user.tenant_id, user_id=user.id, thread_id=thread_id)
+    if action == "pin":
+        insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else pg_insert
+        db.execute(insert(InboxPin).values(**keys).on_conflict_do_nothing())
+    elif action == "unpin":
+        db.query(InboxPin).filter_by(**keys).delete()
+    else:
+        messages = db.query(Message.id).filter_by(tenant_id=user.tenant_id, thread_id=thread_id)
+        newest = messages.order_by(Message.id.desc()).first()
+        incoming = messages.filter_by(direction="incoming").order_by(Message.id.desc()).first()
+        if not incoming or not newest or newest.id != last_id:
+            raise HTTPException(409, "Review the latest message")
+        # Move only this reader's cursor, preserving any earlier unread messages.
+        cursor = db.query(Read).filter_by(**keys).with_for_update().first()
+        if cursor and cursor.through_id >= incoming.id:
+            if incoming.id == 1:
+                db.delete(cursor)
+            else:
+                cursor.through_id = incoming.id - 1
+    db.commit()
+    return dict(id=thread_id)
 
 
 def mark_read(db, user, thread_id, last_id):
@@ -108,13 +134,15 @@ def timings(db, tenant, ids):
     """Group consecutive incoming messages by the first successful reply that follows them."""
     if not ids:
         return {}
-    answered = and_(Message.direction == "outgoing", Reply.appointment_id.is_(None),
+    answered = and_(Message.direction == "outgoing", Reply.appointment_id.is_(None), Action.reaction.isnot(True),
                     or_(Reply.id.is_(None), Reply.state.in_(("sent", "delivered", "read"))))
     next_reply = func.min(case((answered, Message.id))).over(
         partition_by=Message.thread_id, order_by=Message.id, rows=(0, None))
     events = select(Message.thread_id, Message.direction, Message.id, Message.created,
                     next_reply.label("reply_id")).outerjoin(
         Reply, and_(Reply.tenant_id == tenant, Reply.outgoing_key == Message.request_key)
+    ).outerjoin(
+        Action, and_(Action.tenant_id == tenant, Action.outgoing_key == Reply.outgoing_key)
     ).where(Message.tenant_id == tenant, Message.thread_id.in_(ids),
             Message.direction != "note").subquery().c
     # At most one unanswered round and the most recent completed round are needed.

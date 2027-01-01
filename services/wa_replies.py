@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 
 from models import (CustomerModel, LeadModel, InboxThread as Thread, InboxMessage as Message,
                     WhatsAppInboxEvent as Event, WhatsAppInboxReply as Reply,
-                    WhatsAppInboxBlock as Block, WhatsAppPendingReply as Private)
+                    WhatsAppChatAction, WhatsAppInboxBlock as Block, WhatsAppPendingReply as Private)
 from services import wa_errors
 from services.audit import record_audit_event
 from services.wa_webhook import bindings, inbox_routes, scope_key, valid_id
@@ -309,7 +309,7 @@ def send(db, user, thread_id, data):
                               after_message_id=data.last_id if data.chat else None)
 
 
-def reserve_and_submit(db, user, thread, event, cfg, body, content, *, after_message_id=None, media=None, **reminder):
+def reserve_and_submit(db, user, thread, event, cfg, body, content, *, after_message_id=None, media=None, action=None, **reminder):
     tenant, thread_id, key = user.tenant_id, thread.id, str(uuid4())
     if cfg.get("pilot"):
         if reminder or event.phone not in cfg["allowed"] or event.binding != cfg["binding"]:
@@ -331,8 +331,11 @@ def reserve_and_submit(db, user, thread, event, cfg, body, content, *, after_mes
                      outgoing_key=key, after_message_id=after_message_id, state="pending", **reminder)
         db.add(item)
         db.flush()
-        action = "WA_INBOX_REMINDER" if reminder else "WA_INBOX_REPLY"
-        record_audit_event(db, action, "wa_inbox_replies", "SUCCESS", actor=user,
+        if action:
+            db.add(WhatsAppChatAction(tenant_id=tenant, outgoing_key=key, **action))
+            db.flush()
+        audit_action = "WA_INBOX_REMINDER" if reminder else "WA_INBOX_REPLY"
+        record_audit_event(db, audit_action, "wa_inbox_replies", "SUCCESS", actor=user,
                            resource_id=str(item.id), details={"stage": "reserved"}, commit=False)
         # Durable single attempt. No open transaction during provider I/O.
         db.commit()
@@ -403,7 +406,8 @@ def receipt(db, tenant, binding, status, *, pilot=None):
     item.meta_error_code = wa_errors.receipt_code(status) if state == "failed" else None
     item.provider_id, item.state = mid, state
     db.flush()
-    if private or item.appointment_id is not None:
+    if private or item.appointment_id is not None or db.query(WhatsAppChatAction).filter_by(
+            tenant_id=tenant, outgoing_key=item.outgoing_key, reaction=True).first():
         return True  # A proactive reminder never answers a pending question.
     # A late receipt must not resolve a subsequent inbound or undo a manual resolution.
     sent = db.query(Message).filter_by(tenant_id=tenant, request_key=item.outgoing_key).one()

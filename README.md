@@ -2,7 +2,7 @@
 
 NURA CRM reúne conversaciones, citas, cotizaciones, ventas y cobros en el historial de cada cliente. Cada negocio tiene sus propios datos, permisos y módulos.
 
-**Estado al 30 de diciembre de 2026** · [WhatsApp en el Inbox · PR #60](https://github.com/joseluisespinosa111095-droid/NURA/pull/60) · Alembic `045`
+**Estado al 31 de diciembre de 2026** · [WhatsApp en el Inbox · PR #60](https://github.com/joseluisespinosa111095-droid/NURA/pull/60) · Alembic `046`
 
 [Guía rápida](#guía-rápida) · [WhatsApp](#whatsapp-en-el-inbox) · [Modules](#what-is-available) · [Local setup](#local-development) · [Deployment](#deployment-and-schema-checks) · [Tests](#tests)
 
@@ -59,6 +59,10 @@ La selección de un archivo o una cotización no envía nada por sí sola. Si ca
 El Inbox visible consulta el diagnóstico guardado cada minuto. Aparece una alerta interna si falta un permiso, cambia la asignación de la cuenta, se rechaza la credencial o pasan más de 17 minutos sin una lectura vigente. **Acceso limitado a plantillas** identifica la asignación de solo lectura. **Acceso sin verificar** indica que Meta no confirmó la asignación. Los avisos del perfil o de facturación pueden coexistir con una respuesta entregada. Las alertas no cambian los permisos ni bloquean o reintentan envíos.
 
 **Historial de 48 horas.** El gráfico resume 192 intervalos de 15 minutos. Cada barra toma el estado de mayor prioridad en cuatro intervalos. Los huecos corresponden a periodos sin datos. El historial empieza con el despliegue de la versión 045 y sobrevive a reinicios. Mide las comprobaciones de acceso, no el porcentaje de mensajes entregados. El panel separa hasta ocho estados consecutivos distintos de los últimos diez intentos de envío, sin teléfonos ni contenido. Operativo requiere una consulta válida y que el último envío esté entregado o leído, tenga menos de 24 horas y sea posterior al arranque.
+
+**Herramientas del chat (046).** En una conversación vinculada, abre **•••** para buscar texto en el historial completo, fijar el chat o marcarlo como no leído. Las dos últimas acciones solo afectan tu bandeja. Toca **↩** en un mensaje recibido por WhatsApp para responder con cita o elegir una de seis reacciones y confirmar. El servidor comprueba la identidad del remitente y la ventana de respuesta en cada envío. Las reacciones recibidas se muestran sobre la respuesta correspondiente y no amplían esa ventana.
+
+Las fotos tienen miniaturas privadas. Toca la imagen para abrirla. El encabezado muestra el tiempo restante para responder. Si Meta rechazó directamente el último envío y no le asignó identificador, puedes confirmar **Reintentar** una vez. Se vuelve a enviar el contenido original, incluidos los archivos. Si el resultado es incierto o el rechazo llegó después de que Meta aceptara el mensaje, revisa el historial. NURA nunca reintenta automáticamente.
 
 **Validación del piloto.** Las pruebas automáticas usan WhatsApp simulado. En el piloto se confirmó la entrega de texto y de una foto saliente. Faltan pruebas reales de recepción de adjuntos, videos, audios, documentos, cotizaciones, micrófono y reproducción en iPhone.
 
@@ -214,7 +218,7 @@ Owners, sales agents and credit advisors can manage items. Operations officers h
 |---|---|
 | [main.py](main.py), [index.html](index.html) | Application assembly and router registration, SPA markup and authoritative script loading order |
 | [core](core), [dependencies](dependencies), [schemas](schemas) | Configuration, security, schema checks, session, permissions and request contracts |
-| [db_config.py](db_config.py), [models.py](models.py), [alembic/versions](alembic/versions) | Connection settings, ORM and migrations 001–045 |
+| [db_config.py](db_config.py), [models.py](models.py), [alembic/versions](alembic/versions) | Connection settings, ORM and migrations 001–046 |
 | [routers](routers) | HTTP endpoints. Calendar lives in leads, sales under /api/commerce |
 | [services](services), [services/external](services/external) | Domain rules, serializers, audit and provider adapters |
 | [static/css](static/css), [static/js](static/js) | app.css and real-estate.css, directory.css, inbox.css, integrations.css, scripts 00–20 including 09b |
@@ -237,10 +241,11 @@ Names below are file stems. A row groups related code for navigation. It does no
 
 ### Schema and documentation precedence
 
-The single expected head is **045**. Check [core/config.py](core/config.py), [core/schema_guard.py](core/schema_guard.py) and [the migration chain](alembic/versions) together. Back up the database and verify restoration before a downgrade.
+The single expected head is **046**. Check [core/config.py](core/config.py), [core/schema_guard.py](core/schema_guard.py) and [the migration chain](alembic/versions) together. Back up the database and verify restoration before a downgrade.
 
 | Revision | Change | Data removed on downgrade |
 |---|---|---|
+| [046](alembic/versions/046_inbox_actions.py) | Conversation controls | Personal pins, quoted messages, reactions and single manual retry |
 | [045](alembic/versions/045_wa_health.py) | Restricted WhatsApp monitor | Per-tenant and per-line access checks in 15-minute slots |
 | [044](alembic/versions/044_wa_rejections.py) | WhatsApp delivery diagnostics | Numeric rejection codes only |
 | [043](alembic/versions/043_wa_media.py) | Private WhatsApp attachments | Downgrade blocked while files or pending downloads exist |

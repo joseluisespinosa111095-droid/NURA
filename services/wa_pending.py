@@ -60,6 +60,7 @@ def detail(db, user, event):
                      delivery=wa.display_state(m.state, m.created), **wa_errors.diagnostic(m.state, m.meta_error_code)) for m in sent)
     rows.sort(key=lambda m: m["created"])
     return dict(**snapshot(events, sent), messages=rows, phone=latest.phone,
+                until=wa.utc(latest.created) + timedelta(hours=24),
                 reason=reason(db, wa.configuration(user), events, sent))
 
 

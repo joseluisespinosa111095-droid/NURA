@@ -13,9 +13,9 @@ from sqlalchemy.orm import Session
 from dependencies.auth import require_module, require_roles, verify_csrf
 from dependencies.db import get_db
 from models import (CustomerModel as Customer, LeadModel as Lead, UserModel as User,
-                    InboxThread as Thread, InboxMessage as Message, InboxTemplate as Template,
+                    InboxPin, InboxThread as Thread, InboxMessage as Message, InboxTemplate as Template,
                     WhatsAppInboxEvent as Event, WhatsAppInboxReply as Reply, WhatsAppContactLink)
-from services import inbox_team, wa_replies, wa_media, wa_errors
+from services import wa_actions, inbox_team, wa_replies, wa_media, wa_errors
 from services.audit import record_audit_event
 
 router = APIRouter(prefix="/api/inbox", dependencies=[Depends(require_module("CORE")), Depends(verify_csrf)])
@@ -136,6 +136,34 @@ def mark_read(key: int, data: Read, user: User = Depends(team), db: Session = De
     return inbox_team.mark_read(db, user, key, data.last_id)
 
 
+class Personal(Read):
+    action: Literal["pin", "unpin", "unread"]
+
+
+@router.post("/threads/{key}/personal")
+def personal(key: int, data: Personal, user: User = Depends(team), db: Session = Depends(get_db)):
+    find(db, user, Thread, key, True)
+    return inbox_team.personal(db, user, key, data.action, data.last_id)
+
+
+class Search(Input):
+    term: str = Field(min_length=1, max_length=120, pattern=r"^[^\x00]+$")
+    before: int | None = Field(default=None, gt=0, le=2147483647, strict=True)
+
+
+@router.post("/threads/{key}/search")
+def search_messages(key: int, data: Search, response: Response, user: User = Depends(team),
+                    db: Session = Depends(get_db)):
+    find(db, user, Thread, key)
+    response.headers["Cache-Control"] = "private, no-store"
+    q = db.query(Message).filter_by(tenant_id=user.tenant_id, thread_id=key)
+    if data.before:
+        q = q.filter(Message.id < data.before)
+    rows = q.filter(Message.body.icontains(data.term, autoescape=True)).order_by(Message.id.desc()).limit(21).all()
+    return dict(more=len(rows)>20, items=[dict(id=m.id, created=stamp(m.created),
+                direction=m.direction, body=m.body) for m in rows[:20]])
+
+
 @router.patch("/threads/{key}/assignment")
 def assign(key: int, data: Assignment, user: User = Depends(team), db: Session = Depends(get_db)):
     find(db, user, Thread, key, True)
@@ -165,7 +193,7 @@ def threads(search: str = Query("", max_length=120), state: State | None = None,
         q = q.filter(Thread.channel == channel)
     if term := search.strip():
         q = q.filter(name.icontains(term, autoescape=True))
-    rows = q.order_by(Thread.updated.desc(), Thread.id.desc()).offset((page-1)*30).limit(31).all()
+    rows = q.order_by(InboxPin.thread_id.isnot(None).desc(), Thread.updated.desc(), Thread.id.desc()).offset((page-1)*30).limit(31).all()
     metrics = inbox_team.timings(db, t, [row[0].id for row in rows[:30]])
     return dict(more=len(rows)>30, items=[
         dict(id=r.id, channel=r.channel, name=n, state=r.state, updated=stamp(r.updated), preview=b[:140],
@@ -211,6 +239,7 @@ def detail(key: int, response: Response, before: int | None = Query(None, gt=0),
         "in:"+str(eid) if eid else m.request_key for m,_,eid,*_rest in rows
     ]) if r.channel == "whatsapp" else {}
     wa = wa_replies.options(db, user, r) if before is None else None
+    actions = wa_actions.metadata(db, user, r, rows[:50], cfg, wa)
     remembered = None
     if before is None and user.role == "OWNER_ADMIN" and r.channel == "whatsapp":
         remembered = db.query(WhatsAppContactLink.source_key).filter_by(
@@ -218,7 +247,7 @@ def detail(key: int, response: Response, before: int | None = Query(None, gt=0),
     return dict(id=r.id, remembered=remembered, person=person(db,user,r), channel=r.channel, state=r.state, more=len(rows)>50,
                 **inbox_team.metadata(*info), **inbox_team.timings(db, user.tenant_id, [key]).get(key, {}),
                 whatsapp=wa, pause_external=before is None and wa_replies.pause_external(db, r, wa),
-                messages=[dict(**attachments.get("in:"+str(event_id) if event_id else m.request_key, {}),
+                messages=[dict(**actions.get(m.id, {}), **attachments.get("in:"+str(event_id) if event_id else m.request_key, {}),
                                **wa_errors.diagnostic(delivery, code if cfg and cfg.get("pilot")
                                                       and cfg["binding"] == binding else None),
                                id=m.id, body=m.body, direction=m.direction, author=a, created=stamp(m.created),

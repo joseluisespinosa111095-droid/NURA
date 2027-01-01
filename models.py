@@ -2083,3 +2083,40 @@ class WhatsAppHealthCheck(Base):
     issues = Column(JSON, nullable=False)
     permissions = Column(String(24), nullable=False)
     access = Column(String(24), nullable=False)
+
+
+class InboxPin(Base):
+    __tablename__ = "inbox_pins"
+    tenant_id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, primary_key=True)
+    thread_id = Column(Integer, primary_key=True)
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "thread_id"], ["inbox_threads.tenant_id", "inbox_threads.id"], ondelete="CASCADE"),
+        ForeignKeyConstraint(["tenant_id", "user_id"], ["users.tenant_id", "users.id"], ondelete="CASCADE"),
+    )
+
+
+class WhatsAppChatAction(Base):
+    __tablename__ = "wa_chat_actions"
+    tenant_id = Column(Integer, primary_key=True)
+    outgoing_key = Column(String(36), primary_key=True)
+    target_key = Column(String(36))
+    reaction = Column(Boolean, nullable=False)
+    retry_key = Column(String(36))
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "outgoing_key"], ["wa_inbox_replies.tenant_id", "wa_inbox_replies.outgoing_key"], ondelete="CASCADE"),
+        ForeignKeyConstraint(["tenant_id", "target_key"], ["inbox_messages.tenant_id", "inbox_messages.request_key"]),
+        ForeignKeyConstraint(["tenant_id", "retry_key"], ["wa_inbox_replies.tenant_id", "wa_inbox_replies.outgoing_key"]),
+        UniqueConstraint("tenant_id", "retry_key", name="uq_wa_manual_retry"),
+    )
+
+
+class WhatsAppPeerReaction(Base):
+    __tablename__ = "wa_peer_reactions"
+    tenant_id = Column(Integer, primary_key=True)
+    outgoing_key = Column(String(36), primary_key=True)
+    emoji = Column(String(32), nullable=False)
+    observed = Column(DateTime(timezone=True), nullable=False)
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "outgoing_key"], ["wa_inbox_replies.tenant_id", "wa_inbox_replies.outgoing_key"], ondelete="CASCADE"),
+    )

@@ -19,7 +19,7 @@ from models import (CustomerModel, LeadModel, TenantModel, UserModel, InboxThrea
                     WhatsAppPendingReply as Pending)
 from schemas.core_crm import CustomerCreateRequest
 from routers.customers import stage_customer
-from services import wa_files, wa_media, wa_live, wa_pending, wa_contacts, wa_webhook, wa_replies, wa_appointments
+from services import wa_actions, wa_files, wa_media, wa_live, wa_pending, wa_contacts, wa_webhook, wa_replies, wa_appointments
 from services.wa_webhook import bindings, scope_key
 from services.audit import record_audit_event
 from services.modules import is_module_enabled
@@ -87,6 +87,12 @@ def webhook(data: dict = Depends(authenticated_event), db: Session = Depends(get
             if not db.query(TenantModel.id).filter_by(id=tid, is_active=True).first():
                 continue
             for msg in wa_webhook.objects(value, "messages"):
+                if pilot and pilot.operator and msg.get("type") == "reaction":
+                    fields = parse_text(dict(msg, type="text", text={"body": "reaction"}))
+                    if fields and fields["phone"] in pilot.senders and wa_actions.receive(
+                            db, tid, scope_key(pair), fields, msg.get("reaction")):
+                        changed.add((tid, scope_key(pair)))
+                    continue
                 attachment = wa_media.incoming(msg) if pilot and pilot.operator else None
                 if attachment:
                     meta_file, caption = attachment
@@ -399,6 +405,24 @@ def reply(thread_id: int, data: ReplyText, response: Response, user: UserModel =
     return wa_replies.send(db, user, thread_id, data)
 
 
+class ChatAction(Confirm):
+    message_id: int = Field(gt=0, le=2147483647, strict=True)
+    emoji: Literal["👍", "❤️", "😂", "😮", "😢", "🙏"] | None = None
+    body: str | None = Field(default=None, min_length=1, max_length=3000, pattern=r"^[^\x00]+$")
+
+
+@router.post("/threads/{thread_id}/action", dependencies=review)
+def chat_action(thread_id: int, data: ChatAction, user: UserModel = Depends(owner), db: Session = Depends(get_db)):
+    if bool(data.body) == bool(data.emoji):
+        raise HTTPException(422)
+    return wa_actions.send(db, user, thread_id, data)
+
+
+@router.post("/threads/{thread_id}/retry", dependencies=review)
+def chat_retry(thread_id: int, data: Confirm, user: UserModel = Depends(owner), db: Session = Depends(get_db)):
+    return wa_actions.retry(db, user, thread_id, data)
+
+
 @router.post("/threads/{thread_id}/stop", dependencies=review)
 def stop(thread_id: int, data: Confirm, user: UserModel = Depends(operator), db: Session = Depends(get_db)):
     return wa_replies.stop(db, user, thread_id, data)
@@ -498,7 +522,9 @@ def read_media(key: str, preview: bool = False, user: UserModel = Depends(owner)
         raise HTTPException(404)
     item = wa_media.materialize(db, user, key)
     content, mime = item.content, item.mime
-    if preview and item.kind == "document" and mime != "application/pdf":
+    if preview and item.kind == "image":
+        content, mime = wa_files.thumbnail(content), "image/jpeg"
+    elif preview and item.kind == "document" and mime != "application/pdf":
         content = wa_files.office(content, item.filename.rsplit(".",1)[-1]).encode()
         mime = "text/plain"
     elif preview and mime == "audio/ogg":
