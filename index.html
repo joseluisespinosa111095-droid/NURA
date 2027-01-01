@@ -32,6 +32,7 @@
     <link rel="stylesheet" href="/static/css/team-calendar.css?v=1">
     <link rel="stylesheet" href="/static/css/real-estate.css?v=re041">
     <link rel="stylesheet" href="/static/css/business-insights.css?v=home-shared-1" media="screen">
+    <link rel="stylesheet" href="/static/css/platform-plan.css?v=1">
     <link rel="stylesheet" href="/static/css/monthly.css?v=home-shared-1">
     <link rel="stylesheet" href="/static/css/catalog-availability.css?v=1">
     <link rel="stylesheet" href="/static/css/appearance.css?v=appearance-2" media="screen">
@@ -4378,7 +4379,7 @@
             </div>
         </div>
 
-        <!-- 2. PLATFORM ORGANIZATION DETAIL MODAL (2 TABS: OVERVIEW & SETTINGS / USERS) -->
+        <!-- 2. PLATFORM ORGANIZATION DETAIL MODAL -->
         <div id="platform-org-detail-modal" role="dialog" aria-modal="true" aria-labelledby="plat-detail-title" class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[100] hidden flex items-center justify-center p-4 no-print">
             <div class="bg-white rounded-3xl p-6 w-full max-w-[680px] max-h-[90vh] flex flex-col shadow-2xl space-y-4">
                 <div class="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
@@ -4395,15 +4396,17 @@
                 </div>
 
                 <!-- Internal Tabs -->
-                <div class="flex items-center gap-2 border-b border-slate-100 pb-2" role="tablist">
+                <div class="flex flex-wrap items-center gap-2 border-b border-slate-100 pb-2" role="tablist">
                     <button type="button" id="plat-detail-tab-btn-overview" role="tab" aria-selected="true" onclick="switchPlatformDetailTab('overview')" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-900 text-white transition">Overview &amp; Settings</button>
                     <button type="button" id="plat-detail-tab-btn-users" role="tab" aria-selected="false" onclick="switchPlatformDetailTab('users')" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 transition">Users <span id="plat-detail-users-tab-count" class="ml-1 text-[10px] opacity-80">(0)</span></button>
+                    <button type="button" id="plat-detail-tab-btn-plan" role="tab" aria-selected="false" onclick="switchPlatformDetailTab('plan')" hidden>Plan y uso</button>
                 </div>
 
                 <div id="plat-detail-loading" class="hidden py-10 text-center text-xs text-slate-400">Loading organization details...</div>
                 <div id="plat-detail-error" class="hidden p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium"></div>
 
                 <div id="plat-detail-body" class="flex-1 overflow-y-auto space-y-4 pr-1">
+                    <section id="plat-detail-pane-plan" role="tabpanel" aria-labelledby="plat-detail-tab-btn-plan" hidden></section>
                     <!-- TAB 1: OVERVIEW & SETTINGS -->
                     <div id="plat-detail-pane-overview" class="space-y-4">
                         <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
@@ -5420,7 +5423,8 @@
     <script src="/static/js/19-inbox.js?v=wa-monitor-3"></script>
     <script src="/static/js/18-directory.js?v=contacts-1"></script>
     <script src="/static/js/03-core-auth.js?v=chat-2"></script>
-    <script src="/static/js/04-platform.js?v=inbox1"></script>
+    <script src="/static/js/04-platform.js?v=plans1"></script>
+    <script src="/static/js/platform-plan.js?v=1"></script>
     <script src="/static/js/monthly.js?v=home-shared-1"></script>
     <script src="/static/js/16-activation.js?v=home-shared-1"></script>
                         <script src="/static/js/15-home.js?v=home-shared-1"></script>

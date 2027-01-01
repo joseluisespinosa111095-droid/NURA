@@ -28,6 +28,26 @@ class TenantModel(Base):
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
 
 
+    subscription = relationship("TenantSubscription", uselist=False, passive_deletes=True)
+
+
+class TenantSubscription(Base):
+    __tablename__ = "tenant_subscriptions"
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="CASCADE"), primary_key=True)
+    plan = Column(String(16))
+    status = Column(String(16), nullable=False)
+    trial_start = Column(Date)
+    trial_end = Column(Date)
+    seat_limit = Column(Integer)
+    intelligence = Column(Boolean)
+    whatsapp = Column(Boolean)
+    revision = Column(Integer, nullable=False)
+    __table_args__ = (
+        CheckConstraint("seat_limit > 0 AND revision > 0"),
+        CheckConstraint("trial_start <= trial_end"),
+    )
+
+
 class TenantSequenceModel(Base):
     __tablename__ = "tenant_sequences"
     tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False)

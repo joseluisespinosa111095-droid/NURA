@@ -64,11 +64,15 @@ def indicators(metrics):
     return tuple(result)
 
 
+def advice_bucket(tenant, now):
+    return f"INTELLIGENCE:ADVICE:{tenant}:{now.date().isoformat()}"
+
+
 def reserve(db, tenant, now):
     # The day is part of the key. The conditional upsert serializes all owner sessions
     # and workers. Expiration is for cleanup only and must not end the quota early.
     utc = now.astimezone(timezone.utc)
-    key = f"INTELLIGENCE:ADVICE:{tenant}:{now.date().isoformat()}"
+    key = advice_bucket(tenant, now)
     used = db.execute(text("""
         INSERT INTO rate_limits (bucket_key, attempt_count, window_started_at, window_expires_at, updated_at)
         VALUES (:key, 1, :utc, :expires, :utc)

@@ -146,3 +146,33 @@ def test_reference_cap_does_not_shrink_totals(d1_env):
         result = business_answer(db, tenant, BusinessQuestion(intent=QUOTES), datetime.now(timezone.utc))
         assert result.count == 6 and result.amount_cents == 750306
         assert result.references == [f"COT-{i}" for i in range(5)]
+
+
+def test_platform_override_precedes_legacy_list_and_keeps_roles(d1_env, monkeypatch):
+    from models import TenantSubscription
+    from services.subscriptions import snapshot
+    from services.commercial_advice import reserve
+    tenant = d1_env["t_a"]
+    monkeypatch.delenv(FLAG, raising=False)
+    c, h = _login(OWNER)
+    with d1_env["SessionLocal"]() as db:
+        db.add(TenantSubscription(tenant_id=tenant, intelligence=True, revision=1, status="active"))
+        db.commit()
+        snap = snapshot(db, tenant)
+        assert snap["intelligence_enabled"] and snap["advice_used"] == 0
+        reserve(db, tenant, datetime.now(ZoneInfo(snap["timezone"])))
+        assert snapshot(db, tenant)["advice_used"] == 1
+        assert snapshot(db, d1_env["t_b"])["advice_used"] == 0
+        assert c.get("/api/auth/me").json()["business_insights"] is True
+        assert ask(c,h).is_success
+        monkeypatch.setenv(FLAG,str(tenant))
+        db.get(TenantSubscription,tenant).intelligence=False
+        db.commit()
+        assert "business_insights" not in c.get("/api/auth/me").json()
+        assert ask(c,h).status_code == 403
+        db.get(TenantSubscription,tenant).intelligence=None
+        db.commit()
+        assert ask(c,h).is_success
+        db.get(UserModel,d1_env["u_a"]).role="SALES_AGENT"
+        db.commit()
+        assert ask(c,h).status_code == 403

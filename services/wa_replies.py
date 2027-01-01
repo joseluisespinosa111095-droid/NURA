@@ -16,6 +16,7 @@ from models import (CustomerModel, LeadModel, InboxThread as Thread, InboxMessag
                     WhatsAppInboxEvent as Event, WhatsAppInboxReply as Reply,
                     WhatsAppInboxBlock as Block, WhatsAppPendingReply as Private)
 from services import wa_errors
+from services.modules import whatsapp_permitted
 from services.audit import record_audit_event
 from services.wa_webhook import bindings, inbox_routes, scope_key, valid_id
 
@@ -34,7 +35,7 @@ def utc(value):
 
 def configuration(user):
     """A receive binding alone grants no outbound rights. No default sender or token."""
-    if os.getenv("WA_INBOX_SEND") != "true":
+    if os.getenv("WA_INBOX_SEND") != "true" or not whatsapp_permitted(user.tenant):
         return None
     pair, pilot = inbox_routes().get(user.tenant_id, (None, None))
     version = os.getenv("WA_INBOX_GRAPH_VERSION", "")

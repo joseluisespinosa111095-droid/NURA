@@ -2,7 +2,7 @@ import json
 import re
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -25,6 +25,7 @@ from schemas.platform import (
     PlatformTenantModulesUpdateRequest,
     PlatformTenantUpdateRequest,
 )
+from services import subscriptions
 from services.audit import record_audit_event
 from services.audit_details import read_audit_details
 from services.modules import (
@@ -602,3 +603,22 @@ def platform_update_tenant_modules(
         db.rollback()
         logger.exception("Failed to update tenant modules")
         raise HTTPException(status_code=500, detail="Could not update organization modules.")
+
+
+@router.get("/api/platform/tenants/{tenant_id}/subscription")
+def get_subscription(tenant_id: int, response: Response, superadmin: UserModel = Depends(require_superadmin),
+                     db: Session = Depends(get_db)):
+    response.headers["Cache-Control"] = "private, no-store"
+    return subscriptions.snapshot(db, tenant_id)
+
+
+@router.patch("/api/platform/tenants/{tenant_id}/subscription", dependencies=[Depends(verify_csrf)])
+def edit_subscription(tenant_id: int, payload: subscriptions.SubscriptionInput, request: Request,
+                      response: Response, superadmin: UserModel = Depends(require_superadmin),
+                      db: Session = Depends(get_db)):
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        return subscriptions.update(db, tenant_id, payload, superadmin, get_client_ip(request))
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, "Actualiza el negocio y vuelve a intentarlo.") from exc

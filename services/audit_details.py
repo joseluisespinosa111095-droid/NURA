@@ -32,7 +32,7 @@ rebated_installments_count remaining_total_cents requested_amount_cents required
 rescheduled_at retry_after_sec revision role sale scheduled_at scope sessions_revoked
 slug source stage status submission_id target_user_id tenant_id tenant_slug to_language
 to_stage total_amount total_cents type unit_id unit_price unpaid_principal_cents
-updated_fields user_id version visibility zone reason_provided
+updated_fields user_id version visibility zone reason_provided intelligence_mode whatsapp_mode trial_start trial_end
 """.split())
 CODE = re.compile(r"[A-Za-z0-9_.,:/+\-]+")
 MODULE = re.compile(r"[A-Z][A-Z0-9_]{0,49}")

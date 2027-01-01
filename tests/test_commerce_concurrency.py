@@ -595,3 +595,27 @@ def test_private_whatsapp_chat_deduplicates_each_position(register, monkeypatch)
                 previous = db.query(WhatsAppPendingReply.id).filter_by(
                     tenant_id=tenant, event_id=eid, previous=previous).one().id
     assert calls == ["Hello", "One more"]
+
+
+def test_single_remaining_seat_is_serialized(register):
+    from models import TenantSubscription
+    from services.subscriptions import require_seat
+    sessions,tid,_,_ = register
+    with sessions.begin() as db:
+        db.add(TenantSubscription(tenant_id=tid,seat_limit=3,status="active",revision=1))
+
+    def compete():
+        with sessions.begin() as db:
+            require_seat(db,tid)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with sessions.begin() as db:
+            require_seat(db,tid)
+            db.add(UserModel(tenant_id=tid,email=f"{uuid4().hex}@example.invalid",role="SALES_AGENT",
+                             password_hash="unused",is_active=True))
+            db.flush()
+            future = pool.submit(compete)
+            wait_for_blocked_writer(db,future)
+        with pytest.raises(HTTPException) as conflict:
+            future.result()
+        assert conflict.value.status_code == 409

@@ -24,13 +24,25 @@ MAX_LENDING_ENTITY_NAME_LEN = 200
 
 
 def business_insights_enabled(user, modules) -> bool:
-    """Pilot allowlist is managed on the server, independently of plan names."""
+    """Per-tenant access takes precedence over the pilot list. Roles and modules still apply."""
     if (not user.is_active or user.is_superadmin or user.role != "OWNER_ADMIN"
             or not user.tenant or not user.tenant.is_active or user.tenant.slug == PLATFORM_TENANT_SLUG
             or not {CORE_MODULE_CODE, COMMERCE_MODULE_CODE}.issubset(modules)):
         return False
+    return intelligence_permission(user.tenant)
+
+
+def intelligence_permission(tenant):
+    setting = getattr(getattr(tenant, "subscription", None), "intelligence", None)
+    if setting is not None:
+        return setting
     tenants = os.getenv("NURA_INTELLIGENCE_TENANTS", "").split(",")
-    return str(user.tenant_id) in {item.strip() for item in tenants if item.strip().isdecimal()}
+    return str(tenant.id) in {item.strip() for item in tenants if item.strip().isdecimal()}
+
+
+def whatsapp_permitted(tenant):
+    # A platform override may pause traffic. Routing, consent and sender policy still apply.
+    return getattr(getattr(tenant, "subscription", None), "whatsapp", None) is not False
 
 
 MODULE_SEQUENCE_ENTITIES: dict[str, tuple[str, ...]] = {
