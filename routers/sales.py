@@ -244,6 +244,7 @@ def close_register(payload: CashCount, user: UserModel = Depends(cashier), db: S
 
 @router.get("/monthly-report")
 def monthly_report(response: Response, month: str | None = Query(None, pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$"),
+                   export: Literal["xlsx", "pdf"] | None = None,
                    user: UserModel = Depends(require_roles("OWNER_ADMIN")), db: Session = Depends(get_db)):
     from services.monthly_report import cutoff_for, report
     response.headers["Cache-Control"] = "private, no-store"
@@ -252,4 +253,51 @@ def monthly_report(response: Response, month: str | None = Query(None, pattern=r
         cutoff = cutoff_for(month, now)
     except (ValueError, OverflowError):
         raise HTTPException(422, "Mes no disponible.") from None
-    return dict(report(db, user.tenant_id, cutoff, current=cutoff == now), latest_month=now.strftime("%Y-%m"))
+    data = report(db, user.tenant_id, cutoff, current=cutoff == now)
+    if not export:
+        return dict(data, latest_month=now.strftime("%Y-%m"))
+    from services.monthly_export import export_report
+    body, mime = export_report(data, user.tenant.name, export)
+    filename = f'nura-{data["selected"]["month"]}.{export}'
+    return Response(body, media_type=mime, headers={
+        "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+        "Content-Disposition": f'attachment; filename="{filename}"',
+    })
+
+
+class MonthlyGoals(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    month: str = Field(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")
+    revision: int = Field(strict=True, ge=0, le=2147483646)
+    sold: int | None = Field(strict=True, gt=0, le=999999999999)
+    collected: int | None = Field(strict=True, gt=0, le=999999999999)
+
+
+@router.post("/monthly-report/goals", dependencies=[Depends(verify_csrf)])
+def save_monthly_goals(payload: MonthlyGoals, response: Response,
+                       user: UserModel = Depends(require_roles("OWNER_ADMIN")), db: Session = Depends(get_db)):
+    from models import CommercialGoal
+    from services.monthly_report import cutoff_for
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        cutoff_for(payload.month, datetime.now(get_crm_timezone()))
+    except (ValueError, OverflowError):
+        raise HTTPException(422, "Mes no disponible.") from None
+    # Retain the revision when both targets are cleared, preventing stale edits.
+    key = dict(tenant_id=user.tenant_id, month=payload.month)
+    values = dict(sold=payload.sold, collected=payload.collected, revision=payload.revision + 1)
+    conflict = "Las metas cambiaron. Actualiza el reporte antes de guardar."
+    try:
+        if payload.revision == 0:
+            db.add(CommercialGoal(**key, **values))
+            db.flush()
+        elif not db.query(CommercialGoal).filter_by(**key, revision=payload.revision).update(values):
+            raise HTTPException(409, conflict)
+        record_audit_event(db, "COMMERCE_GOALS_UPDATED", "commercial_goal", "SUCCESS",
+                           actor=user, resource_id=payload.month, details={"revision": values["revision"]},
+                           commit=False)
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, conflict) from exc
+    return values

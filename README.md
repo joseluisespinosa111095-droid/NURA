@@ -2,7 +2,7 @@
 
 NURA CRM reúne conversaciones, citas, cotizaciones, ventas y cobros en el historial de cada cliente. Cada negocio tiene sus propios datos, permisos y módulos.
 
-**Estado al 30 de diciembre de 2026** · [WhatsApp en el Inbox · PR #60](https://github.com/joseluisespinosa111095-droid/NURA/pull/60) · Alembic `045`
+**Rama de reportes avanzados · 31 de diciembre de 2026** · Base en main con [reportes mensuales #67](https://github.com/joseluisespinosa111095-droid/NURA/pull/67) e [inventario por sucursal #68](https://github.com/joseluisespinosa111095-droid/NURA/pull/68). Esta propuesta requiere Alembic `047` y está pendiente de despliegue.
 
 [Guía rápida](#guía-rápida) · [WhatsApp](#whatsapp-en-el-inbox) · [Modules](#what-is-available) · [Local setup](#local-development) · [Deployment](#deployment-and-schema-checks) · [Tests](#tests)
 
@@ -14,6 +14,7 @@ NURA CRM reúne conversaciones, citas, cotizaciones, ventas y cobros en el histo
 | Agenda | Configurar horarios y pausas por integrante, consultar disponibilidad y reprogramar citas sin perder el historial. |
 | Inbox compartido | Asignar conversaciones, filtrar mensajes sin leer y consultar tiempos de respuesta. Cada integrante tiene su propio contador. |
 | WhatsApp · piloto restringido | Responder desde NURA con texto, respuestas rápidas, notas de voz y archivos. Enviar cotizaciones en PDF desde una ficha vinculada. |
+| Reportes avanzados · en revisión | Comparar doce meses, consultar resultados por vendedor, fijar metas y descargar Excel o PDF. |
 | Comercio | Importar el catálogo desde Excel o CSV, cotizar, registrar ventas directas o con cotización, cobrar en abonos y consultar el corte de caja. Las existencias importadas son informativas. |
 | [NURA Intelligence](docs/INTELLIGENCE.md) | Los dueños autorizados pueden consultar indicadores en **Mi negocio** y pedir sugerencias de seguimiento. El dueño decide qué acciones realizar. |
 
@@ -122,7 +123,7 @@ For example, a threshold of 180 days gives a return window of 180–270 days aft
 | `POST /api/daily-queue/reminders` | Owner only. Submit the three integer settings, current `revision` and CSRF header. Refresh after HTTP 409 to review another editor’s changes. |
 | `GET /api/directory/{kind}/{id}` | Contact profile with at most one recommended next action. Existing role checks apply to sales and collections. |
 
-### Reporte comercial mensual
+### Reporte comercial mensual y análisis avanzado
 
 Con el rol de propietario y el módulo Comercio, abre **Comercial → Resultados → Reporte mensual**. La pestaña **Actividad** conserva los filtros de siempre. Usa las flechas o el selector para consultar otro mes. Los importes están en MXN y el corte sigue la hora del negocio.
 
@@ -131,9 +132,22 @@ Con el rol de propietario y el módulo Comercio, abre **Comercial → Resultados
 - **Productos y servicios** agrupa las descripciones guardadas en las ventas. Puedes ordenar por importe después de descuentos o por cantidad. Las ventas sin desglose verificable se cuentan en el total y se indican aparte.
 - **Cobranza** separa los pagos de ventas del mes de los pagos de ventas anteriores. Abre **Por forma de pago** para consultar el desglose. El saldo vencido forma parte del total por cobrar y solo incluye cuotas con fecha anterior al día del corte.
 
-El mes en curso se compara hasta el mismo día y hora del mes anterior, con límite en su último instante. Los meses cerrados se comparan completos. La variación de conversión se expresa en puntos porcentuales.
+**Comparaciones.** El mes actual se compara hasta el mismo día y hora del mes anterior y del mismo mes del año pasado. Si falta ese día, se usa el último instante del mes de referencia. Los meses cerrados se comparan completos. La conversión cambia en puntos porcentuales. Sin base válida se omite la variación.
 
-`GET /api/commerce/monthly-report?month=YYYY-MM` returns owner-only aggregates in integer MXN cents, quantities in hundredths and conversion in basis points. Omit the month for the current period. The report uses existing commercial records without an AI request or a schema change.
+**Últimos 12 meses.** Toca una barra para consultar sus cifras. El selector muestra ventas y cobros juntos, cada serie por separado o la conversión. El último mes es el seleccionado. Los anteriores muestran sus cierres completos, incluso cuando las tarjetas superiores comparan periodos parciales. Los cobros se cuentan en el mes del pago. Una venta posterior al cierre no cambia la conversión de un mes cerrado.
+
+**Desempeño por vendedor.** Se agrupan las ventas, el ticket, las cotizaciones y los cobros por la persona que registró cada operación. La auditoría identifica al autor de ventas y cotizaciones. Si falta una atribución inequívoca, se muestra «Sin atribuir». El cobro se acredita a quien lo registró, que puede ser otra persona.
+
+**Metas del mes.** En «Editar metas» define importes positivos en MXN para ventas y cobros del negocio. Puedes cambiar el mes con las flechas y dejar un campo vacío para quitar esa meta. El porcentaje compara el resultado al corte con la meta completa y puede superar el 100 %. Si alguien más la modifica, vuelve a abrir el mes antes de guardar.
+
+**Descargas.** Cada archivo se calcula al solicitarlo, con el corte y la zona del negocio. Excel tiene seis hojas con filtros, valores numéricos y una gráfica editable. El PDF incluye gráfica, comparaciones, metas y desgloses paginados. Los archivos están en español y solo contienen agregados, nombres del equipo y descripciones de productos o servicios. Protege los archivos que descargues.
+
+| API de propietario con Comercio | Contrato |
+|---|---|
+| `GET /api/commerce/monthly-report?month=YYYY-MM` | El mes es opcional. Importes en centavos, cantidades en centésimas y tasas en puntos base. Agrega `&export=xlsx` o `&export=pdf` para descargar. |
+| `POST /api/commerce/monthly-report/goals` | Requiere CSRF, `month`, `revision` de la respuesta, `sold` y `collected` en centavos o null. Un conflicto de revisión devuelve 409. |
+
+Los cálculos usan registros internos y no envían datos a IA. Pruebas específicas con `python -m pytest -q tests/test_monthly_report.py tests/test_commercial_review.py tests/test_platform_admin.py`.
 
 ### Sales and daily cash reconciliation
 
@@ -237,7 +251,7 @@ Owners, sales agents and credit advisors can manage items. Operations officers h
 |---|---|
 | [main.py](main.py), [index.html](index.html) | Application assembly and router registration, SPA markup and authoritative script loading order |
 | [core](core), [dependencies](dependencies), [schemas](schemas) | Configuration, security, schema checks, session, permissions and request contracts |
-| [db_config.py](db_config.py), [models.py](models.py), [alembic/versions](alembic/versions) | Connection settings, ORM and migrations 001–045 |
+| [db_config.py](db_config.py), [models.py](models.py), [alembic/versions](alembic/versions) | Connection settings, ORM and migrations 001–045, 047 |
 | [routers](routers) | HTTP endpoints. Calendar lives in leads, sales under /api/commerce |
 | [services](services), [services/external](services/external) | Domain rules, serializers, audit and provider adapters |
 | [static/css](static/css), [static/js](static/js) | app.css and real-estate.css, directory.css, inbox.css, integrations.css, scripts 00–20 including 09b |
@@ -260,10 +274,11 @@ Names below are file stems. A row groups related code for navigation. It does no
 
 ### Schema and documentation precedence
 
-The single expected head is **045**. Check [core/config.py](core/config.py), [core/schema_guard.py](core/schema_guard.py) and [the migration chain](alembic/versions) together. Back up the database and verify restoration before a downgrade.
+The single expected head is **047**. Check [core/config.py](core/config.py), [core/schema_guard.py](core/schema_guard.py) and [the migration chain](alembic/versions) together. Back up the database and verify restoration before a downgrade.
 
 | Revision | Change | Data removed on downgrade |
 |---|---|---|
+| [047](alembic/versions/047_commercial_goals.py) | Commercial goals | Optional monthly sales and collections targets per tenant, with edit revision |
 | [045](alembic/versions/045_wa_health.py) | Restricted WhatsApp monitor | Per-tenant and per-line access checks in 15-minute slots |
 | [044](alembic/versions/044_wa_rejections.py) | WhatsApp delivery diagnostics | Numeric rejection codes only |
 | [043](alembic/versions/043_wa_media.py) | Private WhatsApp attachments | Downgrade blocked while files or pending downloads exist |
@@ -331,9 +346,11 @@ $env:MIGRATION_DATABASE_URL = $env:DATABASE_URL
 
 ## Deployment and schema checks
 
+This branch links `047` directly to main's `045`. Pending WhatsApp PR #66 has its own `046` and is excluded here. Before integrating the second change, link the still-unapplied migration to the first deployed revision, update the expected head and tests, then verify a single head and upgrade from the deployed database. Never rewrite an applied migration. Downgrading `047` drops goal history.
+
 Render builds with `pip install -r requirements.txt` and starts with
 `alembic upgrade head && python -m scripts.check_private_db && uvicorn main:app --host 0.0.0.0 --port 10000`.
-Render applies pending migrations and runs the private database check before FastAPI validates the schema at startup. After deployment, verify the commit in Render and check `GET /api/health` for HTTP 200. The expected Alembic revision is `044`. Verify [release controls](docs/OPERATIONS.md) before merging.
+Render applies pending migrations and runs the private database check before FastAPI validates the schema at startup. After deployment, verify the commit in Render and check `GET /api/health` for HTTP 200. The expected Alembic revision is `047`. Verify [release controls](docs/OPERATIONS.md) before merging.
 Use the current schema and startup command above when consulting the older [operations guide](docs/OPERATIONS.md) before changing a schema, region or access rule.
 
 ## Tests

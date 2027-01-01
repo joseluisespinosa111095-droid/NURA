@@ -47,3 +47,33 @@
 @container (max-width:310px) {
     .mr-summary { grid-template-columns:1fr }
 }
+.mr-download a, #mr-goals button {
+    display:inline-flex; align-items:center; justify-content:center; min-height:44px; padding:0 13px;
+    border-radius:11px; border:1px solid var(--nura-border); font-weight:650; font-size:14px;
+    background:var(--nura-surface); color:var(--nura-link);
+}
+.mr-summary small+small { margin-top:0 }
+.mr-trend { margin-top:16px }
+.mr select { max-width:100%; min-height:44px; font-size:16px; padding-inline:8px }
+#mr-detail { display:flex; gap:5px 16px; flex-wrap:wrap; margin:16px 0; font-size:14px }
+#mr-detail span::before { display:inline-block; content:""; width:9px; height:9px; border-radius:3px; background:var(--series); margin-right:6px }
+.mr-sold,.mr-conversion_bp { --series:var(--nura-link) }
+.mr-collected { --series:#0aaa8c }
+#mr-bars { display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); margin:0 0 8px; background:repeating-linear-gradient(to top,transparent 0 39px,var(--nura-border) 39px 40px); background-position:0 -24px }
+#mr-bars button { min-width:0; padding:4px 0 0; font-size:12px; line-height:24px; text-align:center; border-radius:6px; color:var(--nura-text-secondary) }
+#mr-bars button:is(:hover,[aria-pressed=true]) { background:color-mix(in srgb,var(--nura-link) 10%,transparent); color:var(--nura-link); font-weight:700 }
+#mr-bars span { display:flex; gap:2px; height:160px; justify-content:center; align-items:end; border-bottom:1px solid var(--nura-border) }
+#mr-bars i { background:var(--series); flex:1; max-width:min(35%,30px); border-radius:4px 4px 0 0 }
+.mr-target,.mr-person { padding:8px 0; border-top:1px solid var(--nura-border) }
+.mr-target progress { width:100%; height:10px; accent-color:var(--nura-link) }
+.mr-target small,.mr-person small,#mr-goals small { font-size:13px; display:block; color:var(--nura-text-secondary) }
+#mr-goals { display:grid; gap:12px; margin-top:12px; font-size:14px }
+#mr-goals input { display:block; margin-top:4px; width:100%; min-width:0; font-size:16px; min-height:44px; padding:6px }
+#mr-goals button { background:var(--nura-brand); color:white }
+.mr summary, #mr-team-more { min-height:44px; padding:10px 0; cursor:pointer }
+@container (max-width:590px) {
+    #mr-detail b { flex-basis:100% }
+    #mr-bars button { font-size:10px }
+    .mr-download a { flex:auto; padding:0 6px; font-size:13px }
+    .mr .act-line { flex-wrap:wrap }
+}

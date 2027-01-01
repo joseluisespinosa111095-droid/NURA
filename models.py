@@ -2083,3 +2083,13 @@ class WhatsAppHealthCheck(Base):
     issues = Column(JSON, nullable=False)
     permissions = Column(String(24), nullable=False)
     access = Column(String(24), nullable=False)
+
+
+class CommercialGoal(Base):
+    __tablename__ = "commercial_goals"
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), primary_key=True)
+    month = Column(String(7), primary_key=True)
+    sold = Column(BigInteger)
+    collected = Column(BigInteger)
+    revision = Column(Integer, nullable=False)
+    __table_args__ = (CheckConstraint("sold > 0 AND collected > 0 AND revision > 0"),)
