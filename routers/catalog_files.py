@@ -3,7 +3,7 @@ import hashlib
 import json
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Response, UploadFile
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Response, UploadFile
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -16,6 +16,22 @@ from services.catalog_sheet import LABELS, LIMIT, mapping, matrix, normalize, wo
 router = APIRouter(prefix="/api/commerce/catalog", dependencies=[Depends(require_module("COMMERCE"))])
 owner = require_roles("OWNER_ADMIN")
 write = [Depends(verify_csrf)]
+
+
+@router.get("/availability")
+def availability(response: Response, item_id: list[int] = Query(..., min_length=1, max_length=100),
+                 user=Depends(require_roles("OWNER_ADMIN", "SALES_AGENT", "CREDIT_ADVISOR", "OPERATIONS_OFFICER")),
+                 db: Session = Depends(get_db)):
+    """Refresh a draft in one read. Unavailable identifiers are omitted for every tenant."""
+    if any(key < 1 or key > 2147483647 for key in item_id):
+        raise HTTPException(422, "Identificador de artículo inválido.")
+    rows = db.query(Item.id, Item.name, Item.sku, Item.barcode, Item.item_type, Item.stock_snapshot).filter(
+        Item.tenant_id == user.tenant_id, Item.is_active.is_(True), Item.id.in_(set(item_id))).all()
+    response.headers["Cache-Control"] = "private, no-store"
+    return dict(checked_at=datetime.now(timezone.utc), items=[
+        dict(id=r.id, name=r.name, code=r.sku or r.barcode, type=r.item_type,
+             stock=r.stock_snapshot if r.item_type == "product" else None) for r in rows
+    ])
 
 
 def current_mode(db, tenant_id):
@@ -120,6 +136,12 @@ def plan(db, user, file, columns, confirm=None):
                 if len(branches)>15:
                     raise ValueError("Máximo 15 sucursales por negocio en esta versión.")
             entry.update(name=change["name"], price=str(change["unit_price"]), code=keys[0][1])
+            if "stock_snapshot" in change:
+                previous = (item.stock_snapshot or {}) if item else {}
+                entry["stock_changes"] = [
+                    dict(branch=branch, before=previous.get(branch, {}).get("qty"), after=reading["qty"], at=reading["at"])
+                    for branch, reading in change["stock_snapshot"].items() if previous.get(branch) != reading
+                ]
             if item:
                 change = {k:v for k,v in change.items() if getattr(item,k)!=v}
                 entry.update(previous=str(item.unit_price), version=str(item.updated_at))

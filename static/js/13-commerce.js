@@ -935,6 +935,7 @@
     // 2. MODAL: NUEVA COTIZACION
     // =========================================================================
     let disposeQuotePicker;
+    let quoteAvailability;
     const cq = key => document.getElementById('cq-' + key);
     let quoteSession = 0;
     let contactTimer;
@@ -1158,6 +1159,7 @@
     }
 
     function _recomputeDraftTotal() {
+        quoteAvailability?.update(commState.draftLines);
         let total = 0;
         commState.draftLines.forEach(ln => {
             const qty = Math.max(0, Number(ln.quantity) || 0);
@@ -1242,6 +1244,8 @@
         cq('terms').disabled = false;
         cq('live-total').textContent = _fmtMXN(0);
         disposeQuotePicker?.();
+        quoteAvailability?.dispose();
+        quoteAvailability=NuraAvailability.mount(cq('availability'));
         disposeQuotePicker = NuraCatalog.picker(cq('picker-row'), addCommerceQuoteLineFromCatalog);
         cq('form').scrollTop = 0;
         modal.classList.remove('hidden');
@@ -1307,6 +1311,8 @@
     function closeCommerceQuoteModal() {
         afterQuoteSave = null;
         disposeQuotePicker?.();
+        quoteAvailability?.dispose();
+        quoteAvailability=null;
         clearTimeout(contactTimer);
         ++quoteSession;
         ++commState.contactLoadSeq;
@@ -1712,6 +1718,13 @@
                 line.textContent=item.row+' · '+(item.error||[labels[item.status],item.code,item.name,'$'+price,
                     item.status==='updated'?item.changes.map(k=>data.labels[k]||'Existencias').join(', '):''].filter(Boolean).join(' · '));
                 if(item.error) line.className='text-red-700';
+                for(const change of item.stock_changes||[]){
+                    const note=document.createElement('small');
+                    note.className='block';
+                    note.textContent=change.branch+' · '+(change.before??'Sin dato')+' → '+change.after+
+                        ' · '+new Date(change.at).toLocaleString('es-MX',{timeZone:'UTC'})+' UTC';
+                    line.append(note);
+                }
                 cc('report').append(line);
             }
             reviewToken=data.token;

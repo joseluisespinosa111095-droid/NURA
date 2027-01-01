@@ -436,6 +436,7 @@ def test_a1_superadmin_receives_403_on_all_commercial_routes_without_mutations(p
             # Commerce (8)
             ("GET", "/api/commerce/summary", {}),
             ("GET", "/api/commerce/catalog/file", {}),
+            ("GET", "/api/commerce/catalog/availability?item_id=1", {}),
             ("POST", "/api/commerce/catalog/preview", {}),
             ("POST", "/api/commerce/catalog/apply", {}),
             ("GET", "/api/commerce/catalog/sandbox", {}),
@@ -714,6 +715,7 @@ def test_c_fastapi_route_inventory_and_effective_dependency_coverage(p3_env):
         ("PATCH", "/api/broker/commissions/{commission_id}"),
         ("GET", "/api/commerce/summary"),
         ("GET", "/api/commerce/catalog/file"),
+        ("GET", "/api/commerce/catalog/availability"),
         ("POST", "/api/commerce/catalog/preview"),
         ("POST", "/api/commerce/catalog/apply"),
         ("GET", "/api/commerce/catalog/sandbox"),

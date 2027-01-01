@@ -1,0 +1,13 @@
+.branch-stock{margin-block:.85rem;padding:.85rem 1rem;border:1px solid #8296ab52;border-radius:1rem;font-size:.85rem;line-height:1.45;overflow-wrap:anywhere}
+.branch-stock[hidden]{display:none}
+.branch-stock header{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
+.branch-stock header button{font:inherit;font-weight:600;padding:.45rem .75rem;border:1px solid #8296ab70;border-radius:.75rem;min-height:40px;background:transparent;color:inherit;cursor:pointer}
+.branch-stock p,.branch-stock small{font-size:.76rem;opacity:.85}
+.branch-stock p{margin:.3rem 0 .6rem}
+.branch-stock details{border-top:1px solid #8296ab45}
+.branch-stock summary{cursor:pointer;padding:.75rem 0;min-height:44px;font-weight:600}
+.branch-stock summary::marker{color:#ca8a04}
+.branch-stock [data-state=ok] summary::marker{color:#16a34a}
+.branch-stock [data-state=short] summary::marker{color:#ea580c}
+.branch-stock details div{display:grid;gap:.14rem;padding:0 0 .8rem .8rem}
+.branch-stock details strong{font-weight:600}
