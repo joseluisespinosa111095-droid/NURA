@@ -52,6 +52,7 @@ def _raise_http_for_commerce_error(exc: CommerceServiceError) -> None:
 # =========================================================================
 @router.get("/api/commerce/summary", dependencies=[Depends(require_commerce_module)])
 def api_get_commerce_summary(
+    response: Response,
     recent_limit: int = Query(default=5, ge=1, le=20),
     current_user: UserModel = Depends(
         require_roles("OWNER_ADMIN", "SALES_AGENT", "CREDIT_ADVISOR", "OPERATIONS_OFFICER")
@@ -59,7 +60,11 @@ def api_get_commerce_summary(
     db: Session = Depends(get_db),
 ):
     try:
-        return get_commerce_summary(db, current_user.tenant_id, recent_limit=recent_limit)
+        response.headers["Cache-Control"] = "private, no-store"
+        return get_commerce_summary(
+            db, current_user.tenant_id, recent_limit=recent_limit,
+            include_progress=current_user.role == "OWNER_ADMIN" and not current_user.is_superadmin,
+        )
     except CommerceServiceError as exc:
         _raise_http_for_commerce_error(exc)
 

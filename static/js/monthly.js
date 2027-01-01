@@ -2,13 +2,7 @@
 const MonthlyReport = (() => {
     function render(root,data,t,esc,choose){
         const {selected:s,previous:p,balances:b}=data;
-        const locale=t('es-MX','en-US');
-        const number=(n,options={})=>n.toLocaleString(locale,options);
-        const money=n=>n==null?'—':'$'+number(n/100,{minimumFractionDigits:2,maximumFractionDigits:2});
-        const pct=n=>n==null?'—':number(n/100,{maximumFractionDigits:2})+'%';
-        const day=x=>new Date(x.through).toLocaleString(locale,{day:'numeric',month:'short',year:'numeric',
-            ...(data.current?{hour:'2-digit',minute:'2-digit'}:{}),timeZone:data.timezone});
-        const when=x=>new Date(x.month+'-01T12:00:00Z').toLocaleDateString(locale,{year:'numeric',month:'long',timeZone:'UTC'});
+        const {number,money,pct,day,when}=formats(t,data);
         const delta=(key,base)=>{
             const now=s[key],before=data[base][key];
             if(now==null||before==null||(!before && key!=='conversion_bp'))return '';
@@ -58,22 +52,15 @@ const MonthlyReport = (() => {
                         <option value="conversion_bp">${t('Conversión','Conversion')}</option>
                     </select>
                 </div>
-                <div id="mr-detail" aria-live="polite"></div>
-                <div id="mr-bars"></div>
+                <div id="mr-detail" class="mr-detail" aria-live="polite"></div>
+                <div id="mr-bars" class="mr-bars"></div>
                 <p>${t('Selecciona un mes para ver sus cifras.','Select a month to see its figures.')}
                     ${data.current?t('El último mes está en curso.','The last month is in progress.'):''}</p>
             </section>
             <div class="mr-balances">
                 <section class="fintech-card">
                     <h3>${t('Metas del mes','Monthly targets')}</h3>
-                    ${['sold','collected'].map(key=>{
-                        const goal=data.goals[key], label=key==='sold'?t('Ventas','Sales'):t('Cobros','Collections');
-                        return `<div class="mr-target"><div class="mr-line"><span>${label}</span>
-                            <b>${goal?pct(data.goals[key+'_bp']):t('Sin meta','Not set')}</b></div>
-                            ${goal?`<progress max="10000" value="${Math.min(10000,data.goals[key+'_bp'])}" aria-label="${label}"></progress>
-                            <small>${money(s[key])} / ${money(goal)} · ${s[key]>=goal?t('Meta lograda','Target reached'):
-                                t('Faltan ','Remaining ')+money(goal-s[key])}</small>`:''}</div>`;
-                    }).join('')}
+                    ${targets(s,data,t)}
                     <details><summary>${t('Editar metas','Edit targets')}</summary>
                         <form id="mr-goals">
                             ${['sold','collected'].map(key=>`<label>${key==='sold'?t('Ventas','Sales'):t('Cobros','Collections')} · MXN
@@ -134,32 +121,7 @@ const MonthlyReport = (() => {
             choose(date.toISOString().slice(0,7));
         };
         get('current').onclick=()=>choose('');
-        const view=get('view'), bars=get('bars');
-        let selectedIndex=data.history.length-1;
-        function chart(){
-            const series=view.value==='both'?['sold','collected']:[view.value];
-            const labels={sold:t('Ventas','Sales'),collected:t('Cobros','Collections'),conversion_bp:t('Conversión','Conversion')};
-            const peak=view.value==='conversion_bp'?10000:Math.max(1,...data.history.flatMap(r=>series.map(key=>r[key])));
-            const amount=(r,key)=>key==='conversion_bp'?pct(r[key])+' ('+r.converted+'/'+r.quotes+')':money(r[key]);
-            function select(i){
-                selectedIndex=i;
-                const row=data.history[i];
-                get('detail').innerHTML='<b>'+esc(when(row))+'</b>'+series.map(key=>
-                    '<span class="mr-'+key+'">'+labels[key]+' '+amount(row,key)+'</span>').join('');
-                Array.from(bars.children).forEach((el,j)=>el.setAttribute('aria-pressed',String(i===j)));
-            }
-            bars.innerHTML=data.history.map(row=>{
-                const label=when(row)+' · '+series.map(key=>labels[key]+' '+amount(row,key)).join(' · ');
-                const short=new Date(row.month+'-01T12:00:00Z').toLocaleString(locale,{timeZone:'UTC',month:'short'}).replace('.','');
-                return `<button type="button" aria-label="${esc(label)}" title="${esc(label)}">
-                    <span>${series.map(key=>`<i class="mr-${key}" style="height:${row[key]*100/peak}%"></i>`).join('')}</span>
-                    ${esc(short.slice(0,3))}</button>`;
-            }).join('');
-            Array.from(bars.children).forEach((el,i)=>el.onclick=()=>select(i));
-            select(selectedIndex);
-        }
-        view.onchange=chart;
-        chart();
+        bindChart(root,data,t,esc,get('view'));
         let shown=4;
         function team(){
             get('sellers').innerHTML=data.sellers.slice(0,shown).map(row=>
@@ -220,5 +182,78 @@ const MonthlyReport = (() => {
         more.onclick=()=>{limit+=12;products();};
         products();
     }
-    return {render};
+    function formats(t,data){
+        const locale=t('es-MX','en-US');
+        const number=(n,options={})=>n.toLocaleString(locale,options);
+        const money=n=>n==null?'—':'$'+number(n/100,{minimumFractionDigits:2,maximumFractionDigits:2});
+        const pct=n=>n==null?'—':number(n/100,{maximumFractionDigits:2})+'%';
+        const day=x=>new Date(x.through).toLocaleString(locale,{day:'numeric',month:'short',year:'numeric',
+            ...(data.current?{hour:'2-digit',minute:'2-digit'}:{}),timeZone:data.timezone});
+        const when=x=>new Date(x.month+'-01T12:00:00Z').toLocaleDateString(locale,{year:'numeric',month:'long',timeZone:'UTC'});
+        return {locale,number,money,pct,day,when};
+    }
+
+    function targets(s,data,t){
+        const {money,pct}=formats(t,data);
+        return ['sold','collected'].map(key=>{
+            const goal=data.goals[key], label=key==='sold'?t('Ventas','Sales'):t('Cobros','Collections');
+            return `<div class="mr-target"><div class="mr-line"><span>${label}</span>
+                <b>${goal?pct(data.goals[key+'_bp']):t('Sin meta','Not set')}</b></div>
+                ${goal?`<progress max="10000" value="${Math.min(10000,data.goals[key+'_bp'])}" aria-label="${label}"></progress>
+                <small>${money(s[key])} / ${money(goal)} · ${s[key]>=goal?t('Meta lograda','Target reached'):
+                    t('Faltan ','Remaining ')+money(goal-s[key])}</small>`:''}</div>`;
+        }).join('');
+    }
+
+    function bindChart(root,data,t,esc,view){
+        const bars=root.querySelector('.mr-bars'), detail=root.querySelector('.mr-detail');
+        const {locale,money,pct,when}=formats(t,data);
+        let selectedIndex=data.history.length-1;
+        function chart(){
+            const series=!view || view.value==='both'?['sold','collected']:[view.value];
+            const labels={sold:t('Ventas','Sales'),collected:t('Cobros','Collections'),conversion_bp:t('Conversión','Conversion')};
+            const peak=view?.value==='conversion_bp'?10000:Math.max(1,...data.history.flatMap(r=>series.map(key=>r[key])));
+            const amount=(r,key)=>key==='conversion_bp'?pct(r[key])+' ('+r.converted+'/'+r.quotes+')':money(r[key]);
+            function select(i){
+                selectedIndex=i;
+                const row=data.history[i];
+                detail.innerHTML='<b>'+esc(when(row))+'</b>'+series.map(key=>
+                    '<span class="mr-'+key+'">'+labels[key]+' '+amount(row,key)+'</span>').join('');
+                Array.from(bars.children).forEach((el,j)=>el.setAttribute('aria-pressed',String(i===j)));
+            }
+            bars.innerHTML=data.history.map(row=>{
+                const label=when(row)+' · '+series.map(key=>labels[key]+' '+amount(row,key)).join(' · ');
+                const short=new Date(row.month+'-01T12:00:00Z').toLocaleString(locale,{timeZone:'UTC',month:'short'}).replace('.','');
+                return `<button type="button" aria-label="${esc(label)}" title="${esc(label)}">
+                    <span>${series.map(key=>`<i class="mr-${key}" style="height:${row[key]*100/peak}%"></i>`).join('')}</span>
+                    ${esc(short.slice(0,3))}</button>`;
+            }).join('');
+            Array.from(bars.children).forEach((el,i)=>el.onclick=()=>select(i));
+            select(selectedIndex);
+        }
+        if(view)view.onchange=chart;
+        chart();
+    }
+
+    function home(root,data,t,open){
+        const current=data.history.at(-1);
+        const {when}=formats(t,data);
+        root.innerHTML=`<div class="home-line">
+                <h2>${t('Avance comercial','Sales performance')} · MXN</h2>
+                <button type="button">${t('Ver reporte completo','View full report')} →</button>
+            </div>
+            <div class="home-progress-grid">
+                <div><h3>${t('Metas de ','Targets for ')}${escapeHtml(when(current))}</h3>
+                    ${targets(current,data,t)}
+                </div>
+                <div><h3>${t('Ventas y cobros · 12 meses','Sales and collections · 12 months')}</h3>
+                    <div class="mr-detail" aria-live="polite"></div>
+                    <div class="mr-bars"></div>
+                </div>
+            </div>`;
+        root.querySelector('.home-line button').onclick=open;
+        bindChart(root,data,t,escapeHtml);
+        root.hidden=false;
+    }
+    return {render,home};
 })();

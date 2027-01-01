@@ -1,13 +1,14 @@
-/* The owner brief replaces the short My Day request while Home is visible. */
+/* Shared commercial Home. Only the private owner flow can request Intelligence. */
 window.NuraDaily = (() => {
     'use strict';
     const root = document.getElementById('executive-day');
     const report = document.getElementById('executive-sales');
-    let fillDetails;
+    let fillDetails, ordinaryUser, taskSummary, queueRows;
     const tr = (es, en) => NuraI18n.currentLang === 'es' ? es : en;
     const targets = new Set(['due','quotes','collections','cooling','recover','accepted']);
     let revision = 0, request, rollover;
     function clear() {
+        ordinaryUser = taskSummary = queueRows = undefined;
         revision++;
         request?.abort();
         request = null;
@@ -23,6 +24,14 @@ window.NuraDaily = (() => {
     function available() {
         return !document.hidden && BusinessInsights.onHome();
     }
+    function standardHome(user) {
+        return !!user && user === currentUser && !user.business_insights && !user.is_superadmin &&
+            user.is_active !== false && hasModule('COMMERCE',user) && hasModule('CORE',user) &&
+            document.getElementById('tab-home').classList.contains('active') && !document.hidden;
+    }
+    function canReadSummary() {
+        return ordinaryUser ? standardHome(ordinaryUser) : available();
+    }
     function node(tag, text = '', cls = '') {
         const el = document.createElement(tag);
         el.textContent = text;
@@ -35,7 +44,7 @@ window.NuraDaily = (() => {
         el.type = 'button';
         el.onclick = () => {
             if (id !== revision) return;
-            if (available()) action();
+            if (canReadSummary()) action();
             else clear();
         };
         return el;
@@ -59,7 +68,7 @@ window.NuraDaily = (() => {
             style:'currency',currency:'MXN',currencyDisplay:'narrowSymbol',minimumFractionDigits:digits,maximumFractionDigits:digits
         });
         const whole = currency(0), precise = currency(2);
-        const cash = cents => (cents%100 ? precise : whole).format(cents/100);
+        const cash = cents => Number.isSafeInteger(cents) ? (cents%100 ? precise : whole).format(cents/100) : '—';
         const body = document.createDocumentFragment();
         const head = node('header'), heading = node('h2',tr('Resumen comercial','Sales overview'));
         heading.id = 'executive-sales-title';
@@ -155,6 +164,54 @@ window.NuraDaily = (() => {
         report.replaceChildren(body);
         report.hidden = false;
     }
+    function updateTasks(brief) {
+        if (!taskSummary || !standardHome(ordinaryUser)) return;
+        taskSummary.textContent = !brief?.total ? '' :
+            brief.total === 1 ? tr('1 pendiente','1 task') : brief.total + tr(' pendientes',' tasks');
+        queueRows.replaceChildren();
+        for (const [key,label,target] of [
+            ['accepted',tr('Aceptadas sin venta','Accepted without sale'),'accepted'],
+            ['expiring',tr('Cotizaciones por vencer','Expiring quotes'),'quotes'],
+            ['recover',tr('Retomar contacto','Reconnect'),'recover']
+        ]) {
+            if (brief?.[key] > 0) queueRows.append(countRow(label,brief[key],()=>openPriorityQueue(target)));
+        }
+    }
+    function countRow(title,value,action) {
+        const item=button('',action);
+        item.append(node('b',Number.isInteger(value)?String(value):'—'),node('strong',title),node('span','›'));
+        return item;
+    }
+    function standard(user,core,data,brief) {
+        if (!standardHome(user) || !data.sales) return false;
+        clear();
+        ordinaryUser = user;
+        const s = data.sales;
+        const head = header(tr('Tu Día','My Day'),()=>openPriorityQueue('all'),tr('Ver todo','View all')+' →');
+        taskSummary = node('span');
+        head.firstChild.append(taskSummary);
+        queueRows = node('div','','day-focus day-counts');
+        updateTasks(brief);
+        const list = node('div','','day-focus day-counts');
+        const calls = () => { switchTab('leads'); switchLeadsSubView('call-list'); };
+        const rows = [
+            [tr('Mensualidades vencidas','Overdue installments'),s.overdue_installments,()=>NuraSales.list(null,'overdue')],
+            [tr('Cotizaciones por seguir','Quotes due for follow-up'),data.follow_ups_due,()=>openPriorityQueue('quotes')],
+            [tr('Llamadas de hoy','Calls today'),core.call_list_today,calls],
+            [tr('Llamadas vencidas','Overdue calls'),core.call_list_overdue,calls]
+        ];
+        for (const row of rows) list.append(countRow(...row));
+        const stamp = new Date(data.local_time || Date.now()).toLocaleString(NuraI18n.getLocale(),{
+            day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:user.crm_timezone || undefined
+        });
+        sales({sales_today:s.sold_today, sales_month:s.sold_month,
+            receipts_today:s.received_today, receipts_month:s.received_month,
+            balance:s.balance, overdue:s.overdue},stamp);
+        root.replaceChildren(head,queueRows,list);
+        root.dataset.ready='true';
+        root.hidden=false;
+        return true;
+    }
     function updateDetails() {
         if (fillDetails && available()) fillDetails();
     }
@@ -243,14 +300,17 @@ window.NuraDaily = (() => {
     }
     // Refresh the appointment list and the ordinary breakdown too, including after a date change.
     function resume() {
-        if (available()) loadDashboardSummary();
-        else clear();
+        if (available() || standardHome(currentUser)) loadDashboardSummary();
+        else {
+            clear();
+            window.NuraHome?.clearProgress();
+        }
     }
     document.addEventListener('visibilitychange',resume);
-    window.addEventListener('pagehide',clear);
+    window.addEventListener('pagehide',()=>{clear();window.NuraHome?.clearProgress();});
     window.addEventListener('pageshow',event => { if (event.persisted) resume(); });
     new MutationObserver(() => {
-        if (!root.hidden) refresh();
+        if (!root.hidden && !ordinaryUser) refresh();
     }).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
-    return {refresh,clear,updateDetails};
+    return {refresh,clear,updateDetails,standard,updateTasks,canReadSummary};
 })();

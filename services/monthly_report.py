@@ -80,8 +80,12 @@ def seller_rows(db, tenant, start, end):
     return sorted(rows, key=lambda row: (-row["sold"], -row["collected"], row["name"] or ""))
 
 
-def timeline(db, tenant, cutoff, selected):
-    """Aggregate the 11 closed months in three queries. Reuse the exact selected cutoff."""
+def _bucket(timestamp, utc):
+    return case(*[(timestamp < end, i) for i, end in enumerate(utc[1:])], else_=11)
+
+
+def _closed_months(db, tenant, cutoff):
+    """11 completed months, grouped by business-local boundaries in two queries."""
     starts = [month_start(cutoff)]
     for _ in range(11):
         starts.insert(0, month_start(prior_cutoff(starts[0], full=True)))
@@ -89,22 +93,44 @@ def timeline(db, tenant, cutoff, selected):
     rows = [dict(month=d.strftime("%Y-%m"), sold=0, sales=0, collected=0, payments=0,
                  quotes=0, converted=0) for d in starts[:-1]]
 
-    def bucket(timestamp):
-        return case(*[(timestamp < end, i) for i, end in enumerate(utc[1:])], else_=11)
-
     for model, field, amount, count in (
         (CommerceSale, CommerceSale.total, "sold", "sales"),
         (CommercePayment, CommercePayment.amount, "collected", "payments"),
     ):
-        pos = bucket(model.created_at)
+        pos = _bucket(model.created_at, utc)
         grouped = db.query(pos, func.sum(field), func.count(model.id)).filter(
             model.tenant_id == tenant, model.created_at >= utc[0], model.created_at < utc[-1])
         for i, total, n in grouped.group_by(pos):
             rows[i].update({amount: int(total), count: n})
 
+    return rows, utc
+
+
+def _goal_progress(goal, row):
+    progress = dict(revision=goal.revision if goal else 0)
+    for key in ("sold", "collected"):
+        target = getattr(goal, key, None)
+        progress[key] = target
+        progress[key + "_bp"] = percentage(row[key], target)
+    return progress
+
+
+def home_progress(db, tenant, now, sales):
+    """Reuse the dashboard cutoff and current totals. No seller, product or quote queries."""
+    rows, _ = _closed_months(db, tenant, now)
+    history = [{k: row[k] for k in ("month", "sold", "collected")} for row in rows]
+    current = dict(month=now.strftime("%Y-%m"), sold=sales["sold_month"], collected=sales["received_month"])
+    history.append(current)
+    goal = db.get(CommercialGoal, (tenant, current["month"]))
+    return dict(history=history, goals=_goal_progress(goal, current))
+
+
+def timeline(db, tenant, cutoff, selected):
+    """Aggregate the 11 closed months in three queries. Reuse the exact selected cutoff."""
+    rows, utc = _closed_months(db, tenant, cutoff)
     # A later sale must not retroactively convert a quote at the earlier month's close.
     quote, sale = CommerceQuoteModel, CommerceSale
-    pos = bucket(quote.created_at)
+    pos = _bucket(quote.created_at, utc)
     close = case(*[(quote.created_at < end, end) for end in utc[1:]], else_=utc[-1])
     cohorts = db.query(pos, func.count(quote.id), func.count(sale.id)).select_from(quote).outerjoin(
         sale, (sale.tenant_id == tenant) & (sale.quote_id == quote.id) & (sale.created_at < close)
@@ -118,9 +144,5 @@ def timeline(db, tenant, cutoff, selected):
         goal = goals.get(row["month"])
         row["ticket"] = average_ticket(row["sold"], row["sales"])
         row["conversion_bp"] = percentage(row["converted"], row["quotes"])
-        row["goals"] = dict(revision=goal.revision if goal else 0)
-        for key in ("sold", "collected"):
-            target = getattr(goal, key, None)
-            row["goals"][key] = target
-            row["goals"][key + "_bp"] = percentage(row[key], target)
+        row["goals"] = _goal_progress(goal, row)
     return rows

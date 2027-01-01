@@ -86,6 +86,8 @@ def test_real_direct_sale_discount_permissions_and_tenant_scope(d1_env):
         db.commit()
     assert c.get(URL).status_code == 403
     assert c.get(URL+"?export=pdf").status_code == 403
+    agent = c.get("/api/commerce/summary?include_progress=true")
+    assert agent.is_success and "monthly_progress" not in agent.json()
     assert c.post(URL+"/goals", headers=h, json=dict(month=data["selected"]["month"], revision=0,
                   sold=10, collected=None)).status_code == 403
 
@@ -180,6 +182,14 @@ def test_targets_exports_and_stale_edits(d1_env):
     other, _ = _login("ventas@clinicasur.mx")
     assert other.get(URL).json()["goals"]["sold"] is None
     assert not other.get(URL).json()["sellers"]
+    summary = c.get("/api/commerce/summary")
+    assert "no-store" in summary.headers["cache-control"]
+    progress = summary.json()["monthly_progress"]
+    assert progress["goals"] == c.get(URL).json()["goals"]
+    assert len(progress["history"]) == 12
+    assert progress["history"][-1] == dict(month=month, sold=145000, collected=145000)
+    empty = other.get("/api/commerce/summary", params={"tenant_id": d1_env["t_a"]}).json()["monthly_progress"]
+    assert empty["goals"]["sold"] is None and all(not r["sold"] and not r["collected"] for r in empty["history"])
     foreign = other.get(URL+"?export=xlsx").content
     assert load_workbook(BytesIO(foreign))["Resultados"]["B6"].value == 0
     with d1_env["SessionLocal"]() as db:

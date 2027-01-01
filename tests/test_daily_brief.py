@@ -1,6 +1,8 @@
 """INT-15. Use disposable CRM records and the actual mobile shell with synthetic responses."""
 from datetime import datetime
 from unittest.mock import patch
+
+import pytest
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -204,7 +206,70 @@ def test_daily_mobile_owner_actions_retry_and_stale_responses():
         NuraHome.loading();
         await new Promise(r=>setTimeout(r,20));
         ordinaryHome();
-        const ordinary=root.hidden && report.hidden && visible('#dash-commerce-section') && visible('#home-tasks') && path==='/api/daily-queue?brief=true' && !get('#home-brief').hidden;
+        const ordinary=visible('#executive-day') && visible('#executive-sales') && !visible('#dash-commerce-section')
+            && !visible('#home-tasks') && !visible('#home-brief') && path==='/api/daily-queue?brief=true'
+            && !root.innerText.includes('Intelligence') && report.innerText.includes('3,949')
+            && !visible('#home-progress');
         return {request,order,rendered,month,breakdown,navigation,retry,empty,cleared,ordinary};
     })()""", viewport_width=390)
     assert result and all(result.values()), result
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_shared_commercial_home_and_owner_progress(width):
+    checks = _run_cdp_eval("""(async()=>{
+        const get=s=>document.querySelector(s), visible=s=>get(s)?.getClientRects().length>0;
+        await new Promise(r=>setTimeout(r,150));
+        const owner={id:33,tenant_id:7,role:'OWNER_ADMIN',is_active:true,enabled_modules:['CORE','COMMERCE'],
+            crm_timezone:'America/Tijuana',business_insights:false};
+        const history=Array.from({length:12},(_,i)=>({month:'2026-'+String(i+1).padStart(2,'0'),
+            sold:10000*(i+1),collected:5000*(i+1)}));
+        const progress={history,goals:{sold:100000,sold_bp:12000,collected:120000,collected_bp:5000}};
+        const data={monthly_progress:progress,local_time:'2026-12-29T10:00:00-08:00',
+            open_pipeline_amount:325,open_quotes_count:1,won_month_amount:25,follow_ups_due:1,
+            sales:{sold_month:120000,received_month:60000,sold_today:30000,received_today:10000,
+                   balance:60000,overdue:0,overdue_installments:0}};
+        const calls=[], checks={};
+        window.fetch=async(url,opts={})=>{
+            calls.push(url);
+            if(url==='/api/daily-queue?brief=true')return Response.json({total:2,accepted:1,accepted_cents:5000});
+            if(url==='/api/commerce/monthly-report')return new Response('',{status:503});
+            return Response.json({items:[],total:0});
+        };
+        currentUser=owner;
+        NuraI18n.currentLang='es';
+        get('#app-view').classList.remove('hidden');get('#auth-view').classList.add('hidden');
+        get('#tab-home').classList.add('active');
+        applyShellMode(false,owner);
+        NuraHome.configure(owner);
+        NuraHome.loading();
+        NuraHome.render({active_customers:5,open_leads:1,call_list_today:1,call_list_overdue:0},data);
+        await new Promise(r=>setTimeout(r,40));
+        const card=get('#home-progress');
+        checks.shared=visible('#executive-day') && visible('#executive-sales') && !visible('#home-tasks')
+            && !visible('#dash-commerce-section') && !visible('#home-brief') && visible('#dash-today-appointments-card')
+            && get('#executive-day').innerText.includes('Aceptadas sin venta');
+        checks.private=!calls.some(x=>x.includes('/intelligence/'))&&!get('#executive-day').textContent.includes('Intelligence');
+        get('#executive-sales .day-toggle button:last-child').click();
+        checks.month=get('#executive-sales').innerText.includes('1,200')&&get('#executive-sales').innerText.includes('600');
+        checks.goals=visible('#home-progress')&&card.innerText.includes('120%')&&card.innerText.includes('50%')
+            &&card.querySelectorAll('progress').length===2&&card.scrollWidth<=card.clientWidth+1;
+        card.querySelector('.mr-bars button').click();
+        checks.chart=card.querySelectorAll('.mr-bars button').length===12&&card.innerText.includes('enero')
+            &&card.innerText.includes('100.00')&&!calls.includes('/api/commerce/monthly-report');
+        card.querySelector('.home-line button').click();
+        checks.link=calls.filter(x=>x==='/api/commerce/monthly-report').length===1&&get('#act-monthly').getAttribute('aria-pressed')==='true';
+        checks.cleared=card.hidden&&!card.textContent;
+        Activation.reset();
+        NuraHome.configure(null);
+        get('#tab-home').classList.add('active');
+        currentUser={...owner,id:54,tenant_id:19,role:'SALES_AGENT'};
+        NuraHome.configure(currentUser);
+        NuraHome.render({},data);
+        checks.agent=!card.textContent&&card.hidden&&visible('#executive-sales')&&!get('#executive-day').textContent.includes('Aceptadas sin venta');
+        currentUser={...owner,enabled_modules:['CORE']};
+        NuraHome.configure(currentUser);
+        checks.core=card.hidden&&get('#executive-sales').hidden&&get('#executive-day').hidden;
+        return checks;
+    })()""", viewport_width=width)
+    assert len(checks) == 9 and all(checks.values()), checks

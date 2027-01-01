@@ -112,8 +112,7 @@
 }
 @media (max-width: 345px) { .insight-summary {grid-template-columns: 1fr;} }
 
-/* The agenda always precedes both the pilot and the ordinary My Day view.
-   Keep the standard controls available if Intelligence fails or is disabled. */
+/* Both commercial views share the executive layout. Retain the fallback on failure. */
 #executive-day[hidden], #executive-sales[hidden], #executive-sales [hidden],
 #executive-day:is([aria-busy],[data-ready]) ~ #home-tasks,
 #home-day:has(#executive-day:not([hidden])) ~ #home-brief,
@@ -194,6 +193,8 @@
     text-align:center;
     line-height:26px;
 }
+#executive-day .day-counts button {grid-template-columns:minmax(30px,auto) minmax(0,1fr) 10px}
+#executive-day .day-counts b {padding-inline:5px}
 #executive-sales .day-toggle {
     display:flex;
     background:var(--nura-surface-muted);

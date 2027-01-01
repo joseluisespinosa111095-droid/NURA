@@ -2,7 +2,7 @@
 
 NURA CRM reúne conversaciones, citas, cotizaciones, ventas y cobros en el historial de cada cliente. Cada negocio tiene sus propios datos, permisos y módulos.
 
-**Rama de reportes avanzados · 31 de diciembre de 2026** · Base en main con [reportes mensuales #67](https://github.com/joseluisespinosa111095-droid/NURA/pull/67) e [inventario por sucursal #68](https://github.com/joseluisespinosa111095-droid/NURA/pull/68). Esta propuesta requiere Alembic `047` y está pendiente de despliegue.
+**Inicio comercial compartido · en revisión** · Base de producción con [reportes avanzados #69](https://github.com/joseluisespinosa111095-droid/NURA/pull/69) y Alembic `047`. Esta propuesta no añade migraciones.
 
 [Guía rápida](#guía-rápida) · [WhatsApp](#whatsapp-en-el-inbox) · [Modules](#what-is-available) · [Local setup](#local-development) · [Deployment](#deployment-and-schema-checks) · [Tests](#tests)
 
@@ -14,19 +14,29 @@ NURA CRM reúne conversaciones, citas, cotizaciones, ventas y cobros en el histo
 | Agenda | Configurar horarios y pausas por integrante, consultar disponibilidad y reprogramar citas sin perder el historial. |
 | Inbox compartido | Asignar conversaciones, filtrar mensajes sin leer y consultar tiempos de respuesta. Cada integrante tiene su propio contador. |
 | WhatsApp · piloto restringido | Responder desde NURA con texto, respuestas rápidas, notas de voz y archivos. Enviar cotizaciones en PDF desde una ficha vinculada. |
-| Reportes avanzados · en revisión | Comparar doce meses, consultar resultados por vendedor, fijar metas y descargar Excel o PDF. |
+| Reportes avanzados | Comparar doce meses, consultar resultados por vendedor, fijar metas y descargar Excel o PDF. |
 | Comercio | Importar el catálogo desde Excel o CSV, cotizar, registrar ventas directas o con cotización, cobrar en abonos y consultar el corte de caja. Las existencias importadas son informativas. |
 | [NURA Intelligence](docs/INTELLIGENCE.md) | Los dueños autorizados pueden consultar indicadores en **Mi negocio** y pedir sugerencias de seguimiento. El dueño decide qué acciones realizar. |
 
 ## Guía rápida
 
-1. **Inicio → Tu Día.** Revisa la primera recomendación. El botón abre el grupo de pendientes correspondiente. Los contadores representan tareas y un cliente puede tener varias.
+1. **Inicio → Tu Día.** Selecciona un grupo de pendientes o abre «Ver todo». Los contadores representan tareas y un cliente puede tener varias.
 2. **Clientes → Perfil.** Busca al cliente o crea su registro. En **Citas** puedes consultar visitas anteriores. Marcar una cita como atendida conserva el historial. El cobro se registra por separado.
 3. **Cotizaciones.** Agrega productos o servicios del catálogo. La fecha de seguimiento indica cuándo contactar al cliente. **Válida hasta** indica cuándo vence la propuesta y es opcional.
 4. **Ventas.** Registra una venta desde una cotización aceptada o usa **Nueva venta** para vender directamente. Si vendes sin identificar al cliente, cobra el importe completo. Para registrar un abono, abre **Registrar pago** desde el perfil.
 5. **Tu Día → Retomar contacto.** Revisa el motivo, prepara el mensaje y edítalo antes de copiarlo o abrir WhatsApp. El envío es manual.
 
 Para ajustar los avisos del equipo, abre **Tu Día → Ajustar seguimientos** con la cuenta del dueño. Para conciliar los cobros del negocio, abre **Ventas → Corte de caja**. Ambas funciones requieren el módulo comercial.
+
+### Inicio comercial
+
+Los negocios con Comercio comparten la vista de Inicio. Las citas de hoy conservan su lugar debajo de las acciones rápidas. En **Tu Día** el equipo puede abrir los pendientes por categoría. El **Resumen comercial** alterna entre Hoy y Este mes y permite consultar saldos y detalles. Los botones disponibles dependen del rol.
+
+Los propietarios también ven **Avance comercial** con el cumplimiento de las metas de ventas y cobros del mes y la gráfica interactiva de los últimos 12 meses. Toca una barra para consultar las cifras de ese mes. **Ver reporte completo** abre Resultados en el mes actual, donde puedes editar las metas. La consulta existente de resumen reutiliza los importes del mes y añade el historial agregado solo para propietarios.
+
+**Intelligence** conserva su autorización independiente. Para propietarios de negocios habilitados, Tu Día muestra prioridades personalizadas. La configuración del piloto se administra en Render, en la variable `NURA_INTELLIGENCE_TENANTS` con IDs de negocios separados por comas. Compartir el diseño no habilita el asistente ni envía información a un proveedor de IA.
+
+Pruebas de Inicio y reportes con `python -m pytest -q tests/test_daily_brief.py tests/test_monthly_report.py`.
 
 ### WhatsApp en el Inbox
 

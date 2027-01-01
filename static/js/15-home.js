@@ -28,9 +28,26 @@ window.NuraHome = (() => {
         el('dash-main-subtitle').classList.remove('hidden');
     }
 
-    let briefVersion=0;
+    let briefVersion=0, queueBrief;
+    const progress=el('home-progress');
+    function clearProgress(){
+        progress.hidden=true;
+        progress.replaceChildren();
+    }
+    function showProgress(data){
+        clearProgress();
+        const user=viewer;
+        if(!user || user!==currentUser || user.role!=='OWNER_ADMIN' || user.is_superadmin ||
+            !hasModule('COMMERCE',user) || !el('tab-home').classList.contains('active') ||
+            document.hidden || !data?.goals || data.history?.length!==12)return;
+        MonthlyReport.home(progress,data,tr,()=>{
+            if(user===currentUser && !progress.hidden) Activation.openMonthly();
+        });
+    }
     function showBrief(data) {
         ++briefVersion;
+        queueBrief=data;
+        window.NuraDaily?.updateTasks(data);
         const root=el('home-brief');
         root.hidden=true;
         root.replaceChildren();
@@ -91,7 +108,10 @@ window.NuraHome = (() => {
     }
     function configure(user) {
         if (!user || user!==viewer || !user.business_insights) window.NuraDaily?.clear();
-        if (!user || user!==viewer) showBrief(null);
+        if (!user || user!==viewer || !hasModule('COMMERCE',user)) {
+            showBrief(null);
+            clearProgress();
+        }
         const commerce = !!user && hasModule('COMMERCE',user);
         el('app-view').classList.toggle('nura-work',!!user);
         el('app-view').classList.toggle('sales-home',commerce);
@@ -149,6 +169,8 @@ window.NuraHome = (() => {
     }
 
     function loading() {
+        clearProgress();
+        if (!viewer?.business_insights) window.NuraDaily?.clear();
         refreshBrief();
         if (!viewer || !hasModule('COMMERCE',viewer)) return;
         cache = null;
@@ -180,9 +202,15 @@ window.NuraHome = (() => {
     });
 
     function render(core,data) {
-        if (!viewer || !hasModule('COMMERCE',viewer)) return;
+        if (!viewer || viewer!==currentUser || !hasModule('COMMERCE',viewer)) return;
         cache = {core,data};
         greeting(data.local_time);
+        showProgress(data.monthly_progress);
+        if (window.NuraDaily?.standard(viewer,core,data,queueBrief)) {
+            tasks.replaceChildren();
+            panel.replaceChildren();
+            return;
+        }
         window.NuraDaily?.updateDetails();
         const s = data.sales || {};
         const task = (type,key,label,n) => `<button type="button" data-home="${key}">${icon(type)}<span>${label}</span><b>${Number.isInteger(n)?n:'—'}</b>›</button>`;
@@ -222,7 +250,7 @@ window.NuraHome = (() => {
     }
     // Only the breakdown needs these extra counts. Never return customer or quote records.
     function breakdown() {
-        if (!cache || viewer !== currentUser || !window.BusinessInsights?.onHome()) return null;
+        if (!cache || viewer !== currentUser || !window.NuraDaily?.canReadSummary()) return null;
         const {core,data} = cache;
         return {
             active:core.active_customers, leads:core.open_leads, today:core.call_list_today,
@@ -233,5 +261,5 @@ window.NuraHome = (() => {
             overdueCustomers:data.sales?.overdue_customers, installments:data.sales?.overdue_installments
         };
     }
-    return {configure,loading,render,showBrief,breakdown,openQuotes};
+    return {configure,loading,render,showBrief,clearProgress,breakdown,openQuotes};
 })();
