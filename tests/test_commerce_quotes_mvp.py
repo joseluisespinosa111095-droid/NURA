@@ -630,7 +630,7 @@ def test_05_commerce_summary_and_daily_queue_integration_and_core_only_isolation
     try:
         # 1. Seed 4 quotes in Tenant A (CORE + COMMERCE):
         #    q_due: quoted, due today (-1h) -> $6,000.00 (should appear in due_today + open_pipeline)
-        #    q_cool: follow_up, next_action +5d, updated_at 90h ago -> $4,500.00 (cooling_down + open_pipeline)
+        #    q_cool: follow_up, next_action +5d, updated_at 90h ago -> $4,500.00 (upcoming + open_pipeline)
         #    q_won_month: closed_won this month -> $12,300.50 (won_month_amount)
         #    q_won_old: closed_won 45 days ago -> $9,999.00 (NOT in won_month_amount)
         r_due = c_a.post(
@@ -725,6 +725,19 @@ def test_05_commerce_summary_and_daily_queue_integration_and_core_only_isolation
         assert due_deals[0]["amount"] == 6000.0
         assert due_deals[0]["contact_type"] == "lead"
 
+        assert cool_deals == []
+        scheduled = c_a.get("/api/daily-queue/plan/upcoming").json()["items"]
+        assert any(i["entity_type"] == "deal" and i["entity_id"] == q_cool["id"] for i in scheduled)
+
+        # Once due, the original cooling metadata remains available, with one priority.
+        with SessionLocal() as db:
+            stale = db.get(CommerceQuoteModel, q_cool["id"])
+            stale.next_action_at = now_utc - timedelta(minutes=5)
+            stale.updated_at = now_utc - timedelta(hours=90)
+            db.commit()
+        active = c_a.get("/api/daily-queue").json()
+        assert sum(p["key"] == f"deal:{q_cool['id']}" for p in active["priorities"]) == 1
+        cool_deals = [i for i in active["cooling_down"] if i["source_module"] == "COMMERCE"]
         assert len(cool_deals) == 1
         assert cool_deals[0]["entity_type"] == "deal"
         assert cool_deals[0]["entity_id"] == q_cool["id"]

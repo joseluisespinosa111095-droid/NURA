@@ -308,6 +308,7 @@ def get_daily_queue(db: Session, *, tenant_id: int, viewer=None, enabled_modules
             "entity_type": "customer",
             "entity_id": customer.id,
             "interaction_id": inter.id,
+            "calendar_linked": bool(inter.calendar_ref),
             "contact_type": "customer",
             "activity_type": act_type,
             "reference_code": customer.customer_number,
@@ -862,6 +863,7 @@ def record_follow_up_result(
     stage: Optional[str] = None,
     lost_reason: Optional[str] = None,
     interaction_id: Optional[int] = None,
+    no_answer: bool = False,
     ip_address: Optional[str] = None,
 ) -> dict:
     clean_type = _validate_entity_type_and_module(db, tenant_id, entity_type)
@@ -876,6 +878,8 @@ def record_follow_up_result(
         )
 
     now_utc = datetime.now(timezone.utc)
+    if no_answer and (clean_type not in {"lead", "customer"} or channel_clean != "call"):
+        raise DailyQueueValidationError("Selecciona Llamada para indicar que no contestó.")
     resulting_stage: Optional[str] = None
     final_next_action_utc: Optional[datetime] = None
     final_next_action_note: Optional[str] = None
@@ -933,8 +937,13 @@ def record_follow_up_result(
             if target_stage == "LOST":
                 lead.lost_reason = ((lost_reason or "").strip() or note_clean)[:160]
 
-        lead.last_contact_at = now_utc
-        lead.last_contacted_at = now_utc
+        if no_answer:
+            lead.last_interaction_outcome = "NO_ANSWER"
+        else:
+            lead.last_contact_at = now_utc
+            lead.last_contacted_at = now_utc
+            if channel_clean == "call":
+                lead.last_interaction_outcome = "ANSWERED"
         final_next_action_note = (next_action_note or "").strip() or note_clean
         lead.next_action_note = final_next_action_note
         lead.updated_at = now_utc
@@ -986,7 +995,7 @@ def record_follow_up_result(
                 prev_type = row.next_follow_up_type.upper()
             row.next_follow_up_at = None
             if (row.outcome or "").upper() == "FOLLOW_UP_REQUIRED":
-                row.outcome = "ANSWERED"
+                row.outcome = "NO_ANSWER" if no_answer else "ANSWERED"
 
         mapped_itype = CHANNEL_TO_INTERACTION_TYPE.get(channel_clean, "NOTE")
         next_ft = None
@@ -1003,7 +1012,7 @@ def record_follow_up_result(
             interaction_type=mapped_itype,
             direction="OUTBOUND",
             visibility="INTERNAL",
-            outcome="FOLLOW_UP_REQUIRED" if parsed_next_action is not None else "ANSWERED",
+            outcome="NO_ANSWER" if no_answer else ("FOLLOW_UP_REQUIRED" if parsed_next_action is not None else "ANSWERED"),
             content=final_next_action_note if final_next_action_note else note_clean,
             next_follow_up_at=parsed_next_action,
             next_follow_up_type=next_ft,
@@ -1083,6 +1092,6 @@ def record_follow_up_result(
         "stage": resulting_stage,
         "next_action_at": final_next_action_utc.isoformat() if final_next_action_utc else None,
         "next_action_note": final_next_action_note,
-        "last_contact_at": now_utc.isoformat() if clean_type == "lead" else None,
+        "last_contact_at": _as_utc(lead.last_contact_at).isoformat() if clean_type == "lead" and lead.last_contact_at else None,
         "logged_at": now_utc.isoformat(),
     }

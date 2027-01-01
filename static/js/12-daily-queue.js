@@ -114,6 +114,7 @@
         const customer = item?.entity_type === 'customer' && item.activity_type === 'CALL';
         const note = document.getElementById('dq-res-note');
         note.dataset.suggestion = '';
+        note.dataset.noAnswer = 'false';
         note.required = !simple && !customer;
         note.labels[0].textContent = note.required ? (es?'¿Qué pasó? *':'What happened? *') :
             (es?'Nota opcional':'Optional note');
@@ -136,27 +137,37 @@
             chips.append(b);
             return b;
         }
+        if ((lead || customer) && hasModule('COMMERCE')) {
+            const kind = item.entity_type;
+            const launch = (label, action) => {
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'nura-btn-secondary';
+                b.textContent = label;
+                b.onclick = async () => {
+                    if (!await leaveResultForm() || !b.isConnected) return;
+                    closeDailyQueueResultModal();
+                    action();
+                };
+                options.append(b);
+            };
+            if (currentUser.role !== 'OPERATIONS_OFFICER') launch(es?'Crear cotización':'Create quote',
+                () => openCommerceQuoteModal(kind, item.entity_id));
+            if (NuraSales.canCollect()) launch(es?'Registrar venta':'Record sale',
+                () => NuraSales.direct({kind,id:item.entity_id,name:item.client_name}));
+        }
         if (customer) {
-            for (const text of es?['Hablé con el cliente','No contestó']:['Spoke to customer','No answer']) {
+            for (const missed of [false,true]) {
+                const text = missed ? (es?'No contestó':'No answer') : (es?'Hablé con el cliente':'Spoke to customer');
                 choice(text, () => {
                     note.dataset.suggestion = text;
-                    if (text === 'No contestó' || text === 'No answer') setDailyQueueNextActionPreset(1);
+                    note.dataset.noAnswer = String(missed);
+                    document.getElementById('dq-res-channel').value = 'call';
+                    if (missed) setDailyQueueNextActionPreset(1);
                     else clearDailyQueueCustomerReschedule();
                 });
             }
             return;
-        }
-        if (lead && hasModule('COMMERCE')) {
-            const quote = document.createElement('button');
-            quote.type = 'button';
-            quote.className = 'nura-btn-secondary';
-            quote.textContent = es ? 'Crear cotización' : 'Create quote';
-            quote.onclick = async () => {
-                if (!await leaveResultForm() || !quote.isConnected) return;
-                closeDailyQueueResultModal();
-                openCommerceQuoteModal('lead', item.entity_id);
-            };
-            options.append(quote);
         }
         const select = lead ? stage : dealStatus;
         if (lead) {
@@ -173,9 +184,8 @@
         select.onchange = () => {
             syncDailyQueueResultStageUI();
             if (!simple) return;
-            if (!note.value.trim() || note.value === note.dataset.suggestion) {
-                note.dataset.suggestion = select.value ? select.selectedOptions[0].textContent : '';
-            }
+            note.dataset.suggestion = select.value ? select.selectedOptions[0].textContent : '';
+            note.dataset.noAnswer = String(select.value === 'CONTACT_ATTEMPTED');
         };
         if (simple) {
             select.parentElement.hidden = true;
@@ -236,6 +246,7 @@
               ${accepted?`<strong>${_esc(_fmtAmount(item.amount_cents,'MXN'))}</strong>`:''}</div>
               <p class="dq-time">${_esc(quote?[item.reference_code,item.valid_until].filter(Boolean).join(' · '):_fmtDateShort(item.at))}</p>
               <div class="dq-actions"><button type="button" onclick="Directory.open('${kind}',${cid},${quote?3:0})">${quote?(isEs?'Ver cotizaciones':'Review quotes'):(isEs?'Abrir perfil':'Open profile')}</button>
+              ${!quote && kind==='customer'?`<button type="button" onclick="openRecoveryCall('${item.entity_type}',${Number(item.entity_id)})">${isEs?'Agendar llamada':'Schedule call'}</button>`:''}
               ${!quote && hasModule('COMMERCE')?`<button type="button" onclick="Directory.open('${kind}',${cid},'draft')">${isEs?'Preparar mensaje':'Draft message'}</button>`:''}
               ${canSell?`<button type="button" onclick="NuraSales.start(${Number(item.entity_id)})">${isEs?'Registrar venta':'Register sale'}</button>`:''}</div>
             </article>`;
@@ -294,7 +305,7 @@
 
         const waBtnLabel = item.phone ? 'WhatsApp' : (isEs ? 'Preparar mensaje' : 'Prepare message');
         const resBtnLabel = isEs ? 'Registrar resultado' : 'Log Result';
-        const digits = String(item.phone || '').replace(/[^0-9+]/g,'');
+        const digits = sanitizeTelHref(item.phone);
         const call = canAct && /^\+?\d{7,15}$/.test(digits) && ['lead','deal','customer'].includes(item.entity_type);
         const plan = canAct && DailyPlan.canPlan(item);
         const activity = item.activity_type === 'MEETING' ? (isEs ? 'Cita' : 'Meeting')
@@ -956,6 +967,7 @@
         const channel = document.getElementById('dq-res-channel').value || 'note';
 
         const body = { note, channel };
+        if (memo.dataset.noAnswer === 'true' && channel === 'call') body.no_answer = true;
         if (entityType === 'lead') {
             const stageVal = (document.getElementById('dq-res-stage')?.value || '').trim();
             const currentStage = document.getElementById('dq-res-current-stage').value;
@@ -1063,6 +1075,12 @@
 
     window.loadDailyQueue = loadDailyQueue;
     window.triggerDailyQueueNudge = triggerDailyQueueNudge;
+    window.openRecoveryCall = (type,id) => {
+        const item = dqState.itemsByKey.get(type+':'+id);
+        if (!item?.customer_id || !['opportunity','missed'].includes(type)) return;
+        openCalendarScheduleModal(null,'customer',{followCall:true,
+            directoryContact:{kind:'customer',id:item.customer_id,name:item.client_name}});
+    };
     window.openDailyPlan = (type,id) => {
         const item = dqState.itemsByKey.get(type+':'+id);
         if (item) DailyPlan.open(item);

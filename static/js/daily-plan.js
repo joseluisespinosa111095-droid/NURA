@@ -16,7 +16,6 @@ window.DailyPlan = (() => {
         return b;
     };
     function labels() {
-
         const labels = {today:tr('Hoy','Today'), upcoming:tr('Próximos','Upcoming'),
             completed:tr('Completados','Completed')};
         for (const b of tabs.children) {
@@ -46,7 +45,7 @@ window.DailyPlan = (() => {
         const labels = {
             attended:meeting ? tr('Cita atendida','Attended') : tr('Llamada realizada','Completed call'),
             no_show:meeting ? tr('No asistió','No show') : tr('Sin respuesta','No answer'),
-            contact:tr('Llamada realizada','Completed call'),
+            contact:tr('Llamada realizada','Completed call'), no_answer:tr('No contestó','No answer'),
             CONTACT_ATTEMPTED:tr('No contestó','No answer'),
             closed_won:tr('Cotización aceptada','Accepted quote'),
             closed_lost:tr('Cotización rechazada','Declined quote'), LOST:tr('Sin interés','Not interested')
@@ -54,7 +53,8 @@ window.DailyPlan = (() => {
         const type = row.entity_type;
         const activity = meeting ? tr('Cita','Appointment') :
             type === 'deal' ? tr('Cotización','Quote') : tr('Llamada','Call');
-        const title = done ? labels[row.outcome] || labels[row.stage] || tr('Resultado guardado','Result saved') : activity;
+        const title = done ? labels[row.outcome] || (type === 'deal' || row.stage === 'LOST' ? labels[row.stage] : null)
+            || tr('Resultado guardado','Result saved') : activity;
         const el = document.createElement('article');
         el.className = 'fintech-card dq-task dq-entry';
         const content = document.createElement('div');
@@ -152,7 +152,7 @@ window.DailyPlan = (() => {
             const data = await res.json();
             if (owner !== session) return;
             if (!res.ok) throw Error(typeof data.detail === 'string' ? data.detail : tr('Revisa la fecha.','Check the date.'));
-            if (sheet.open) sheet.close();
+            if (sheet.open && sheet.contains(submit)) sheet.close();
             const undo = data.undo_id ? e => save(row, {
                 mode:'undo', undo_id:data.undo_id, expected_at:data.next_action_at, interaction_id:data.interaction_id
             }, e.currentTarget, notice) : null;

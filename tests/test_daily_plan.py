@@ -84,6 +84,13 @@ def test_customer_call_does_not_move_another_visit(d1_env):
     assert len(future) == 1 and future[0]["last_note"] == payload["note"]
     assert future[0]["interaction_id"] == res.json()["interaction_id"]
     assert len(c.get(DONE).json()["items"]) == 1
+    attempt = dict(interaction_id=res.json()["interaction_id"], channel="call",
+                   note="No contestó", no_answer=True,
+                   next_action_at=(now+timedelta(days=8)).isoformat())
+    assert c.post(f"{QUEUE}/customer/{key}/result", headers=h, json=attempt).is_success
+    assert c.get(DONE).json()["items"][0]["outcome"] == "no_answer"
+    with d1_env["SessionLocal"]() as db:
+        assert db.get(InteractionModel, attempt["interaction_id"]).outcome == "NO_ANSWER"
 
 
 def test_quote_not_idle_before_agreed_date(d1_env):
@@ -112,7 +119,16 @@ def test_quick_call_phone_and_desktop():
     for width in [390, 1280]:
         result = _run_cdp_eval("""(async()=>{
             const get=s=>document.querySelector(s);
-            const pause=()=>new Promise(r=>setTimeout(r,30));
+            const wait = async condition => {
+                for(let i=0;i<150;i++){
+                    if (condition()) return;
+                    await new Promise(resolve=>setTimeout(resolve,20));
+                }
+                throw Error(String(condition)+' '+get('#dq-error-box').textContent+' '+get('#dq-plan').textContent);
+            };
+            const me = new URL('/api/auth/me',location.origin).href;
+            await wait(()=>performance.getEntriesByName(me).length);
+            await new Promise(r=>requestAnimationFrame(r));
             const row={entity_type:'lead',entity_id:4,client_name:'Ana',phone:'5512345678',
                 activity_type:'CALL',stage_or_status:'CONTACTED',last_note:'Revisar propuesta',
                 next_action_at:'2026-12-20T10:00:00Z'};
@@ -130,7 +146,7 @@ def test_quick_call_phone_and_desktop():
             get('#app-view').classList.remove('hidden');
             applyShellMode(false,user);
             switchTab('daily-queue');
-            await loadDailyQueue();
+            await wait(()=>get('#dq-ranked .dq-task'));
             const card=get('#dq-ranked .dq-task');
             const phone=!!card.querySelector('a[href^="tel:"]');
             const note=card.querySelector('.dq-preview').textContent===row.last_note;
@@ -139,15 +155,15 @@ def test_quick_call_phone_and_desktop():
             const fits=['#dq-sheet','#dq-ranked','#dq-views'].every(s=>get(s).scrollWidth<=get(s).clientWidth+1);
             const expected=crmLocalInput(new Date(),14).slice(0,10);
             get('#dq-sheet button[type=submit]').click();
-            await pause();
+            await wait(()=>post && !get('#dq-sheet').open);
             const moved=post?.mode==='contact' && post.next_action_at.startsWith(expected) && !get('#dq-sheet').open;
             get('#dq-views [data-view=upcoming]').click();
-            await pause();
+            await wait(()=>get('#dq-plan article button'));
             get('#dq-plan article button').click();
             const onlyDate=get('#dq-sheet input:checked').value==='postpone' && get('#dq-sheet .dq-note').hidden;
             get('#dq-sheet').close();
             get('#dq-views [data-view=completed]').click();
-            await pause();
+            await wait(()=>get('#dq-plan article'));
             const done=get('#dq-plan').textContent.includes('Ana');
             get('#dq-views [data-view=today]').click();
             await loadDailyQueue();

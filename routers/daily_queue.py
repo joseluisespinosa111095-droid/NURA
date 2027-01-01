@@ -257,6 +257,7 @@ def post_daily_queue_result(
             stage=payload.stage,
             lost_reason=payload.lost_reason,
             interaction_id=payload.interaction_id,
+            no_answer=payload.no_answer,
             ip_address=ip,
         )
         record_audit_event(
@@ -267,7 +268,7 @@ def post_daily_queue_result(
             actor=current_user,
             resource_id=str(entity_id),
             ip_address=ip,
-            details={"channel": res["channel"], "stage": res["stage"] or "N/A",
+            details={"stage": res["stage"] or "N/A", "event": "no_answer" if payload.no_answer else "result",
                      "rescheduled_at": res.get("next_action_at"), "activity_type": res["channel"]},
             commit=False,
         )

@@ -10,6 +10,7 @@ class DailyQueueResultRequest(BaseModel):
     stage: Optional[str] = None
     lost_reason: Optional[str] = Field(default=None, max_length=160)
     interaction_id: Optional[int] = None
+    no_answer: bool = False
 
 
 class DailyQueueWhatsAppEventRequest(BaseModel):

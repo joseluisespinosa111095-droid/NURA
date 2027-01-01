@@ -6,7 +6,7 @@ from sqlalchemy import Integer, String, cast, func, literal, select, union_all
 from core.config import CLOSED_LEAD_STAGES, OPEN_COMMERCE_QUOTE_STATUSES
 from core.utils import get_local_day_bounds_utc
 from models import (AuditLogModel as Audit, CommerceQuoteModel as Quote, CustomerModel as Customer,
-                    InteractionModel as Event, LeadModel as Lead)
+                    InteractionModel as Event, LeadModel as Lead, FollowUpLogModel as Log)
 from services.audit import record_audit_event
 from services.audit_details import read_audit_details
 from services.daily_queue import (
@@ -40,9 +40,13 @@ def upcoming(db, tenant, enabled, offset):
         linked = select(Event.id).where(
             Event.tenant_id == tenant, Event.calendar_ref == literal("quote/") + cast(Quote.id, String),
             Event.next_follow_up_at == Quote.next_action_at).exists()
+        latest = select(Log.message_summary).where(
+            Log.tenant_id == tenant, Log.entity_type == "deal", Log.entity_id == Quote.id,
+            Log.channel.notin_(["whatsapp_prepared", "whatsapp_open_requested"])
+        ).order_by(Log.created_at.desc(), Log.id.desc()).limit(1).scalar_subquery()
         queries.append(select(
             literal("deal"), Quote.id, func.coalesce(Customer.full_legal_name, Lead.full_name),
-            Quote.quote_number, Quote.next_action_at, literal("QUOTE"), cast(None, Integer), Quote.notes
+            Quote.quote_number, Quote.next_action_at, literal("QUOTE"), cast(None, Integer), func.coalesce(latest, Quote.notes)
         ).select_from(Quote).outerjoin(
             Customer, (Customer.id == Quote.customer_id) & (Customer.tenant_id == tenant)
         ).outerjoin(Lead, (Lead.id == Quote.lead_id) & (Lead.tenant_id == tenant)).where(
