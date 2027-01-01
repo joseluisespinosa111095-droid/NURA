@@ -366,7 +366,8 @@ def test_calendar_attendance_retains_visit_and_offers_payment():
         NuraI18n.currentLang='es';
         applyShellMode(false,currentUser);
         const now=new Date();
-        const date=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
+        // The test runner and the business can be in different calendar months.
+        const date=new Intl.DateTimeFormat('sv-SE',{timeZone:currentUser.crm_timezone}).format(now);
         const event={id:'int-5',interaction_id:5,customer_id:3,contact_type:'customer',
             activity_type:'MEETING',person_name:'Ana',date,time:'10:00'};
         const posts=[];
