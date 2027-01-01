@@ -185,3 +185,19 @@ def normalize(name, data, voice=False, *, expected=None):
         raise HTTPException(422, "Unsupported or damaged file") from None
     finally:
         SLOTS.release()
+
+
+def thumbnail(data):
+    """Use only the normalized private copy. Limit concurrent decoding on small instances."""
+    if not SLOTS.acquire(timeout=4):
+        raise HTTPException(503)
+    try:
+        with Image.open(BytesIO(data), formats=["JPEG", "PNG"]) as im:
+            im.thumbnail((480, 480))
+            out = BytesIO()
+            im.convert("RGB").save(out, "JPEG", quality=80)
+            return out.getvalue()
+    except (OSError, ValueError):
+        raise HTTPException(422) from None
+    finally:
+        SLOTS.release()

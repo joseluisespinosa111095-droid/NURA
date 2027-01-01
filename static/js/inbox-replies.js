@@ -52,7 +52,7 @@ const InboxReplies = (() => {
         input.addEventListener('blur',reset);
     }
     // Only the server can grant this composer. Its drafts never use the manual log.
-    function mountChat({r,$,t,api,area,drafts,valid,reload,syncChat}){
+    function mountChat({r,$,t,api,area,drafts,valid,reload,syncChat,dialog,esc}){
         const scope=['wa',r.id,r.person.kind,r.person.id,r.whatsapp.hint].join('/');
         const hint=r.whatsapp.hint;
         const wrap=document.createElement('div');
@@ -68,6 +68,8 @@ const InboxReplies = (() => {
         notice.setAttribute('role','status');
         notice.hidden=true;
         area.append(wrap,notice);
+        const selected=InboxConversation.composer({r,area,log,input,valid,api,dialog,esc,t,report,
+            ready:()=>!busy&&!stale,update:()=>schedule(50)});
         input.placeholder=t('Escribe un mensaje…','Write a message…');
         input.setAttribute('aria-label',t('Mensaje de WhatsApp para ','WhatsApp message to ')+hint);
         send.title=t('Enviar por WhatsApp a ','Send via WhatsApp to ')+hint;
@@ -130,7 +132,11 @@ const InboxReplies = (() => {
         async function submit(){
             const text=input.value.trim();
             if(!text||!valid()||busy||stale||send.disabled)return;
-            const data={reply_to:r.whatsapp.reply_to,last_id:r.messages.at(-1).id,body:text,confirm:true,chat:true};
+            const data={reply_to:r.whatsapp.reply_to,last_id:r.messages.at(-1).id,body:text,confirm:true};
+            const quote=selected.get();
+            if(quote)data.message_id=quote.id;
+            else data.chat=true;
+            selected.set(null);
             busy=true;
             sequence++;
             clearTimeout(timer);
@@ -147,7 +153,7 @@ const InboxReplies = (() => {
             log.append(pending);
             log.scrollTop=log.scrollHeight;
             try{
-                const saved=await api('/whatsapp/threads/'+r.id+'/reply','POST',data);
+                const saved=await api('/whatsapp/threads/'+r.id+(quote?'/action':'/reply'),'POST',data);
                 if(!area.isConnected)return;
                 if(saved.state==='failed')report(label(saved.state,t,saved.meta_error_code));
                 await refresh(true);
@@ -155,7 +161,7 @@ const InboxReplies = (() => {
                 if(!area.isConnected || err.message==='stale')return;
                 // No silent retry. A failed connection may still have delivered the text.
                 const rejected=['409','403','404','422'].includes(err.message);
-                if(rejected && !input.value){input.value=text;changed();}
+                if(rejected && !input.value){input.value=text;selected.set(quote);changed();}
                 stale=true;
                 report(rejected?t('No se envió. Actualiza el chat y revisa tu mensaje.','Not sent. Refresh and review your message.'):
                     t('Envío sin confirmar. Revisa el historial antes de volver a enviar.','Unconfirmed. Check the conversation before sending again.'));
@@ -221,7 +227,7 @@ const InboxReplies = (() => {
                 attempted:t('Respuesta registrada. Revisa su estado.','Reply recorded. Check its status.'),
                 closed:t('Sin respuesta pendiente.','No reply pending.')
             })[wa.reason] || (source?t('Puedes responder hasta el ','Reply until ')+date(wa.until):t('Revisa el mensaje original.','Check the original message.'));
-            if(wa.chat && !wa.reason)mountChat({r,$,t,api,area,drafts,valid,reload,syncChat});
+            if(wa.chat && !wa.reason)mountChat({r,$,t,api,area,drafts,valid,reload,syncChat,dialog,esc});
             else area.append(hint);
             if(wa.chat && wa.reason){
                 if(wa.review_id){

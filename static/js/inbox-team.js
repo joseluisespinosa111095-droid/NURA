@@ -100,7 +100,7 @@ const InboxTeam = (() => {
             clearTimeout(timer);
             if(valid() && !document.hidden) timer=setTimeout(()=>refresh(true),25000);
         }
-        async function refresh(periodic=false) {
+        async function refresh(periodic=false, silent=false) {
             clearTimeout(timer);
             const seq=++ticket;
             if(!valid()){reset();return;}
@@ -114,7 +114,7 @@ const InboxTeam = (() => {
                 const arrived=previous && (result.unread>previous.unread || result.latest>(previous.latest||0));
                 previous=result;
                 paint();
-                if(arrived){NuraUI.toast(t('Tienes mensajes nuevos en Inbox.','New messages in Inbox.'));chime();}
+                if(arrived&&!silent){NuraUI.toast(t('Tienes mensajes nuevos en Inbox.','New messages in Inbox.'));chime();}
                 if(periodic && !active() && viewer.role==='OWNER_ADMIN'){
                     try{
                         const r=await api('/whatsapp/pending?summary=true');
@@ -157,6 +157,8 @@ const InboxTeam = (() => {
         async function mark(view) {
             if(!current(view) || document.hidden || !view.last || !view.item.unread || view.busy)return;
             view.busy=true;
+            const unread=$("#ib-mark-unread");
+            if(unread)unread.disabled=true;
             try {
                 await api('/threads/'+view.item.id+'/read','POST',{last_id:view.last});
                 if(!valid() || !active())return;
@@ -168,7 +170,7 @@ const InboxTeam = (() => {
                     $('#ib-issue').textContent=t('No se guardó la lectura. Actualiza para reintentar.',
                         'Read status was not saved. Refresh to retry.');
                 }
-            } finally {view.busy=false;}
+            } finally {view.busy=false;if(unread)unread.disabled=false;}
         }
         async function roster(select, filter) {
             const result=await api('/team');

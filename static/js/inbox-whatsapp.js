@@ -292,6 +292,10 @@ const InboxWhatsApp = (() => {
             }
             more.onclick=()=>toggleTools(actions.hidden);
             const box=modal.querySelector('.ib-private'),log=box.querySelector('.ib-log');
+            InboxConversation.previews(log,api);
+            const clock=document.createElement('span');
+            clock.className='ib-window';
+            box.querySelector('.ib-private-head strong').append(clock);
             const input=$('#ib-pending-text'),send=$('#ib-pending-send'),ask=$('#ib-wa-request');
             const add=box.querySelector('.ib-wa-new'),link=$('#ib-pending-link'),status=box.querySelector('[role=status]');
             const ready=()=>current(seq)&&box.isConnected;
@@ -313,6 +317,7 @@ const InboxWhatsApp = (() => {
             function display(r,follow){
                 if(r.phone!==key)throw Error('409');
                 pending=r;
+                clock.textContent=r.reason?'':InboxConversation.remaining(r.until,t);
                 const bottom=log.scrollHeight-log.scrollTop-log.clientHeight<60;
                 const html=r.messages.map(x=>`<article class="${x.direction==='incoming'?'incoming':'outgoing'}">
                       <p dir="auto">${esc(x.body)}</p>${InboxMedia.link(x.media,t,esc)}<small>${x.delivery?esc(InboxReplies.label(x.delivery,t,x.meta_error_code))+' · ':''}${esc(time(x.created))}</small></article>`).join('');

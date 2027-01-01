@@ -220,7 +220,7 @@ const Inbox = (() => {
                 '</mark> · '+date(m.updated||m.created)+'</small></span>';
             if(unread)b.insertAdjacentHTML('beforeend','<b class="ib-unseen">'+t('Nuevo','New')+'</b>');
             b.onclick=()=>review.openPrivate(m.id);
-            const next=Array.from(box.children).find(el=>!el.dataset.when||Date.parse(el.dataset.when)<Date.parse(b.dataset.when));
+            const next=Array.from(box.children).find(el=>el.dataset.pin!=='true'&&(!el.dataset.when||Date.parse(el.dataset.when)<Date.parse(b.dataset.when)));
             box.insertBefore(b,next||null);
         }
         const empty=box.querySelector('.ib-empty');
@@ -242,8 +242,8 @@ const Inbox = (() => {
             if(!r.items.length && n>1)return list(n-1);
             team?.sync(r.items);
             page=n;
-            box.innerHTML=r.items.map(x=>`<button type="button" class="ib-item" data-when="${esc(x.updated)}" data-thread="${x.id}">
-                ${avatar(x.name,x.channel)}<span><strong>${esc(x.name)}</strong><span>${esc(x.preview)}</span>
+            box.innerHTML=r.items.map(x=>`<button type="button" class="ib-item" data-pin="${!!x.pinned}" data-when="${esc(x.updated)}" data-thread="${x.id}">
+                ${avatar(x.name,x.channel)}<span><strong>${x.pinned?'<span aria-label="'+t('Fijado','Pinned')+'">📌 </span>':''}${esc(x.name)}</strong><span>${esc(x.preview)}</span>
                 <small>${x.delivery?InboxReplies.label(x.delivery,t)+' · ':''}${states()[x.state]} · ${date(x.updated)}</small>
                 ${InboxTeam.row(x,viewer,t,esc)}</span>${x.unread?`<b class="ib-unseen" aria-label="${x.unread} ${t('sin leer','unread')}">${x.unread}</b>`:''}</button>`).join('')||
                 `<p class="ib-empty">${t('Sin conversaciones en esta vista.','No conversations in this view.')}</p>`;
@@ -332,7 +332,12 @@ const Inbox = (() => {
         const ticks={sent:'✓ ',delivered:'✓✓ ',read:'✓✓ '};
         const status=compact?(ticks[m.delivery]||'')+InboxReplies.label(m.delivery,t,m.meta_error_code):info;
         return `<article class="${m.direction}" data-message="${m.id}" title="${esc(info)}">
-            <p dir="auto">${esc(m.body)}</p>${InboxMedia.link(m.media,t,esc)}
+            ${m.quote?'<blockquote dir="auto">'+esc(m.quote)+'</blockquote>':''}
+            <p dir="auto">${m.reaction?t('Reacción · ','Reaction · '):''}${esc(m.body)}</p>${InboxMedia.link(m.media,t,esc)}
+            ${m.peer_reaction?'<span class="ib-peer">'+esc(m.peer_reaction)+'</span>':''}
+            ${m.retried?'<small>'+t('Reintento manual','Manual retry')+'</small>':''}
+            ${m.retryable?'<button type="button" class="ib-retry">'+t('Reintentar','Retry')+'</button>':''}
+            ${inbound?'<button class="ib-context" type="button" aria-label="'+t('Responder o reaccionar','Reply or react')+'">↩</button>':''}
             <small><span class="${inbound?'ib-sr':''}">${esc(status)}</span>
             <time datetime="${esc(m.created)}">${esc(time)}</time></small></article>`;
     }
@@ -388,6 +393,8 @@ const Inbox = (() => {
             <details class="ib-more">
             <summary aria-label="${t('Opciones de conversación','Chat options')}">•••</summary>
             <div id="ib-wa-menu">
+            ${r.id?btn('find-text',t('Buscar en el chat','Search chat'))+btn('pin',r.pinned?t('Desfijar','Unpin'):t('Fijar conversación','Pin chat'))+
+                btn('mark-unread',t('Marcar como no leído','Mark unread')):''}
             ${r.id&&team?'<div id="ib-team" class="ib-line"></div>':''}
             ${r.id?btn('toggle',r.state==='resolved'?t('Reabrir','Reopen'):t('Resolver','Resolve')):''}
             ${remembered?btn('wa-forget',t('Dejar de recordar','Forget link')):''}</div></details></div>
@@ -464,7 +471,7 @@ const Inbox = (() => {
             const follow=afterSend || log.scrollHeight-log.clientHeight-log.scrollTop<70;
             const fresh=next.messages.filter(m=>m.id>last.id);
             const receipts=next.messages.filter(m=>m.id<=last.id && m.delivery &&
-                r.messages.some(old=>old.id===m.id && old.delivery!==m.delivery));
+                r.messages.some(old=>old.id===m.id && (old.delivery!==m.delivery || old.peer_reaction!==m.peer_reaction || old.retryable!==m.retryable)));
             for(const m of receipts){
                 const old=log.querySelector('[data-message="'+m.id+'"]');
                 if(old)old.outerHTML=bubble(m);
@@ -479,6 +486,7 @@ const Inbox = (() => {
                 list();
             }
         }
+        if(r.id)InboxConversation.mount({r,log,api,bind,t,esc,dialog,date,error,issue,idle,list,team,$});
         const reviewPending=()=>review?.openPrivate(r.whatsapp.review_id,{...p,remembered});
         InboxReplies.mount({r,$,t,esc,date,dialog,api,viewer,drafts,reload,syncChat,reviewPending});
         const chatInput=$('#ib-wa-actions .ib-wa-chat textarea');
