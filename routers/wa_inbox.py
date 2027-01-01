@@ -22,7 +22,7 @@ from routers.customers import stage_customer
 from services import wa_files, wa_media, wa_live, wa_pending, wa_contacts, wa_webhook, wa_replies, wa_appointments
 from services.wa_webhook import bindings, scope_key
 from services.audit import record_audit_event
-from services.modules import is_module_enabled
+from services.modules import is_module_enabled, whatsapp_permitted
 
 router = APIRouter(prefix="/api/inbox/whatsapp")
 owner = require_roles("OWNER_ADMIN")
@@ -84,8 +84,10 @@ def webhook(data: dict = Depends(authenticated_event), db: Session = Depends(get
             tid, pilot = routes.get(pair, (None, None))
             if not tid or not is_module_enabled(db, tid, "CORE"):
                 continue
-            if not db.query(TenantModel.id).filter_by(id=tid, is_active=True).first():
+            business = db.query(TenantModel).filter_by(id=tid, is_active=True).first()
+            if not business:
                 continue
+            enabled = whatsapp_permitted(business)
             for msg in wa_webhook.objects(value, "messages"):
                 attachment = wa_media.incoming(msg) if pilot and pilot.operator else None
                 if attachment:
@@ -95,6 +97,11 @@ def webhook(data: dict = Depends(authenticated_event), db: Session = Depends(get
                 else:
                     fields = parse_text(msg)
                 if fields and (not pilot or fields["phone"] in pilot.senders):
+                    if not enabled:
+                        # Keep opt-outs in force across pauses. Do not store paused messages or files.
+                        if not attachment:
+                            wa_replies.receive_stop(db, tid, scope_key(pair), fields)
+                        continue
                     saved = db.scalar(insert(Event).values(tenant_id=tid, binding=scope_key(pair), **fields)
                                       .on_conflict_do_nothing(index_elements=["binding", "provider_id"])
                                       .returning(Event.id))

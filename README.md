@@ -2,7 +2,7 @@
 
 NURA CRM reúne conversaciones, citas, cotizaciones, ventas y cobros en el historial de cada cliente. Cada negocio tiene sus propios datos, permisos y módulos.
 
-**Inicio comercial compartido · en revisión** · Base de producción con [reportes avanzados #69](https://github.com/joseluisespinosa111095-droid/NURA/pull/69) y Alembic `047`. Esta propuesta no añade migraciones.
+**Superadministrador 2.0 · en revisión** · Base de producción con [Inicio comercial #70](https://github.com/joseluisespinosa111095-droid/NURA/pull/70). La rama añade Alembic `048`.
 
 [Guía rápida](#guía-rápida) · [WhatsApp](#whatsapp-en-el-inbox) · [Modules](#what-is-available) · [Local setup](#local-development) · [Deployment](#deployment-and-schema-checks) · [Tests](#tests)
 
@@ -34,9 +34,27 @@ Los negocios con Comercio comparten la vista de Inicio. Las citas de hoy conserv
 
 Los propietarios también ven **Avance comercial** con el cumplimiento de las metas de ventas y cobros del mes y la gráfica interactiva de los últimos 12 meses. Toca una barra para consultar las cifras de ese mes. **Ver reporte completo** abre Resultados en el mes actual, donde puedes editar las metas. La consulta existente de resumen reutiliza los importes del mes y añade el historial agregado solo para propietarios.
 
-**Intelligence** conserva su autorización independiente. Para propietarios de negocios habilitados, Tu Día muestra prioridades personalizadas. La configuración del piloto se administra en Render, en la variable `NURA_INTELLIGENCE_TENANTS` con IDs de negocios separados por comas. Compartir el diseño no habilita el asistente ni envía información a un proveedor de IA.
+**Intelligence** conserva su autorización independiente. Para propietarios de negocios habilitados, Tu Día muestra prioridades personalizadas. Las organizaciones sin una selección explícita heredan la lista de IDs de `NURA_INTELLIGENCE_TENANTS` en Render. Compartir el diseño no habilita el asistente ni envía información a un proveedor de IA.
 
 Pruebas de Inicio y reportes con `python -m pytest -q tests/test_daily_brief.py tests/test_monthly_report.py`.
+
+### Superadministrador · Plan y uso
+
+Abre **Organizaciones → ficha del negocio → Plan y uso** con la cuenta de plataforma. El registro de plataforma no admite suscripciones. Las cuentas comerciales no tienen acceso a estos controles.
+
+| Control | Comportamiento |
+|---|---|
+| Paquete y estado | Essential, Intelligence o Pro. Registro manual de prueba, activa, pago pendiente o cancelada. El estado y el paquete no cobran, cambian permisos ni suspenden cuentas. Para suspender usa el control existente de organización. |
+| Prueba | Inicio y último día inclusivos en la zona del negocio. El panel distingue pruebas programadas, vigentes y vencidas. |
+| Usuarios | El límite incluye a los propietarios activos. Vacío significa sin límite. Se comprueba al crear y reactivar. No se puede reducir por debajo de los usuarios activos. |
+| Intelligence | Permitir, desactivar o heredar del servidor. El permiso explícito prevalece sobre la lista del piloto. Sigue limitado a propietarios activos con CORE y COMMERCE. Recarga la sesión comercial para actualizar la interfaz. |
+| WhatsApp | Desactivar pausa la recepción y el envío de mensajes nuevos. Se mantienen el historial, los estados de entrega y las bajas de texto. Las entradas durante la pausa no se recuperan. Permitir requiere una línea previamente configurada y conserva las reglas de operador, consentimiento, destinatario y ventana. No conecta líneas ni habilita plantillas. |
+| Módulos | Consulta los módulos habilitados. Editarlos abre el formulario existente con sus dependencias y guardado independiente. |
+| Uso | Avance de configuración, usuarios con actividad registrada en siete días y último evento. La IA muestra reservas diarias de análisis comercial, no tokens ni facturación. Archivos incluye documentos, fotos de catálogo, imágenes y miniaturas inmobiliarias y adjuntos de WhatsApp guardados. Excluye metadatos, logos y copias de seguridad. |
+
+`GET /api/platform/tenants/{tenant_id}/subscription` devuelve cifras agregadas y condiciones. `PATCH` requiere CSRF, los campos de la sección `settings` y su revisión vigente. Se audita en la misma transacción. Si hay conflicto, actualiza y revisa los cambios antes de guardar. No se copian credenciales ni contenidos de los clientes.
+
+Pruebas con `python -m pytest -q tests/test_platform_admin.py tests/test_platform_plan_ui.py tests/test_business_insights.py tests/test_wa_replies.py`. El trabajo de PostgreSQL verifica la contención por el último cupo.
 
 ### WhatsApp en el Inbox
 
@@ -261,7 +279,7 @@ Owners, sales agents and credit advisors can manage items. Operations officers h
 |---|---|
 | [main.py](main.py), [index.html](index.html) | Application assembly and router registration, SPA markup and authoritative script loading order |
 | [core](core), [dependencies](dependencies), [schemas](schemas) | Configuration, security, schema checks, session, permissions and request contracts |
-| [db_config.py](db_config.py), [models.py](models.py), [alembic/versions](alembic/versions) | Connection settings, ORM and migrations 001–045, 047 |
+| [db_config.py](db_config.py), [models.py](models.py), [alembic/versions](alembic/versions) | Connection settings, ORM and migrations 001–045, 047–048 |
 | [routers](routers) | HTTP endpoints. Calendar lives in leads, sales under /api/commerce |
 | [services](services), [services/external](services/external) | Domain rules, serializers, audit and provider adapters |
 | [static/css](static/css), [static/js](static/js) | app.css and real-estate.css, directory.css, inbox.css, integrations.css, scripts 00–20 including 09b |
@@ -284,10 +302,11 @@ Names below are file stems. A row groups related code for navigation. It does no
 
 ### Schema and documentation precedence
 
-The single expected head is **047**. Check [core/config.py](core/config.py), [core/schema_guard.py](core/schema_guard.py) and [the migration chain](alembic/versions) together. Back up the database and verify restoration before a downgrade.
+The single expected head is **048**. Check [core/config.py](core/config.py), [core/schema_guard.py](core/schema_guard.py) and [the migration chain](alembic/versions) together. Back up the database and verify restoration before a downgrade.
 
 | Revision | Change | Data removed on downgrade |
 |---|---|---|
+| [048](alembic/versions/048_tenant_subscriptions.py) | Tenant subscriptions | Empty on upgrade. Downgrade blocked while overrides or plans exist. |
 | [047](alembic/versions/047_commercial_goals.py) | Commercial goals | Optional monthly sales and collections targets per tenant, with edit revision |
 | [045](alembic/versions/045_wa_health.py) | Restricted WhatsApp monitor | Per-tenant and per-line access checks in 15-minute slots |
 | [044](alembic/versions/044_wa_rejections.py) | WhatsApp delivery diagnostics | Numeric rejection codes only |
@@ -356,11 +375,11 @@ $env:MIGRATION_DATABASE_URL = $env:DATABASE_URL
 
 ## Deployment and schema checks
 
-This branch links `047` directly to main's `045`. Pending WhatsApp PR #66 has its own `046` and is excluded here. Before integrating the second change, link the still-unapplied migration to the first deployed revision, update the expected head and tests, then verify a single head and upgrade from the deployed database. Never rewrite an applied migration. Downgrading `047` drops goal history.
+This branch upgrades `047` to `048` without changing existing businesses. The pending WhatsApp PR #66 is separate. Reconcile its unapplied migration with the deployed head before integration. Do not rewrite deployed migrations. Removing subscription rows may reinstate server defaults. Do not downgrade with stored plans or overrides.
 
 Render builds with `pip install -r requirements.txt` and starts with
 `alembic upgrade head && python -m scripts.check_private_db && uvicorn main:app --host 0.0.0.0 --port 10000`.
-Render applies pending migrations and runs the private database check before FastAPI validates the schema at startup. After deployment, verify the commit in Render and check `GET /api/health` for HTTP 200. The expected Alembic revision is `047`. Verify [release controls](docs/OPERATIONS.md) before merging.
+Render applies pending migrations and runs the private database check before FastAPI validates the schema at startup. After deployment, verify the commit in Render and check `GET /api/health` for HTTP 200. The expected Alembic revision is `048`. Verify [release controls](docs/OPERATIONS.md) before merging.
 Use the current schema and startup command above when consulting the older [operations guide](docs/OPERATIONS.md) before changing a schema, region or access rule.
 
 ## Tests

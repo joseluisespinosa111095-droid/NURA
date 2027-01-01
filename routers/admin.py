@@ -13,6 +13,7 @@ from dependencies.auth import require_roles, verify_csrf
 from dependencies.db import get_db
 from models import AuditLogModel, PasswordResetTokenModel, SessionModel, UserModel
 from schemas.auth import UserRegister, UserUpdateByAdmin
+from services.subscriptions import require_seat
 from services.audit import record_audit_event
 from services.audit_details import read_audit_details
 
@@ -50,6 +51,7 @@ def register(
             is_superadmin=False,
             is_active=True
         )
+        require_seat(db, admin.tenant_id)
         db.add(new_user)
         db.flush()
 
@@ -67,6 +69,9 @@ def register(
             "full_name": new_user.full_name,
             "role": new_user.role
         }
+    except HTTPException:
+        db.rollback()
+        raise
     except Exception as e:
         db.rollback()
         logger.error(f"User creation rollback: {type(e).__name__}")
@@ -144,6 +149,8 @@ def update_team_user(
 
         if payload.full_name is not None:
             target.full_name = payload.full_name.strip() or None
+        if new_active and not target.is_active:
+            require_seat(db, admin.tenant_id)
         target.role = new_role
         target.is_active = new_active
 

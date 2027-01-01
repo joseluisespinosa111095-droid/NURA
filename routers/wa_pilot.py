@@ -16,7 +16,7 @@ from dependencies.auth import require_module, require_roles, verify_csrf
 from dependencies.db import get_db
 from models import TenantModel, UserModel, WhatsAppPilotMessage as Message
 from services.audit import record_audit_event
-from services.modules import is_module_enabled
+from services.modules import is_module_enabled, whatsapp_permitted
 from services import wa_webhook
 from services.wa_webhook import objects, valid_id
 
@@ -84,7 +84,7 @@ def eligible(db,cfg,m):
 @router.get("", dependencies=[core])
 def status(response: Response, user: UserModel = Depends(owner), db: Session = Depends(get_db)):
     response.headers["Cache-Control"] = "no-store"
-    cfg = settings().get(user.tenant_id)
+    cfg = settings().get(user.tenant_id) if whatsapp_permitted(user.tenant) else None
     if not cfg:
         return dict(enabled=False)
     rows = scope(db,cfg).order_by(Message.created.desc(),Message.id.desc()).limit(50).all()
@@ -154,10 +154,12 @@ def webhook(data: dict = Depends(signed_body), db: Session = Depends(get_db)):
                 continue
             if not is_module_enabled(db, cfg["tenant_id"], "CORE"):
                 continue
-            if not db.query(TenantModel).filter_by(id=cfg["tenant_id"],is_active=True).first():
+            tenant = db.query(TenantModel).filter_by(id=cfg["tenant_id"],is_active=True).first()
+            if not tenant:
                 continue
-            for msg in objects(value,"messages"):
-                receive(db,cfg,msg)
+            if whatsapp_permitted(tenant):
+                for msg in objects(value,"messages"):
+                    receive(db,cfg,msg)
             for event in objects(value,"statuses"):
                 delivery(db,cfg,event)
     db.commit()
@@ -192,7 +194,7 @@ def submit(cfg,body,trace):
 
 @router.post("/reply", dependencies=[core, Depends(verify_csrf)])
 def reply(data: Reply, user: UserModel = Depends(owner), db: Session = Depends(get_db)):
-    cfg = settings().get(user.tenant_id)
+    cfg = settings().get(user.tenant_id) if whatsapp_permitted(user.tenant) else None
     if not cfg or not can_send(cfg) or not data.confirm:
         raise HTTPException(403)
     m = latest(db,cfg)

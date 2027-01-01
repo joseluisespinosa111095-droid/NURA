@@ -1268,31 +1268,28 @@
             }
         }
 
-        function switchPlatformDetailTab(tabName) {
-            const isOverview = (tabName !== 'users');
-            const btnOverview = document.getElementById('plat-detail-tab-btn-overview');
-            const btnUsers = document.getElementById('plat-detail-tab-btn-users');
-            const paneOverview = document.getElementById('plat-detail-pane-overview');
-            const paneUsers = document.getElementById('plat-detail-pane-users');
+        let platformDetailVersion = 0;
 
-            if (btnOverview) {
-                btnOverview.className = isOverview
+        function switchPlatformDetailTab(tabName) {
+            if (tabName === 'plan' && (!platformSelectedTenant || platformSelectedTenant.slug === 'platform')) return;
+            for (const key of ['overview','users','plan']) {
+                const active = key === tabName;
+                const btn = document.getElementById('plat-detail-tab-btn-'+key);
+                btn.className = active
                     ? 'px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-900 text-white transition'
                     : 'px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 transition';
-                btnOverview.setAttribute('aria-selected', isOverview ? 'true' : 'false');
+                btn.setAttribute('aria-selected',String(active));
+                const panel = document.getElementById('plat-detail-pane-'+key);
+                if (key === 'plan') panel.hidden = !active;
+                else panel.classList.toggle('hidden', !active);
             }
-            if (btnUsers) {
-                btnUsers.className = !isOverview
-                    ? 'px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-900 text-white transition'
-                    : 'px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 transition';
-                btnUsers.setAttribute('aria-selected', !isOverview ? 'true' : 'false');
-            }
-            paneOverview?.classList.toggle('hidden', !isOverview);
-            paneUsers?.classList.toggle('hidden', isOverview);
+            if (tabName === 'plan') PlatformPlan.open(platformSelectedTenant);
+            else PlatformPlan.reset();
         }
 
         function renderPlatformOrgDetail(detail, users) {
             platformSelectedTenant = detail;
+            PlatformPlan.configure(detail);
             const isPlatformTenant = (detail.slug === 'platform');
             const isActive = Boolean(detail.is_active);
 
@@ -1426,6 +1423,10 @@
             const errEl = document.getElementById('plat-detail-error');
             const bodyEl = document.getElementById('plat-detail-body');
 
+            const version = ++platformDetailVersion, viewer = currentUser;
+            const current = () => version === platformDetailVersion && currentUser === viewer && isPlatformSuperadmin(viewer);
+            platformSelectedTenant = null;
+            PlatformPlan.configure(null);
             switchPlatformDetailTab('overview');
             if (errEl) {
                 errEl.innerText = '';
@@ -1441,10 +1442,11 @@
                     platformFetch(`/api/platform/tenants/${idNum}/users`),
                     loadPlatformModulesCatalog()
                 ]);
+                if (!current()) return;
                 renderPlatformOrgDetail(detail, users);
                 bodyEl?.classList.remove('hidden');
             } catch (err) {
-                if (err.status !== 401) {
+                if (current() && err.status !== 401) {
                     if (errEl) {
                         errEl.innerText = err.message || 'Could not load organization details.';
                         errEl.classList.remove('hidden');
@@ -1452,11 +1454,13 @@
                     showPlatformNotice('error', err.message || 'Could not load organization details.');
                 }
             } finally {
-                loadingEl?.classList.add('hidden');
+                if (current()) loadingEl?.classList.add('hidden');
             }
         }
 
         function closePlatformOrgDetailModal() {
+            ++platformDetailVersion;
+            PlatformPlan.configure(null);
             platformSelectedTenant = null;
             document.getElementById('platform-org-detail-modal')?.classList.add('hidden');
         }
@@ -1499,6 +1503,7 @@
                     platformFetch(`/api/platform/tenants/${tenantId}`),
                     platformFetch(`/api/platform/tenants/${tenantId}/users`)
                 ]);
+                if (Number(platformSelectedTenant?.id) !== tenantId) return;
                 renderPlatformOrgDetail(freshDetail || merged, freshUsers);
                 showPlatformNotice('success', `Organization "${updated.slug}" settings updated.`);
                 await loadPlatformOrganizations();
@@ -1564,6 +1569,7 @@
                     platformFetch(`/api/platform/tenants/${tenantId}/users`),
                     loadPlatformModulesCatalog()
                 ]);
+                if (Number(platformSelectedTenant?.id) !== tenantId) return;
                 renderPlatformOrgDetail(freshDetail, freshUsers);
                 showPlatformNotice('success', `Modules updated for "${freshDetail.slug}" (${(freshDetail.enabled_modules || []).join(', ')}).`);
                 await loadPlatformOrganizations();

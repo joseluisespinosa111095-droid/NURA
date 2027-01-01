@@ -618,6 +618,8 @@ def test_c_fastapi_route_inventory_and_effective_dependency_coverage(p3_env):
         ("PATCH", "/api/platform/tenants/{tenant_id}"),
         ("PATCH", "/api/platform/tenants/{tenant_id}/modules"),
         ("GET", "/api/platform/tenants/{tenant_id}/users"),
+        ("GET", "/api/platform/tenants/{tenant_id}/subscription"),
+        ("PATCH", "/api/platform/tenants/{tenant_id}/subscription"),
         ("GET", "/api/platform/audit-logs"),
     }
     COMMERCIAL_ROUTES = {
@@ -1206,3 +1208,47 @@ def test_e_auth_contracts_include_real_tenant_context_and_commercial_flow_works(
         c_super.close()
         c_a.close()
         c_b.close()
+
+
+def test_subscription_revision_audit_permissions_and_seats(p3_env):
+    ids = _seed_actors(p3_env["SessionLocal"])
+    c, h, _ = _login_client("super@nura.nura.io", ids["password"])
+    owner, oh, _ = _login_client("owner.a@alpha.nura.io", ids["password"])
+    tid = ids["tenant_a_id"]
+    path = f"/api/platform/tenants/{tid}/subscription"
+    first = c.get(path)
+    assert first.is_success and "no-store" in first.headers["cache-control"]
+    info = first.json()
+    assert info["tenant_id"] == tid and info["active_users"] == 2
+    assert info["advice_used"] == 0 and info["advice_limit"] == 20
+    assert sum(info["storage"].values()) == 0 and "@" not in first.text
+    assert info["settings"]["revision"] == 0 and info["settings"]["seat_limit"] is None
+    body = dict(info["settings"], seat_limit=2, plan="pro", status="trial", intelligence=True,
+                whatsapp=False, trial_start="2027-01-01", trial_end="2027-01-31")
+    assert owner.get(path).status_code == 403
+    assert owner.patch(path, headers=oh, json=body).status_code == 403
+    assert c.patch(path, json=body).status_code == 403
+    assert c.get(f"/api/platform/tenants/{ids['platform_id']}/subscription").status_code == 404
+    assert c.patch(f"/api/platform/tenants/{ids['platform_id']}/subscription", headers=h, json=body).status_code == 404
+    for invalid in (dict(trial_start=None), dict(trial_end="2026-01-01"), dict(plan="other"),
+                    dict(tenant_id=tid), dict(whatsapp="yes"), dict(seat_limit=True)):
+        assert c.patch(path, headers=h, json={**body, **invalid}).status_code == 422
+    assert c.patch(path, headers=h, json=dict(body, seat_limit=1)).status_code == 409
+    assert c.patch(path, headers=h, json=body).json() == dict(body, revision=1)
+    assert c.patch(path, headers=h, json=body).status_code == 409
+    assert c.get(path).json()["settings"] == dict(body, revision=1)
+    other = c.get(f"/api/platform/tenants/{ids['tenant_b_id']}/subscription").json()
+    assert other["settings"]["plan"] is None and other["settings"]["whatsapp"] is None
+    new = dict(email="new.member@alpha.nura.io", password="StrongPass123!", role="SALES_AGENT")
+    assert owner.post("/api/auth/register", headers=oh, json=new).status_code == 409
+    inactive = f"/api/admin/users/{ids['inactive_a_id']}"
+    assert owner.patch(inactive, headers=oh, json={"is_active": True}).status_code == 409
+    assert c.patch(path, headers=h, json=dict(body, seat_limit=3, revision=1)).is_success
+    assert owner.patch(inactive, headers=oh, json={"is_active": True}).is_success
+    assert owner.post("/api/auth/register", headers=oh, json=new).status_code == 409
+    assert c.get(path).json()["active_users"] == 3
+    with p3_env["SessionLocal"]() as db:
+        entries = db.query(AuditLogModel).filter_by(event_type="PLATFORM_SUBSCRIPTION_UPDATED",
+                                                   scope="PLATFORM", resource_id=str(tid)).all()
+        assert len(entries) == 2 and all(e.actor_user_id == ids["superadmin_id"] for e in entries)
+        assert all("seat_limit" in e.details_json and "@" not in e.details_json for e in entries)

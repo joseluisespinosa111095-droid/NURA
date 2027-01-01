@@ -1224,3 +1224,23 @@ def test_line_checks_asset_even_when_both_scopes_granted(channel, controlled_pil
     assert report.json()["checks"][0]["permissions"] == "granted"
     assert len(seen) == 3 and not calls
     assert all(x not in report.text for x in (actor, "78123456", TOKEN, PHONE, "VIEW_TEMPLATES"))
+
+
+def test_platform_pause_preserves_stop_and_never_expands_sender_scope(channel,d1_env):
+    from models import TenantSubscription, WhatsAppInboxBlock
+    c,h,link,calls,_ = channel
+    view,api = urls(link(msg()))
+    body = payload(c,view)
+    tid = d1_env["t_a"]
+    with d1_env["SessionLocal"]() as db:
+        db.add(TenantSubscription(tenant_id=tid, whatsapp=False, status="active", revision=1))
+        db.commit()
+        assert c.get(view).json()["whatsapp"] is None
+        assert c.post(api+"/reply",headers=h,json=body).status_code == 403
+        assert post(c,msg("wamid.paused"),msg("wamid.stop",text={"body":"STOP"})).is_success
+        assert db.query(WhatsAppInboxEvent).filter_by(tenant_id=tid).count() == 1
+        assert db.query(WhatsAppInboxBlock).filter_by(tenant_id=tid).count() > 0
+        db.get(TenantSubscription,tid).whatsapp=True
+        db.commit()
+        assert not c.post(api+"/reply",headers=h,json=body).is_success
+        assert not calls

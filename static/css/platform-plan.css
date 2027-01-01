@@ -1,0 +1,24 @@
+#plat-detail-tab-btn-plan[hidden],#plat-detail-pane-plan[hidden]{display:none!important}
+#platform-org-detail-modal [role=tab]{min-height:44px}
+#plat-detail-pane-plan{color:var(--nura-text-primary);font-size:14px;overflow-wrap:anywhere;container-type:inline-size}
+#plat-detail-pane-plan :is(header,footer){display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin:14px 0 10px}
+#plat-detail-pane-plan h3{font-size:17px;font-weight:750;letter-spacing:-.025em}
+#plat-detail-pane-plan :is(p,small){display:block;font-size:13px;line-height:1.5;color:var(--nura-text-secondary);font-weight:400;margin:6px 0 12px}
+#plat-detail-pane-plan :is(button,summary){min-height:44px;color:var(--nura-link);font-weight:650;cursor:pointer}
+#plat-detail-pane-plan button[type=submit]{background:var(--nura-brand);color:white;padding:0 16px;border-radius:12px}
+#plat-detail-pane-plan :disabled{opacity:.6}
+#plat-detail-pane-plan footer{padding-bottom:14px;border-bottom:1px solid var(--nura-border)}
+#plat-detail-pane-plan :is([role=status],header b){font-size:13px;color:var(--nura-link);font-weight:600}
+.plan-fields,.plan-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.plan-fields label{font-weight:600;font-size:13px;min-width:0}
+.plan-fields :is(select,input){box-sizing:border-box;width:100%;min-width:0;min-height:44px;display:block;border:1px solid var(--nura-border);padding:8px;border-radius:11px;font-size:16px;font-weight:400;margin-top:5px;background:var(--nura-surface);color:var(--nura-text-primary)}
+.plan-seats,.plan-metrics>div{padding:10px 14px;background:var(--nura-surface-muted);border-radius:14px;font-size:13px}
+#plat-detail-pane-plan .plan-metrics small{margin:0}
+#plat-detail-pane-plan strong{display:block;font-variant-numeric:tabular-nums;font-size:19px;letter-spacing:-.025em}
+@container (max-width:480px){.plan-fields{grid-template-columns:minmax(0,1fr)}.plan-metrics{gap:7px}.plan-metrics>div{padding:10px}}
+#platform-org-detail-modal>div{min-width:0;max-width:min(680px,100%);max-height:90dvh}
+#plat-detail-body{min-height:0;min-width:0}
+@media(max-width:480px){
+    #platform-org-detail-modal>div{padding:14px}
+    #platform-org-detail-modal [role=tab]{padding-inline:8px}
+}
