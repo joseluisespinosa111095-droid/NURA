@@ -38,7 +38,8 @@ def test_my_day_mixed_tenant_and_appointment_links():
         openDailyQueueResultModal('lead',9);
         const creditEnabled=financial();
         closeDailyQueueResultModal();
-        by('#dq-due-today-list .dq-footer > button').click();
+        by('#dq-due-today-list .dq-more summary').click();
+        by('#dq-due-today-list .dq-more button[onclick^=openDailyQueueResultModal]').click();
         const creditHidden=!financial();
         const canQuote=by('#dq-options').textContent.includes('Crear cotización');
         if (by('#dq-options .dq-book')) throw Error('Duplicate booking in results');

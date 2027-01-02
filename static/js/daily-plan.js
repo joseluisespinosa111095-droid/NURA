@@ -137,13 +137,13 @@ window.DailyPlan = (() => {
         noticeTimer = setTimeout(() => {notice.hidden = true; notice.replaceChildren();}, 15000);
     }
 
-    async function save(row, body, submit, error) {
+    async function save(row, body, submit, error, endpoint = 'plan') {
         if (submit.disabled) return;
         const owner = session;
         submit.disabled = true;
         error.textContent = '';
         try {
-            const res = await fetch('/api/daily-queue/' + row.entity_type + '/' + Number(row.entity_id) + '/plan', {
+            const res = await fetch('/api/daily-queue/' + row.entity_type + '/' + Number(row.entity_id) + '/' + endpoint, {
                 method:'POST', headers:{'Content-Type':'application/json','X-CSRF-Token':getCookie('csrf_token') || ''},
                 body:JSON.stringify(body)
             });
@@ -157,7 +157,7 @@ window.DailyPlan = (() => {
                 mode:'undo', undo_id:data.undo_id, expected_at:data.next_action_at, interaction_id:data.interaction_id
             }, e.currentTarget, notice) : null;
             feedback((body.mode === 'undo' ? tr('Fecha restaurada','Date restored') :
-                tr('Seguimiento guardado','Follow-up saved')) + ' · ' + when(data.next_action_at), undo);
+                tr('Seguimiento guardado','Follow-up saved')) + (data.next_action_at ? ' · ' + when(data.next_action_at) : ''), undo);
             loadDailyQueue();
             window.loadCrmCalendar?.();
             window.loadDashboardTodayAppointments?.();
@@ -171,19 +171,22 @@ window.DailyPlan = (() => {
         } finally { submit.disabled = false; }
     }
 
-    function open(row) {
+    function open(row, postpone = false) {
         if (!canPlan(row) || sheet.open) return;
         const future = view === 'upcoming';
+        const dateOnly = future || postpone;
+        const lead = row.entity_type === 'lead', deal = row.entity_type === 'deal';
+        const early = lead && ['NEW','CONTACT_ATTEMPTED','CONTACTED'].includes(row.stage_or_status);
+        const title = dateOnly ? tr('Cambiar fecha','Change date') : tr('Registrar seguimiento','Log follow-up');
         sheet.innerHTML = `<form class="dq-editor">
-            <h2 id="dq-sheet-heading">${tr('Próximo seguimiento','Next follow-up')}</h2>
+            <h2 id="dq-sheet-heading">${title}</h2>
             <strong></strong>
-            <div class="dq-modes" ${future?'hidden':''}>
-                <label><input type="radio" name="mode" value="contact" ${future?'':'checked'}> ${tr('Hablé con el cliente','Spoke by phone')}</label>
-                <label><input type="radio" name="mode" value="postpone" ${future?'checked':''}> ${tr('Solo posponer','Postpone only')}</label>
-            </div>
             <div class="dq-days"></div>
-            <label>${tr('Fecha y hora','Date and time')} <small></small>
+            <label class="dq-date">${tr('Fecha y hora','Date and time')} <small></small>
                 <input type="datetime-local" name="at" required></label>
+            <label ${dateOnly?'hidden':''}>${tr('Resultado','Outcome')}
+                <select name="mode"></select></label>
+            <p class="dq-postpone" hidden>${tr('Solo cambia la fecha. No se registra contacto.','Only the date changes. No contact is logged.')}</p>
             <label class="dq-note">${tr('Nota opcional','Optional note')}
                 <textarea rows="2" name="memo" maxlength="2000"></textarea></label>
             <p role="alert"></p>
@@ -215,15 +218,70 @@ window.DailyPlan = (() => {
         fields.at.min = crmLocalInput(new Date());
         if (future) fields.at.value = crmLocalInput(new Date(row.next_action_at));
         fields.at.oninput = () => {for (const b of days.children) b.removeAttribute('aria-pressed');};
-        form.onchange = () => {form.querySelector('.dq-note').hidden = fields.mode.value !== 'contact';};
-        form.onchange();
+        const add = (value, label) => fields.mode.add(new Option(label, value));
+        if (!dateOnly) {
+            add('contact', tr('Hablé con el cliente','Spoke by phone'));
+            if (!deal) add('missed', tr('No contestó','No answer'));
+            if (early) add('interested', tr('Está interesado','Interested'));
+            if (row.entity_type === 'customer') add('done',tr('Llamada completada sin próxima fecha','Completed without a follow-up'));
+            if ((lead || row.activity_type === 'CALL' && !deal) && hasModule('COMMERCE')) {
+                if (currentUser.role !== 'OPERATIONS_OFFICER') add('quote',tr('Solicita cotización','Requests a quote'));
+                if (NuraSales.canCollect()) add('sale',tr('Compró','Purchased'));
+            }
+            if (deal) add('closed_won',tr('Aceptó la cotización','Accepted quote'));
+            if (early || deal) add(deal ? 'closed_lost' : 'LOST',tr('No le interesa','Not interested'));
+            add('other', tr('Otros resultados y canales','Other outcomes and channels'));
+        }
+        add('postpone', tr('Solo posponer','Postpone only'));
+        const submit = form.querySelector('[type=submit]'), error = form.querySelector('[role=alert]');
+        const detailed = () => ['other','quote','sale','LOST','closed_won','closed_lost'].includes(fields.mode.value);
+        fields.mode.onchange = () => {
+            const mode = fields.mode.value;
+            const skipDate = detailed() || mode === 'done';
+            days.hidden = form.querySelector('.dq-date').hidden = fields.at.disabled = skipDate;
+            form.querySelector('.dq-note').hidden = ['postpone','quote','sale'].includes(mode);
+            form.querySelector('.dq-postpone').hidden = mode !== 'postpone';
+            submit.textContent = detailed() ? tr('Continuar','Continue') : tr('Guardar','Save');
+            if (mode === 'missed' && !fields.at.value) choose(1);
+            error.textContent = '';
+        };
+        fields.mode.onchange();
         form.querySelector('.dq-buttons button').onclick = () => sheet.close();
         form.onsubmit = e => {
             e.preventDefault();
-            save(row, {mode:fields.mode.value, expected_at:row.next_action_at || null,
-                interaction_id:row.interaction_id || null, next_action_at:fields.at.value,
-                note:fields.mode.value === 'contact' ? fields.memo.value.trim() : null},
-                e.submitter || form.querySelector('[type=submit]'), form.querySelector('[role=alert]'));
+            const mode = fields.mode.value, note = fields.memo.value.trim();
+            if (detailed()) {
+                // Existing editor owns permissions, commercial actions and close confirmations.
+                sheet.close();
+                openDailyQueueResultModal(row.entity_type,row.entity_id);
+                get('dq-res-note').value = note;
+                if (mode === 'quote' || mode === 'sale') {
+                    get('dq-options').querySelector('[data-commercial="'+mode+'"]')?.click();
+                } else if (mode !== 'other') {
+                    const preset = get('dq-options').querySelector('[data-stage="'+mode+'"]');
+                    if (preset) preset.click();
+                    else if (lead) {
+                        get('dq-res-stage').value = mode;
+                        syncDailyQueueResultStageUI();
+                    }
+                } else if (fields.at.value) {
+                    get(lead?'dq-res-next-action-at':deal?'dq-res-deal-next-at':'dq-res-cust-next-at').value = fields.at.value;
+                }
+                return;
+            }
+            const interaction_id = row.interaction_id || null;
+            if (mode === 'contact' || mode === 'postpone') {
+                save(row, {mode, expected_at:row.next_action_at || null, interaction_id,
+                    next_action_at:fields.at.value, note:mode === 'contact' ? note : null},submit,error);
+                return;
+            }
+            const result = {channel:'call', note:note || fields.mode.selectedOptions[0].textContent,
+                interaction_id, next_action_at:mode === 'done' ? null : fields.at.value};
+            if (mode === 'missed') {
+                result.no_answer = true;
+                if (lead && ['NEW','CONTACT_ATTEMPTED'].includes(row.stage_or_status)) result.stage = 'CONTACT_ATTEMPTED';
+            } else if (mode === 'interested') result.stage = 'CONTACTED';
+            save(row,result,submit,error,'result');
         };
         sheet.showModal();
     }

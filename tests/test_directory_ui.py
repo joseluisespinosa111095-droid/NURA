@@ -274,15 +274,20 @@ def test_home_search_and_daily_queue_layout():
             summaryHidden:!visible('#dq-summary-grid'),
             booking:visible('.dq-task .dq-book'),
             message:visible('.dq-task .dq-message'),
-            result:visible('.dq-footer > button'),
+            result:visible('.dq-task .dq-next') && !visible('.dq-footer > button'),
             collapsed:!get('.dq-more').open && !visible('.dq-info')
         };
+        get('.dq-task .dq-next').click();
+        compact.outcome=visible('#dq-sheet[open] select[name=mode]') &&
+            !!get('#dq-sheet option[value=closed_won]') && !!get('#dq-sheet option[value=closed_lost]');
+        get('#dq-sheet').close();
         get('.dq-more summary').click();
         const details=visible('[data-dq-deal-quick-actions]') && visible('.dq-info') &&
+            visible('.dq-more button[onclick^=openDailyQueueResultModal]') &&
             get('.dq-info').textContent.includes('COT-7') && !get('.dq-info em');
         currentUser.role='OPERATIONS_OFFICER';
         await loadDailyQueue();
-        const restricted=!get('.dq-actions') && !get('[data-dq-deal-quick-actions]');
+        const restricted=!get('.dq-actions') && !get('[data-dq-deal-quick-actions]') && !get('.dq-next');
         currentUser.role='OWNER_ADMIN';
         currentUser.enabled_modules=payload.enabled_modules=['CORE','COMMERCE'];
         payload.collections_due=[{entity_type:'sale',entity_id:5,customer_id:3,client_name:'Ana Sol',
