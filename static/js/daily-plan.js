@@ -239,7 +239,7 @@ window.DailyPlan = (() => {
             const mode = fields.mode.value;
             const skipDate = detailed() || mode === 'done';
             days.hidden = form.querySelector('.dq-date').hidden = fields.at.disabled = skipDate;
-            form.querySelector('.dq-note').hidden = mode === 'postpone';
+            form.querySelector('.dq-note').hidden = ['postpone','quote','sale'].includes(mode);
             form.querySelector('.dq-postpone').hidden = mode !== 'postpone';
             submit.textContent = detailed() ? tr('Continuar','Continue') : tr('Guardar','Save');
             if (mode === 'missed' && !fields.at.value) choose(1);
