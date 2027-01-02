@@ -64,9 +64,33 @@
         return date.toISOString().slice(0,10) + 'T' + hour + ':' + minute;
     }
 
+    const icons = {
+        call:'M4 3h4l2 5-2.5 2.5q2 4 6 6L16 14l5 2v4q-1 3-7 0Q5 16 3 7Q2 4 4 3Z',
+        message:'M4 17a9.4 9.4 0 1 1 3 3L2 22ZM8 8q-1 4 4 7t4-1l-2-1-1 1-3-3 1-1-1-2Z',
+        calendar:'M3 6q0-2 2-2h14q2 0 2 2v13q0 2-2 2H5q-2 0-2-2ZM3 9h18M7 2v4M17 2v4M9 15h6m-3-3v6',
+        follow:'M20 12a9 9 0 1 1-4-7M12 8v5l3 2M17 5h6m-3-3v6'
+    };
+    function icon(key) {
+        return `<svg aria-hidden="true" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" viewBox="0 0 24 24"><path d="${icons[key]}"/></svg>`;
+    }
+
+    function timing(item, reason) {
+        const es = _isEs();
+        if (!item.next_action_at) return priorityReason(reason) || item.urgency_label || '';
+        const at = new Date(item.next_action_at);
+        const day = crmLocalInput(at).slice(0,10);
+        const today = crmLocalInput(new Date()).slice(0,10);
+        const timeZone = currentUser?.crm_timezone;
+        const hour = at.toLocaleTimeString(NuraI18n.getLocale(), {timeZone, hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+        if (day === today) return (reason === 'overdue' ? (es?'Venció':'Overdue') : (es?'Hoy':'Today'))+' · '+hour;
+        if (day === crmLocalInput(new Date(),-1).slice(0,10)) return es?'Venció ayer':'Due yesterday';
+        return (day < today ? (es?'Venció el ':'Due ') : '') + at.toLocaleDateString(NuraI18n.getLocale(),
+            {timeZone,day:'numeric',month:'short',year:day.slice(0,4)===today.slice(0,4)?undefined:'numeric'})+' · '+hour;
+    }
+
     function bookingButton(item) {
-        if (!['lead','deal'].includes(item.entity_type)) return '';
-        return `<button type="button" class="btn-primary dq-book" onclick="bookDailyTask('${item.entity_type}',${Number(item.entity_id)},this)">${_isEs() ? 'Agendar cita' : 'Schedule appointment'}</button>`;
+        if (!['lead','deal','customer'].includes(item.entity_type) || item.activity_type === 'MEETING') return '';
+        return `<button type="button" class="dq-book" onclick="bookDailyTask('${item.entity_type}',${Number(item.entity_id)},this)">${icon('calendar')}${_isEs() ? 'Agendar' : 'Book'}</button>`;
     }
 
     async function leaveResultForm() {
@@ -81,7 +105,11 @@
 
     window.bookDailyTask = async (type, id, button) => {
         const item = dqState.itemsByKey.get(type + ':' + id);
-        if (!item || button.disabled || !['OWNER_ADMIN','SALES_AGENT','CREDIT_ADVISOR'].includes(currentUser?.role)) return;
+        if (!item || button.disabled) return;
+        if (type === 'customer') {
+            return openCalendarScheduleModal(null, type, {directoryContact:{kind:type,id,name:item.client_name}});
+        }
+        if (!['OWNER_ADMIN','SALES_AGENT','CREDIT_ADVISOR'].includes(currentUser?.role)) return;
         const session = queueSession;
         button.disabled = true;
         try {
@@ -139,10 +167,11 @@
         }
         if ((lead || customer) && hasModule('COMMERCE')) {
             const kind = item.entity_type;
-            const launch = (label, action) => {
+            const launch = (id, label, action) => {
                 const b = document.createElement('button');
                 b.type = 'button';
                 b.className = 'nura-btn-secondary';
+                b.dataset.commercial = id;
                 b.textContent = label;
                 b.onclick = async () => {
                     if (!await leaveResultForm() || !b.isConnected) return;
@@ -151,9 +180,9 @@
                 };
                 options.append(b);
             };
-            if (currentUser.role !== 'OPERATIONS_OFFICER') launch(es?'Crear cotización':'Create quote',
+            if (currentUser.role !== 'OPERATIONS_OFFICER') launch('quote',es?'Crear cotización':'Create quote',
                 () => openCommerceQuoteModal(kind, item.entity_id));
-            if (NuraSales.canCollect()) launch(es?'Registrar venta':'Record sale',
+            if (NuraSales.canCollect()) launch('sale',es?'Registrar venta':'Record sale',
                 () => NuraSales.direct({kind,id:item.entity_id,name:item.client_name}));
         }
         if (customer) {
@@ -199,6 +228,7 @@
                         setDailyQueueNextActionPreset(1);
                     }
                 });
+                b.dataset.stage = opt.value;
                 b.setAttribute('aria-pressed',String(opt.selected));
                 if (opt.selected && opt.value) note.dataset.suggestion = opt.textContent;
             }
@@ -229,7 +259,7 @@
         dqState.filter=filter;
         switchTab('daily-queue');
     };
-    function _renderCard(item, blockType) {
+    function _renderCard(item, blockType, rank = null, move = '') {
         const isEs = _isEs();
         const key = `${item.entity_type}:${item.entity_id}`;
         dqState.itemsByKey.set(key, item);
@@ -315,22 +345,27 @@
         const subject = title.replace(/^(cotización|quote)\s*·\s*/i, '');
         const task = [activity || label, item.provider_name, item.entity_type === 'customer' ? (subject.match(/\(\+.*\)/)?.[0] || '') : subject && !/^general$/i.test(subject) ? subject : '']
             .filter(Boolean).join(' · ');
+        const compact = ['lead','customer','deal'].includes(item.entity_type);
+        const due = overdue || rank?.reason === 'overdue';
+        const brief = [activity || label,item.provider_name,timing(item, rank?.reason),
+            rank?.expires_soon ? (isEs?'Vence ':'Expires ')+rank.expires_soon : ''].filter(Boolean).join(' · ');
+        const preview = item.last_note || (task !== (activity || label) ? subject : '');
         const phone = item.phone ? (typeof renderPhoneLink === 'function'
             ? renderPhoneLink(item.phone) : _esc(item.phone)) : (isEs ? 'Sin teléfono registrado' : 'No phone on file');
         const info = [item.reference_code, item.entity_type === 'lead' && item.cadence_step > 0
             ? _cadenceLabel(item.cadence_step, isEs) : ''].filter(Boolean).join(' · ');
 
         return `
-            <article class="fintech-card dq-task">
+            <article class="fintech-card dq-task${compact?' dq-compact':''}">
                 <div class="dq-name">
                     <h4>${['customer','lead'].includes(item.entity_type)
                         ? `<button type="button" onclick="Directory.open('${item.entity_type}',${Number(item.entity_id)})">${_esc(item.client_name)}</button>`
                         : _esc(item.client_name)}</h4>
                     ${amountStr ? `<strong>${_esc(amountStr)}</strong>` : ''}
                 </div>
-                <p>${_esc(task)}</p>
-                ${item.last_note && plan ? `<p class="dq-preview">${_esc(noteText)}</p>` : ''}
-                <p class="dq-time${overdue ? ' dq-late' : ''}">${urgency && blockType === 'collections' ? _esc(urgency) + ' · ' : ''}${dateLabel}</p>
+                ${compact ? `<p class="dq-time${due?' dq-late':''}">${_esc(brief)}</p>
+                    ${preview ? `<p class="dq-preview">${_esc(preview)}</p>` : ''}` :
+                    `<p>${_esc(task)}</p><p class="dq-time${overdue?' dq-late':''}">${urgency && blockType === 'collections' ? _esc(urgency) + ' · ' : ''}${dateLabel}</p>`}
                     ${item.entity_type === 'loan' && item.installment_count > 1 ? `
                         <p class="text-xs text-slate-600">${isEs
                             ? 'El total agrupa varias cuotas. WhatsApp recuerda la primera pendiente por'
@@ -339,21 +374,26 @@
                         </p>` : ''}
                 ${canAct ? `
                 <div class="dq-actions${call?' dq-has-call':''}">
-                    ${call?`<a href="tel:${digits}">${isEs?'Llamar':'Call'}</a>`:''}
+                    ${call?`<a href="tel:${digits}">${icon('call')}${isEs?'Llamar':'Call'}</a>`:''}
+                    <button type="button" class="dq-message" onclick="triggerDailyQueueNudge('${_esc(item.entity_type)}', ${Number(item.entity_id)}, this)">${compact && item.phone ? icon('message') : ''}${waBtnLabel}</button>
                     ${bookingButton(item)}
-                    <button type="button" class="dq-message" onclick="triggerDailyQueueNudge('${_esc(item.entity_type)}', ${Number(item.entity_id)}, this)">${waBtnLabel}</button>
                 </div>` : ''}
-                ${plan ? `<button class="dq-next" type="button" onclick="openDailyPlan('${item.entity_type}',${Number(item.entity_id)})">${isEs?'Próximo seguimiento':'Next follow-up'}</button>` : ''}
+                ${plan ? `<button class="dq-next" type="button" onclick="openDailyPlan('${item.entity_type}',${Number(item.entity_id)})">${icon('follow')}${isEs?'Registrar seguimiento':'Log follow-up'}</button>` : ''}
                 <div class="dq-footer">
-                    ${canAct ? `<button type="button" onclick="openDailyQueueResultModal('${_esc(item.entity_type)}', ${Number(item.entity_id)})">${resBtnLabel}</button>` : ''}
+                    ${canAct && !plan ? `<button type="button" onclick="openDailyQueueResultModal('${_esc(item.entity_type)}', ${Number(item.entity_id)})">${resBtnLabel}</button>` : ''}
                     <details class="dq-more">
-                        <summary>${isEs ? 'Detalles' : 'Details'}</summary>
+                        <summary aria-label="${isEs?'Más opciones':'More options'}">${compact?'•••':(isEs ? 'Detalles' : 'Details')}</summary>
                         <div class="dq-info">
+                            ${compact ? `<p>${_esc(task)} · ${dateLabel}</p>` : ''}
+                            ${compact && rank ? `<p>${_esc(priorityReason(rank.reason))}</p>` : ''}
                             <p>${phone}</p>
                             ${info ? `<p>${_esc(info)}</p>` : ''}
                             ${blockType === 'cooling' && urgency ? `<p>${_esc(urgency)}</p>` : ''}
                             <p>${_esc(noteText)}</p>
                         </div>
+                        ${plan ? `<button type="button" onclick="openDailyPlan('${item.entity_type}',${Number(item.entity_id)},true)">${isEs?'Solo posponer':'Postpone only'}</button>
+                            <button type="button" onclick="openDailyQueueResultModal('${item.entity_type}',${Number(item.entity_id)})">${isEs?'Resultado detallado':'Detailed result'}</button>` : ''}
+                        ${compact ? move : ''}
                         ${canAct && item.entity_type === 'deal' ? `
                     <div class="grid grid-cols-2 gap-1.5" data-dq-deal-quick-actions="${Number(item.entity_id)}">
                         <button type="button" onclick="quickCloseDeal(${Number(item.entity_id)}, 'closed_won', this)" class="py-1.5 px-1.5 sm:px-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-semibold whitespace-nowrap transition">
@@ -431,15 +471,19 @@
         if (dqState.filter!=='accepted' && !rows.some(r=>match(r,dqState.filter))) dqState.filter='all';
         const draw=()=>{
             for (const b of filters.children) b.setAttribute('aria-pressed',String(b.dataset.filter===dqState.filter));
+            updateFilterLabel(filters);
             const shown=rows.filter(r=>match(r,dqState.filter))
                 .sort((a,b)=>Number(deferred.has(id(a)))-Number(deferred.has(id(b))));
             list.innerHTML=shown.map((r,i)=>{
                 const delayed=deferred.has(id(r));
                 const label=delayed?(_isEs()?'Restaurar':'Restore'):(_isEs()?'Mover al final':'Move to end');
+                const move = `<button type="button" data-defer="${i}" aria-pressed="${delayed}">${label}</button>`;
+                const compact = ['lead','customer','deal'].includes(r.item.entity_type);
+                const why = priorityReason(r.reason) + (r.reason==='return' && data.reminders ?
+                    ' · '+Number(data.reminders.return_days)+(_isEs()?' días o más':' days or more') : '');
                 return `<section class="dq-ranked-row">
-                    <div class="dq-why"><span>${_esc(priorityReason(r.reason))}${r.expires_soon?_esc((_isEs()?' · Vence ':' · Expires ')+r.expires_soon):''}${r.reason==='return' && data.reminders?' · '+Number(data.reminders.return_days)+(_isEs()?' días o más':' days or more'):''}</span>
-                    <button type="button" data-defer="${i}" aria-pressed="${delayed}">${label}</button></div>
-                    ${_renderCard(r.item,r.group)}</section>`;
+                    ${compact?'':`<div class="dq-why"><span>${_esc(why)}</span>${move}</div>`}
+                    ${_renderCard(r.item,r.group,r,move)}</section>`;
             }).join('');
             if (dqState.filter==='accepted' && shown.length===0) {
                 list.textContent=_isEs()?'Ya no hay cotizaciones aceptadas sin venta.':'No accepted quotes are awaiting a sale.';
@@ -450,7 +494,7 @@
                 const key=id(shown[Number(btn.dataset.defer)]);
                 if (deferred.has(key)) deferred.delete(key); else deferred.add(key);
                 draw();
-                list.querySelector('[data-defer]')?.focus({preventScroll:true});
+                list.querySelector('summary,button')?.focus({preventScroll:true});
             };
         };
         filters.replaceChildren();
@@ -467,6 +511,30 @@
         draw();
         return true;
     }
+
+    const filterDialog = document.getElementById('dq-filter-dialog');
+    document.getElementById('dq-filter-open').onclick = () => filterDialog.showModal();
+    filterDialog.addEventListener('click', event => {
+        if (event.target.closest('[data-filter]')) filterDialog.close();
+    });
+    function updateFilterLabel(filters) {
+        const es = _isEs(), selected = filters.querySelector('[aria-pressed=true]');
+        const all = selected?.dataset.filter === 'all';
+        const title = es ? 'Filtrar' : 'Filter';
+        document.getElementById('dq-count-label').textContent = all ?
+            (es?'Por prioridad':'By priority')+' · '+selected.textContent.split(' · ').pop() :
+            selected?.textContent || '';
+        document.querySelector('#dq-filter-open span').textContent = title;
+        document.getElementById('dq-filter-title').textContent = title;
+        filterDialog.querySelector('button').setAttribute('aria-label',es?'Cerrar':'Close');
+    }
+
+    // Settings may be opened before My Day has loaded for the first time.
+    const profile = document.getElementById('tab-perfil');
+    new MutationObserver(() => {
+        if (profile.classList.contains('active') && !dqState.lastPayload &&
+            currentUser?.role === 'OWNER_ADMIN' && hasModule('COMMERCE')) loadDailyQueue();
+    }).observe(profile,{attributes:true,attributeFilter:['class']});
 
     function drawRules(rules) {
         const panel=document.getElementById('dq-rules');
@@ -515,6 +583,9 @@
     function renderDailyQueue(data) {
         if (!data || typeof data !== 'object') return;
         const isEs = _isEs();
+        document.getElementById('dq-business').textContent = currentUser?.tenant_name || 'NURA CRM';
+        document.getElementById('dq-mobile-create').setAttribute('aria-label',isEs?'Nuevo cliente':'New customer');
+        document.getElementById('dq-refresh').setAttribute('aria-label',isEs?'Actualizar':'Refresh');
         DailyPlan.labels();
         dqState.itemsByKey.clear();
 
@@ -580,6 +651,7 @@
             }
             for (const button of filters.children)
                 button.setAttribute('aria-pressed',String(button.dataset.filter===value));
+            updateFilterLabel(filters);
         };
         filters.replaceChildren();
         for (const [key,,count,label] of [['all',null,totalActionable,isEs?'Todos':'All'],...sections]) {
@@ -621,6 +693,10 @@
     window.resetDailyQueue = () => {
         queueSession++;
         deferred.clear();
+        filterDialog.close();
+        document.getElementById('dq-business').textContent = '';
+        document.getElementById('dq-count-label').textContent = '';
+        document.getElementById('dq-mobile-create').hidden = true;
         DailyPlan.reset();
         closeDailyQueueResultModal();
         drawRules(null);
@@ -1081,9 +1157,9 @@
         openCalendarScheduleModal(null,'customer',{followCall:true,
             directoryContact:{kind:'customer',id:item.customer_id,name:item.client_name}});
     };
-    window.openDailyPlan = (type,id) => {
+    window.openDailyPlan = (type,id,postpone=false) => {
         const item = dqState.itemsByKey.get(type+':'+id);
-        if (item) DailyPlan.open(item);
+        if (item) DailyPlan.open(item,postpone);
     };
     window.quickCloseDeal = quickCloseDeal;
     window.openDailyQueueResultModal = openDailyQueueResultModal;

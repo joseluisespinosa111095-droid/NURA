@@ -147,7 +147,22 @@ def test_quick_call_phone_and_desktop():
             applyShellMode(false,user);
             switchTab('daily-queue');
             await wait(()=>get('#dq-ranked .dq-task'));
+            get('#dq-filter-open').click();
+            const dialog=get('#dq-filter-dialog');
+            const opened=dialog.open && !!get('#tab-perfil #dq-rules');
+            get('#dq-filters [data-filter=due]').click();
+            const filter=opened && !dialog.open && get('#dq-count-label').textContent.includes('Citas');
+            get('#dq-filter-open').click();
+            get('#dq-filters [data-filter=all]').click();
             const card=get('#dq-ranked .dq-task');
+            const compact=card.classList.contains('dq-compact') && !!card.querySelector('.dq-book')
+                && !!card.querySelector('.dq-message') && !card.querySelector('.dq-footer > button')
+                && card.querySelector('.dq-next').textContent.includes('Registrar seguimiento');
+            card.querySelector('.dq-more summary').click();
+            card.querySelector('.dq-more button[onclick^=openDailyPlan]').click();
+            const postponed=get('#dq-sheet [name=mode]').value==='postpone' && get('#dq-sheet .dq-note').hidden;
+            get('#dq-sheet').close();
+            card.querySelector('.dq-more summary').click();
             const phone=!!card.querySelector('a[href^="tel:"]');
             const note=card.querySelector('.dq-preview').textContent===row.last_note;
             card.querySelector('.dq-next').click();
@@ -160,17 +175,23 @@ def test_quick_call_phone_and_desktop():
             get('#dq-views [data-view=upcoming]').click();
             await wait(()=>get('#dq-plan article button'));
             get('#dq-plan article button').click();
-            const onlyDate=get('#dq-sheet input:checked').value==='postpone' && get('#dq-sheet .dq-note').hidden;
+            const onlyDate=get('#dq-sheet [name=mode]').value==='postpone' && get('#dq-sheet .dq-note').hidden;
             get('#dq-sheet').close();
             get('#dq-views [data-view=completed]').click();
             await wait(()=>get('#dq-plan article'));
             const done=get('#dq-plan').textContent.includes('Ana');
             get('#dq-views [data-view=today]').click();
             await loadDailyQueue();
-            get('#dq-ranked .dq-footer button').click();
+            get('#dq-ranked .dq-next').click();
+            const mode=get('#dq-sheet [name=mode]');
+            mode.value='other';
+            mode.dispatchEvent(new Event('change'));
+            get('#dq-sheet [name=memo]').value='Nota de prueba';
+            get('#dq-sheet button[type=submit]').click();
+            const transferred=get('#dq-res-note').value==='Nota de prueba';
             get('#dq-options .dq-outcomes button:nth-child(2)').click();
             const simple=!get('#dq-res-note').required && get('#dq-res-stage').value==='CONTACT_ATTEMPTED';
             resetDailyQueue();
-            return {fits,phone,note,moved,onlyDate,done,simple,reset:!get('#dq-plan').textContent && get('#dq-notice').hidden};
+            return {filter,compact,postponed,transferred,fits,phone,note,moved,onlyDate,done,simple,reset:!get('#dq-plan').textContent && get('#dq-notice').hidden};
         })()""", viewport_width=width)
         assert result and all(result.values()), result

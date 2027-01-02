@@ -2,7 +2,7 @@
 
 NURA CRM reúne conversaciones, citas, cotizaciones, ventas y cobros en el historial de cada cliente. Cada negocio tiene sus propios datos, permisos y módulos.
 
-**Tu Día · en revisión** · Base de producción con [Superadministrador #71](https://github.com/joseluisespinosa111095-droid/NURA/pull/71). Sin migraciones adicionales a `048`.
+**Tu Día 3.0 · en revisión** · Basado en [Tu Día #72](https://github.com/joseluisespinosa111095-droid/NURA/pull/72). Sin migraciones adicionales a `048`.
 
 [Guía rápida](#guía-rápida) · [WhatsApp](#whatsapp-en-el-inbox) · [Modules](#what-is-available) · [Local setup](#local-development) · [Deployment](#deployment-and-schema-checks) · [Tests](#tests)
 
@@ -28,13 +28,14 @@ NURA CRM reúne conversaciones, citas, cotizaciones, ventas y cobros en el histo
 
 ### Seguimientos en Tu Día
 
-- **Hoy** conserva las prioridades y los filtros. Toca **Llamar** o **WhatsApp** y revisa la última nota. **Mover al final** solo cambia el orden temporal de la lista.
-- En **Próximo seguimiento**, elige **Hablé con el cliente** para registrar la llamada y una nota opcional, o **Solo posponer** para mover la fecha sin registrar un contacto. Elige mañana, 3 días, 1 o 2 semanas, 1 mes o una fecha y hora en la zona del negocio. Confirma con **Guardar**. **Deshacer fecha** permite recuperar la fecha anterior si existía, conservando el historial.
-- **Registrar resultado** incluye respuestas rápidas según el tipo de pendiente y los permisos. Usa **Agendar cita** para reservar una visita y **Agenda** para cambiarla.
+- **Hoy** muestra los pendientes por prioridad. **Filtrar** abre las categorías y sus conteos. Las tarjetas de seguimiento muestran la fecha, la última nota y los accesos a **Llamar**, **WhatsApp** y **Agendar** según los datos y permisos disponibles.
+- Si el cliente pide otra llamada dentro de dos semanas, toca **Registrar seguimiento → 2 semanas → Guardar**. El resultado inicial es **Hablé con el cliente**. Puedes agregar una nota o elegir otra fecha y hora en la zona del negocio. También puedes elegir mañana, 3 días, 1 semana o 1 mes.
+- Si solo cambió la fecha, usa **••• → Solo posponer**. No registra contacto. **Deshacer fecha** recupera la fecha anterior cuando existe y conserva el historial. **Mover al final** solo cambia el orden temporal de la lista.
+- En **Resultado**, **No contestó** propone mañana si aún no hay fecha. **Otros resultados y canales** abre el formulario detallado. Las cotizaciones y ventas se completan en sus formularios habituales. Para cambiar una cita, abre **Agenda**.
 - **Próximos** muestra los seguimientos y citas desde mañana. **Cambiar fecha** mueve una llamada o el seguimiento de una cotización. Un acuerdo futuro evita el aviso de inactividad de 72 horas. Se conservan los avisos independientes de vencimiento y cobranza.
 - **Completados** reúne los resultados que registraste en Tu Día y las citas o llamadas atendidas o sin respuesta que registraste en Agenda durante el día local. Posponer, preparar un mensaje o abrir WhatsApp no cuenta como resultado.
 
-Para ajustar los avisos del equipo, abre **Tu Día → Ajustar seguimientos** con la cuenta del dueño. Para conciliar los cobros del negocio, abre **Ventas → Corte de caja**. Ambas funciones requieren el módulo comercial.
+Para ajustar los avisos del equipo, abre **Configuración → Ajustar seguimientos** con la cuenta del dueño. Para conciliar los cobros del negocio, abre **Ventas → Corte de caja**. Ambas funciones requieren el módulo comercial.
 
 ### Inicio comercial
 
